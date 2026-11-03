@@ -34,6 +34,11 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) NoteNotifications.show(this)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -42,18 +47,11 @@ class MainActivity : ComponentActivity() {
         ) {
             NoteNotifications.show(this)
         } else {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 90)
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
             val vm: NotesViewModel = viewModel(factory = NotesViewModel.Factory(application))
             INotifyApp(vm)
-        }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 90 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            NoteNotifications.show(this)
         }
     }
 }
