@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 ORDER BY pinnedToTop DESC, createdAt DESC, id DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 ORDER BY pinnedToTop DESC, displayOrder ASC, createdAt DESC, id DESC")
     fun activeNotes(): Flow<List<Note>>
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 1 ORDER BY updatedAt DESC")
@@ -26,6 +26,9 @@ interface NoteDao {
     @Insert
     suspend fun insert(note: Note): Long
 
+    @Query("UPDATE notes SET isDraft = :isDraft, updatedAt = :now WHERE id = :id")
+    suspend fun setDraft(id: Long, isDraft: Boolean, now: Long)
+
     @Update
     suspend fun update(note: Note)
 
@@ -35,13 +38,19 @@ interface NoteDao {
     @Query("UPDATE notes SET pinnedToTop = :pinned, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
     suspend fun setPinnedToTop(id: Long, pinned: Boolean, now: Long)
 
-    @Query("UPDATE notes SET hidden = :hidden, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
+    @Query("UPDATE notes SET displayOrder = :order WHERE id = :id")
+    suspend fun setDisplayOrder(id: Long, order: Int)
+
+    @Query("UPDATE notes SET hidden = :hidden, updatedAt = :now, expiresAt = NULL, expireAction = NULL WHERE id = :id AND deletedAt IS NULL")
     suspend fun setHidden(id: Long, hidden: Boolean, now: Long)
+
+    @Query("UPDATE notes SET expiresAt = :at, expireAction = :action, updatedAt = :now WHERE id = :id")
+    suspend fun setExpiry(id: Long, at: Long, action: String, now: Long)
 
     @Query("UPDATE notes SET archived = :archived, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
     suspend fun setArchived(id: Long, archived: Boolean, now: Long)
 
-    @Query("UPDATE notes SET deletedAt = :now, pinned = 0, hidden = 0, archived = 0, updatedAt = :now WHERE id = :id")
+    @Query("UPDATE notes SET deletedAt = :now, pinned = 0, hidden = 0, archived = 0, expiresAt = NULL, expireAction = NULL, updatedAt = :now WHERE id = :id")
     suspend fun moveToTrash(id: Long, now: Long)
 
     @Query("UPDATE notes SET deletedAt = NULL, updatedAt = :now WHERE id = :id")
@@ -59,10 +68,13 @@ interface NoteDao {
     @Query("DELETE FROM notes")
     suspend fun deleteAll()
 
+    @Query("UPDATE notes SET expiresAt = NULL, expireAction = NULL WHERE expireAction = 'DELETE'")
+    suspend fun clearDeleteTimers()
+
     @Query("SELECT * FROM notes ORDER BY id ASC")
     suspend fun allForBackup(): List<Note>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM notes WHERE lower(title) = lower(:title) AND content = :content)")
+    @Query("SELECT EXISTS(SELECT 1 FROM notes WHERE deletedAt IS NULL AND lower(title) = lower(:title) AND content = :content)")
     suspend fun duplicateExists(title: String, content: String): Boolean
 
     @Insert

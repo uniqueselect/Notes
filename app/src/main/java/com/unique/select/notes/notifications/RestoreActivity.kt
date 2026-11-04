@@ -23,7 +23,7 @@ import org.json.JSONObject
 class RestoreActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val repo = NoteRepository(NotesDatabase.get(application).noteDao(), NotesDatabase.get(application).folderDao())
+        val repo = NoteRepository(NotesDatabase.get(application).noteDao(), NotesDatabase.get(application).folderDao(), NotesDatabase.get(application))
         setContent {
             val scope = rememberCoroutineScope()
             var raw by remember { mutableStateOf<String?>(null) }

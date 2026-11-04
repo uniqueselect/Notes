@@ -12,8 +12,8 @@ android {
         applicationId = "com.unique.select.notes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.4"
+        versionCode = 5
+        versionName = "1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -34,6 +34,12 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // Use the persistent release key for debug artifacts when configured, so repeated CI builds can update in place.
+            if (!System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false

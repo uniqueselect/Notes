@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
     <application
@@ -20,8 +21,13 @@
                     <action android:name="com.unique.select.notes.UNPIN_NOTE" />
                 <action android:name="com.unique.select.notes.REMOVE_NOTE_NOTIFICATION" />
                 <action android:name="com.unique.select.notes.QUICK_CREATE_NOTE" />
+                <action android:name="com.unique.select.notes.QUICK_TITLE" />
+                <action android:name="com.unique.select.notes.QUICK_BODY" />
                 <action android:name="com.unique.select.notes.EDIT_NOTE_INLINE" />
                 <action android:name="com.unique.select.notes.CREATE_FOLDER_INLINE" />
+                <action android:name="com.unique.select.notes.REPOST_QUICK" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

@@ -26,14 +26,18 @@ object BackupManager {
         val array = JSONArray()
         notes.forEach { n -> array.put(JSONObject().apply {
             put("id", n.id); put("title", n.title); put("content", n.content); put("pinned", n.pinned); put("pinnedToTop", n.pinnedToTop)
+            put("isDraft", n.isDraft); put("displayOrder", n.displayOrder)
             put("hidden", n.hidden); put("archived", n.archived); put("deletedAt", n.deletedAt ?: JSONObject.NULL)
             put("color", n.color); put("createdAt", n.createdAt); put("updatedAt", n.updatedAt)
             put("folderId", n.folderId ?: JSONObject.NULL); put("encrypted", n.encrypted)
+            put("expiresAt", n.expiresAt ?: JSONObject.NULL); put("expireAction", n.expireAction ?: JSONObject.NULL)
         }) }
         val folderArray = JSONArray()
         folders.forEach { f -> folderArray.put(JSONObject().apply {
             put("id", f.id); put("name", f.name); put("pinned", f.pinned); put("encrypted", f.encrypted)
+            put("authMethod", f.authMethod); put("pinnedToTop", f.pinnedToTop); put("isDraft", f.isDraft); put("displayOrder", f.displayOrder)
             put("passwordHash", f.passwordHash ?: JSONObject.NULL); put("salt", f.salt ?: JSONObject.NULL)
+            put("hidden", f.hidden); put("expiresAt", f.expiresAt ?: JSONObject.NULL); put("expireAction", f.expireAction ?: JSONObject.NULL)
             put("createdAt", f.createdAt); put("updatedAt", f.updatedAt)
         }) }
         return JSONObject().put("format", "unique-select-notes-backup").put("version", 3)
@@ -45,14 +49,16 @@ object BackupManager {
         File(dir, "Unique-Select-Notes-${System.currentTimeMillis()}.json").apply { writeText(notesJson(repository.allForBackup(), repository.allFolders())) }
     }
 
-    suspend fun writeToUri(context: Context, uri: Uri, repository: NoteRepository, password: CharArray? = null, noteId: Long? = null, folderId: Long? = null, noteIds: Set<Long>? = null) = withContext(Dispatchers.IO) {
-        val notes = repository.allForBackup().filter { (noteId == null || it.id == noteId) && (noteIds == null || it.id in noteIds) && (folderId == null || it.folderId == folderId) }
-        require(notes.isNotEmpty() || folderId != null) { "There are no notes to back up." }
+    suspend fun writeToUri(context: Context, uri: Uri, repository: NoteRepository, password: CharArray? = null, noteId: Long? = null, folderId: Long? = null, noteIds: Set<Long>? = null, folderIds: Set<Long>? = null) = withContext(Dispatchers.IO) {
+        val notes = repository.allForBackup().filter { (noteId == null || it.id == noteId) && (noteIds == null || it.id in noteIds) && (folderId == null || it.folderId == folderId) && (folderIds == null || (it.folderId != null && it.folderId in folderIds)) }
+        require(notes.isNotEmpty() || folderId != null || !folderIds.isNullOrEmpty()) { "There are no notes to back up." }
         val allFolders = repository.allFolders()
-        val folderIds = notes.mapNotNull { it.folderId }.toSet()
+        val referencedFolderIds = notes.mapNotNull { it.folderId }.toSet()
         val folders = when {
             folderId != null -> allFolders.filter { it.id == folderId }
-            noteId != null -> allFolders.filter { it.id in folderIds }
+            !folderIds.isNullOrEmpty() -> allFolders.filter { folderIds.contains(it.id) }
+            noteId != null -> allFolders.filter { it.id in referencedFolderIds }
+            noteIds != null -> allFolders.filter { it.id in referencedFolderIds }
             else -> allFolders
         }
         val plain = notesJson(notes, folders)
@@ -105,12 +111,12 @@ object BackupManager {
                 pinned = o.optBoolean("pinned"), pinnedToTop = o.optBoolean("pinnedToTop"), hidden = o.optBoolean("hidden"), archived = o.optBoolean("archived"),
                 deletedAt = if (o.isNull("deletedAt")) null else o.optLong("deletedAt"), color = o.optLong("color"),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
-                folderId = if (o.isNull("folderId")) null else o.optLong("folderId"), encrypted = o.optBoolean("encrypted")))
+                folderId = if (o.isNull("folderId")) null else o.optLong("folderId"), encrypted = o.optBoolean("encrypted"), isDraft = o.optBoolean("isDraft"), displayOrder = o.optInt("displayOrder"), expiresAt = if (o.isNull("expiresAt")) null else o.optLong("expiresAt"), expireAction = if (o.isNull("expireAction")) null else o.optString("expireAction")))
         } }
         val folderArray = root.optJSONArray("folders") ?: JSONArray()
         val folders = buildList { for (i in 0 until folderArray.length()) {
             val o = folderArray.getJSONObject(i)
-            add(NoteFolder(id = o.optLong("id"), name = o.getString("name"), pinned = o.optBoolean("pinned"), encrypted = o.optBoolean("encrypted"),
+            add(NoteFolder(id = o.optLong("id"), name = o.getString("name"), pinned = o.optBoolean("pinned"), encrypted = o.optBoolean("encrypted"), authMethod = o.optString("authMethod", "PASSWORD"), pinnedToTop = o.optBoolean("pinnedToTop"), isDraft = o.optBoolean("isDraft"), displayOrder = o.optInt("displayOrder"), hidden = o.optBoolean("hidden"), expiresAt = if (o.isNull("expiresAt")) null else o.optLong("expiresAt"), expireAction = if (o.isNull("expireAction")) null else o.optString("expireAction"),
                 passwordHash = if (o.isNull("passwordHash")) null else o.optString("passwordHash"),
                 salt = if (o.isNull("salt")) null else o.optString("salt"),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis())))

@@ -1,17 +1,25 @@
-# Build Unique Select Notes 1.4
+# Build Unique Select Notes 1.5
 
-The supported build path for this package is GitHub Actions:
+## GitHub Actions (recommended)
 
-1. Upload the contents of this directory to the root of your GitHub repository.
-2. Push to `main`/`master`, or run **Actions → Build Unique Select Notes APK → Run workflow**.
-3. Wait for the unit-test and debug-APK build steps.
-4. Download `Unique-Select-Notes-v1.4-debug-apk` from the workflow artifacts.
-5. Install the APK and test on a physical device.
+1. Push this source tree to the app repository.
+2. Open **Actions → Build Unique Select Notes APK → Run workflow**.
+3. Wait for unit tests and `:app:assembleDebug` to complete.
+4. Download `Unique-Select-Notes-v1.5-debug-apk` from the workflow artifacts.
 
-A signed release APK is also produced when `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are configured as GitHub Actions secrets. Use the same keystore for every subsequent update.
+A signed release APK is generated only when the four signing secrets are configured:
 
-## Package identity warning
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
 
-The requested application ID is `com.unique.select.notes`. This differs from v1.3's `com.inotify.notes`, so Android installs v1.4 as a separate app. Export a backup from v1.3 and import it into v1.4. The app cannot silently migrate the old package's private database.
+Keep the same release keystore for every update. When the secrets are present, the workflow signs both debug and release APKs with that same key. Without them, the debug artifact uses the runner's default debug key, which is not stable across ephemeral CI runners. Android rejects updates signed with an unrelated key. If v1.4 was installed using a different debug key, the original key cannot be reconstructed from source; export data and reinstall if that key is unavailable.
 
-The workflow uses JDK 21, Gradle 9.6.1, Android SDK platform 36 and Build Tools 36.0.0.
+## Ubuntu build
+
+The `scripts/build-ubuntu.sh` helper requires JDK 21+, Android command-line tools, SDK platform 36, build-tools 36.0.0, and Gradle 9.6.1. It downloads missing official build tools and runs `:app:clean :app:assembleDebug`.
+
+## Package identity
+
+The application ID remains `com.unique.select.notes`, matching v1.4. Android can update v1.4 only if the signing certificate is the same (or validly rotated) and the version code increases. The app database migration advances to Room schema version 7.

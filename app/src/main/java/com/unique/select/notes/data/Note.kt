@@ -18,5 +18,9 @@ data class Note(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val folderId: Long? = null,
-    @androidx.room.ColumnInfo(defaultValue = "0") val encrypted: Boolean = false
+    @androidx.room.ColumnInfo(defaultValue = "0") val encrypted: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val isDraft: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val displayOrder: Int = 0,
+    val expiresAt: Long? = null,
+    val expireAction: String? = null
 )
