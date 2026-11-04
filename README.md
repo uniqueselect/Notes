@@ -1,54 +1,33 @@
-# iNotify
+# Unique Select Notes
 
-**iNotify** is an offline-first, open-source Android notes application combining classic Android visual languages with a modern Material 3 Expressive interface.
+An open-source Android notes application. Version 1.2 is a feature-development build based on the existing iNotify 0.1.x codebase. The application ID remains `com.inotify.notes` so an installed earlier build can be upgraded without changing its package identity.
 
-## Current implementation
+## Current v1.2 implementation
 
-- Kotlin + Jetpack Compose
-- Room-backed local notes
-- Create, edit, pin, hide, archive, trash, restore and permanently delete notes
-- Search note titles and bodies
-- Four selectable appearance presets: Material 3 Expressive, Android 1.0-inspired, Android 2.0/Eclair-inspired and Android 3.0/Holo-inspired
-- Persistent quick-capture notification using Android `RemoteInput`; captured notes enter the same Room database as in-app notes
-- Notification-shade JSON backup to app-private storage
-- In-app JSON export through Android's document picker and import with exact title/body duplicate avoidance
+- Existing four-destination layout retained: Notes, Hidden, Archive and Trash.
+- Application branding changed to **Unique Select Notes**.
+- Light and Dark appearance modes; removed the Android-era appearance presets.
+- Settings entry with independent App Lock and Hidden Lock switches.
+- PIN/password credentials are stored as PBKDF2-HMAC-SHA256 hashes; biometric authentication uses AndroidX BiometricPrompt.
+- Quick-capture notification with New Note, Backup All and Close actions.
+- Quick-note screen launched from the notification supports title and description without opening the main screen.
+- Pinned notes receive individual notifications with Edit, Unpin, Backup This Note, Backup All and Remove actions.
+- JSON normal backups and AES-256-GCM password-protected backups using PBKDF2-HMAC-SHA256 key derivation.
+- Android Storage Access Framework folder selection for a remembered backup folder or a different destination.
+- Restore supports normal and password-protected backup files.
 
-## Build on Ubuntu
+## Build
 
-Requirements: JDK 17+ and network access. The script bootstraps the official Android command-line tools (SHA-256 verified), installs Android SDK platform 36 and build-tools 36.0.0, and downloads Gradle 8.13 if it is not already installed.
+Use GitHub Actions (`.github/workflows/android.yml`) or follow [BUILD_ON_ANDROID.md](BUILD_ON_ANDROID.md). The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`.
 
-```bash
-export ANDROID_HOME="$HOME/Android/Sdk"
-./scripts/build-ubuntu.sh
-```
+## Important status
 
-The debug APK is produced at:
-
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
-
-### GitHub Actions / Releases
-
-Pushing to `main` builds a debug APK and uploads it as a workflow artifact.
-
-Creating and pushing a version tag publishes a GitHub Release with the APK attached:
-
-```bash
-git tag v0.1.1
-git push origin v0.1.1
-```
-
-Download the APK from the repository **Releases** page (`iNotify-<version>-debug.apk`).
-
-## Backup behavior
-
-The notification backup action writes a versioned JSON backup into iNotify's private app storage. In-app export writes a JSON backup to a user-selected location. Import merges notes while avoiding exact title/body duplicates. Notification backups are not currently written to a user-selected folder; that requires a folder authorization step in the app and remains a follow-up implementation item.
-
-## Project status
-
-This is an early implementation foundation, not yet a release-ready build. The source has not been compiled or tested on a physical Android device in this execution environment. The retro modes are currently palette/shape presets rather than complete historical UI recreations. See `IMPLEMENTATION_STATUS.md`.
+This is an initial v1.2 implementation, not yet verified by a successful Android build or device test in this environment. Run GitHub Actions and share the complete build log if it fails. Authentication, notification behaviour, folder permissions, backup/restore and database migration must be tested on a physical device before treating this build as release-ready.
 
 ## License
 
-GPL-3.0
+GPL-3.0. See [LICENSE](LICENSE).
+
+## Source repository
+
+Add the canonical GitHub repository URL here before publishing the About Us screen. The repository URL was not present in the source package supplied for this iteration, so no URL has been guessed.

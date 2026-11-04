@@ -5,13 +5,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 if ! command -v java >/dev/null 2>&1; then
-  echo "JDK 17 or newer is required." >&2
+  echo "JDK 21 or newer is required." >&2
   exit 1
 fi
 
 JAVA_MAJOR="$(java -version 2>&1 | awk -F '[".]' '/version/ {print $2; exit}')"
-if [[ -z "$JAVA_MAJOR" || "$JAVA_MAJOR" -lt 17 ]]; then
-  echo "JDK 17 or newer is required; found Java ${JAVA_MAJOR:-unknown}." >&2
+if [[ -z "$JAVA_MAJOR" || "$JAVA_MAJOR" -lt 21 ]]; then
+  echo "JDK 21 or newer is required; found Java ${JAVA_MAJOR:-unknown}." >&2
   exit 1
 fi
 
@@ -49,7 +49,7 @@ fi
 yes | sdkmanager --licenses >/dev/null 2>&1 || sdkmanager --licenses
 sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
-GRADLE_VERSION="8.13"
+GRADLE_VERSION="9.6.1"
 if command -v gradle >/dev/null 2>&1; then
   GRADLE=(gradle)
 else
