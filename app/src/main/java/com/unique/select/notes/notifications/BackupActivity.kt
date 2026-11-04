@@ -1,4 +1,4 @@
-package com.inotify.notes.notifications
+package com.unique.select.notes.notifications
 
 import android.net.Uri
 import android.os.Bundle
@@ -13,18 +13,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
-import com.inotify.notes.UniqueNotesTheme
-import com.inotify.notes.security.AppLockGate
-import com.inotify.notes.backup.BackupManager
-import com.inotify.notes.data.NoteRepository
-import com.inotify.notes.data.NotesDatabase
+import com.unique.select.notes.UniqueNotesTheme
+import com.unique.select.notes.security.AppLockGate
+import com.unique.select.notes.backup.BackupManager
+import com.unique.select.notes.data.NoteRepository
+import com.unique.select.notes.data.NotesDatabase
 import kotlinx.coroutines.launch
 
 class BackupActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val repo = NoteRepository(NotesDatabase.get(application).noteDao())
+        val repo = NoteRepository(NotesDatabase.get(application).noteDao(), NotesDatabase.get(application).folderDao())
         val noteId = intent.getLongExtra(NoteNotifications.EXTRA_NOTE_ID, 0L).takeIf { it > 0L }
+        val folderId = intent.getLongExtra("folder_id", 0L).takeIf { it > 0L }
         val prefs = getSharedPreferences("unique_select_settings", MODE_PRIVATE)
         setContent {
             val scope = rememberCoroutineScope()
@@ -36,13 +37,13 @@ class BackupActivity : FragmentActivity() {
             var rememberPickedFolder by remember { mutableStateOf(false) }
             fun saveTo(uri: Uri) {
                 scope.launch {
-                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId) }
+                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId) }
                         .onSuccess { status = "Backup saved successfully." }.onFailure { status = "Backup failed: ${it.message}" }
                 }
             }
             fun saveInFolder(treeUri: Uri) {
                 val folder = DocumentFile.fromTreeUri(this@BackupActivity, treeUri)
-                val filename = "${if (noteId != null) "Unique-Select-Note-$noteId" else "Unique-Select-Notes"}-${System.currentTimeMillis()}.${if (protected) "usn" else "json"}"
+                val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.${if (protected) "usn" else "json"}"
                 val file = folder?.createFile(if (protected) "application/octet-stream" else "application/json", filename)
                 if (file == null) { status = "Could not create a backup file in that folder."; return }
                 saveTo(file.uri)
@@ -56,13 +57,13 @@ class BackupActivity : FragmentActivity() {
             }
             fun chooseSavedLocation() {
                 val saved = prefs.getString("backup_tree", null)?.let(Uri::parse)
-                if (saved == null) { pendingFolderPick = true; rememberPickedFolder = true; folderPicker.launch(null) }
+                if (saved == null) { pendingFolderPick = true; rememberPickedFolder = false; folderPicker.launch(null) }
                 else saveInFolder(saved)
             }
             val dark = getSharedPreferences("unique_select_settings", MODE_PRIVATE).getString("theme", "DARK") != "LIGHT"
             UniqueNotesTheme(dark = dark) {
                 AppLockGate {
-                AlertDialog(onDismissRequest = { finish() }, title = { Text(if (noteId != null) "Backup This Note" else "Backup All Notes") }, text = {
+                AlertDialog(onDismissRequest = { finish() }, title = { Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; else -> "Backup All Notes" }) }, text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Backup type")
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { protected = false }); Text("Normal backup", Modifier.clickable { protected = false }) }
@@ -81,5 +82,6 @@ class BackupActivity : FragmentActivity() {
             }
         }
     }
+
 }
 }

@@ -1,4 +1,4 @@
-package com.inotify.notes.security
+package com.unique.select.notes.security
 
 import android.util.Base64
 import java.security.SecureRandom

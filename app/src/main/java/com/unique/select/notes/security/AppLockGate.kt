@@ -1,4 +1,4 @@
-package com.inotify.notes.security
+package com.unique.select.notes.security
 
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt

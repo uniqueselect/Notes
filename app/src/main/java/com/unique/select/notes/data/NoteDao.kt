@@ -1,11 +1,11 @@
-package com.inotify.notes.data
+package com.unique.select.notes.data
 
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 ORDER BY pinned DESC, updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 ORDER BY updatedAt DESC, id DESC")
     fun activeNotes(): Flow<List<Note>>
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 1 ORDER BY updatedAt DESC")
@@ -16,6 +16,9 @@ interface NoteDao {
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND archived = 1 ORDER BY updatedAt DESC")
     fun archivedNotes(): Flow<List<Note>>
+
+    @Query("SELECT * FROM notes WHERE folderId = :folderId AND deletedAt IS NULL ORDER BY updatedAt DESC, id DESC")
+    fun notesInFolder(folderId: Long): Flow<List<Note>>
 
     @Query("SELECT * FROM notes WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): Note?
@@ -43,6 +46,15 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun permanentlyDelete(id: Long)
+
+    @Query("UPDATE notes SET folderId = :folderId, updatedAt = :now WHERE id IN (:ids)")
+    suspend fun moveToFolder(ids: List<Long>, folderId: Long?, now: Long)
+
+    @Query("DELETE FROM notes WHERE folderId = :folderId")
+    suspend fun deleteFolderNotes(folderId: Long)
+
+    @Query("DELETE FROM notes")
+    suspend fun deleteAll()
 
     @Query("SELECT * FROM notes ORDER BY id ASC")
     suspend fun allForBackup(): List<Note>

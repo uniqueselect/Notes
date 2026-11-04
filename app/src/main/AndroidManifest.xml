@@ -9,7 +9,6 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".notifications.BackupActivity" android:exported="false" />
         <activity android:name=".notifications.RestoreActivity" android:exported="false" />
-        <activity android:name=".notifications.QuickNoteActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -18,9 +17,12 @@
         </activity>
         <receiver android:name=".notifications.NoteActionReceiver" android:exported="false">
             <intent-filter>
-                <action android:name="com.inotify.notes.CLOSE_QUICK_NOTIFICATION" />
-                <action android:name="com.inotify.notes.UNPIN_NOTE" />
-                <action android:name="com.inotify.notes.REMOVE_NOTE_NOTIFICATION" />
+                <action android:name="com.unique.select.notes.CLOSE_QUICK_NOTIFICATION" />
+                <action android:name="com.unique.select.notes.UNPIN_NOTE" />
+                <action android:name="com.unique.select.notes.REMOVE_NOTE_NOTIFICATION" />
+                <action android:name="com.unique.select.notes.QUICK_CREATE_NOTE" />
+                <action android:name="com.unique.select.notes.EDIT_NOTE_INLINE" />
+                <action android:name="com.unique.select.notes.CREATE_FOLDER_INLINE" />
             </intent-filter>
         </receiver>
     </application>

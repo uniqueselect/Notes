@@ -1,4 +1,4 @@
-package com.inotify.notes
+package com.unique.select.notes
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme

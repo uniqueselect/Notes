@@ -1,0 +1,103 @@
+package com.unique.select.notes.notifications
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
+import com.unique.select.notes.MainActivity
+import com.unique.select.notes.data.NoteRepository
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object NoteNotifications {
+    const val CHANNEL = "unique_select_quick_capture"
+    const val PINNED_CHANNEL = "unique_select_pinned_notes"
+    const val ACTION_CLOSE = "com.unique.select.notes.CLOSE_QUICK_NOTIFICATION"
+    const val ACTION_UNPIN = "com.unique.select.notes.UNPIN_NOTE"
+    const val ACTION_REMOVE = "com.unique.select.notes.REMOVE_NOTE_NOTIFICATION"
+    const val ACTION_QUICK_CREATE = "com.unique.select.notes.QUICK_CREATE_NOTE"
+    const val ACTION_EDIT_NOTE = "com.unique.select.notes.EDIT_NOTE_INLINE"
+    const val ACTION_CREATE_FOLDER = "com.unique.select.notes.CREATE_FOLDER_INLINE"
+    const val EXTRA_FOLDER_NAME = "folder_name"
+    const val EXTRA_NOTE_ID = "note_id"
+    const val EXTRA_TITLE = "note_title"
+    const val EXTRA_BODY = "note_body"
+    const val QUICK_ID = 4101
+    const val FIRST_PINNED_ID = 4200
+
+    private fun titleInput() = RemoteInput.Builder(EXTRA_TITLE).setLabel("Title").build()
+    private fun bodyInput() = RemoteInput.Builder(EXTRA_BODY).setLabel("Description / Note").build()
+
+    fun show(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Quick capture", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Create notes and start backups." })
+            manager.createNotificationChannel(NotificationChannel(PINNED_CHANNEL, "Pinned notes", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Individual notifications for pinned notes." })
+        }
+        val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val newNote = PendingIntent.getBroadcast(context, 2, Intent(context, NoteActionReceiver::class.java).setAction(ACTION_QUICK_CREATE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+        val backup = PendingIntent.getActivity(context, 3, Intent(context, BackupActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val close = PendingIntent.getBroadcast(context, 4, Intent(context, NoteActionReceiver::class.java).setAction(ACTION_CLOSE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val deleteAll = PendingIntent.getActivity(context, 5, Intent(context, MainActivity::class.java).putExtra("confirm_delete_all", true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val newFolder = PendingIntent.getBroadcast(context, 6, Intent(context, NoteActionReceiver::class.java).setAction(ACTION_CREATE_FOLDER), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+        val folderInput = RemoteInput.Builder(EXTRA_FOLDER_NAME).setLabel("Folder name").build()
+        val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_edit)
+            .setContentTitle("Unique Select Notes")
+            .setContentText("Quick capture and backup")
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setAutoCancel(false).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_input_add, "+ New Note", newNote).addRemoteInput(titleInput()).addRemoteInput(bodyInput()).build())
+            .addAction(android.R.drawable.ic_menu_save, "Backup All", backup)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", close)
+            .addAction(android.R.drawable.ic_menu_delete, "Delete All", deleteAll)
+            .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_add, "New Folder", newFolder).addRemoteInput(folderInput).build())
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT).build()
+        manager.notify(QUICK_ID, notification)
+    }
+
+    suspend fun refreshPinned(context: Context, repo: NoteRepository) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(PINNED_CHANNEL, "Pinned notes", NotificationManager.IMPORTANCE_DEFAULT))
+        val allNotes = repo.allForBackup()
+        val pinned = allNotes.filter { it.pinned && it.deletedAt == null && !it.hidden && !it.archived }
+        val activeIds = pinned.map { it.id }.toSet()
+        allNotes.filter { it.id !in activeIds }.forEach { manager.cancel(notificationId(it.id)) }
+        pinned.forEach { note ->
+            val edit = PendingIntent.getBroadcast(context, (note.id * 7 + 1).toInt(), Intent(context, NoteActionReceiver::class.java).setAction(ACTION_EDIT_NOTE).putExtra(EXTRA_NOTE_ID, note.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            val backup = PendingIntent.getActivity(context, (note.id * 7 + 2).toInt(), Intent(context, BackupActivity::class.java).putExtra(EXTRA_NOTE_ID, note.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val unpin = PendingIntent.getBroadcast(context, (note.id * 7 + 3).toInt(), Intent(context, NoteActionReceiver::class.java).setAction(ACTION_UNPIN).putExtra(EXTRA_NOTE_ID, note.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val remove = PendingIntent.getBroadcast(context, (note.id * 7 + 4).toInt(), Intent(context, NoteActionReceiver::class.java).setAction(ACTION_REMOVE).putExtra(EXTRA_NOTE_ID, note.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val backupAll = PendingIntent.getActivity(context, (note.id * 7 + 5).toInt(), Intent(context, BackupActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val editAction = if (note.encrypted) {
+                val openApp = PendingIntent.getActivity(context, (note.id * 7 + 8).toInt(), Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                NotificationCompat.Action.Builder(android.R.drawable.ic_menu_edit, "Unlock to Edit", openApp).build()
+            } else {
+                NotificationCompat.Action.Builder(android.R.drawable.ic_menu_edit, "Edit", edit).addRemoteInput(titleInput()).addRemoteInput(bodyInput()).build()
+            }
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(Date(note.updatedAt))
+            val safeTitle = if (note.encrypted) "Encrypted note" else note.title.ifBlank { "Unique Select Notes" }
+            val safeBody = if (note.encrypted) "Open Unique Select Notes and unlock its folder." else note.content.ifBlank { "Pinned note" }
+            val notification = NotificationCompat.Builder(context, PINNED_CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_edit)
+                .setContentTitle(safeTitle)
+                .setContentText("$safeBody · $stamp")
+                .setStyle(NotificationCompat.BigTextStyle().bigText("$safeBody\n\nUpdated: $stamp"))
+                .setContentIntent(PendingIntent.getActivity(context, (note.id * 7 + 6).toInt(), Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                .setOngoing(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .addAction(editAction)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Unpin", unpin)
+                .addAction(android.R.drawable.ic_menu_save, "Backup This Note", backup)
+                .addAction(android.R.drawable.ic_menu_save, "Backup All", backupAll)
+                .addAction(android.R.drawable.ic_menu_delete, "Remove", remove)
+                .build()
+            manager.notify(notificationId(note.id), notification)
+        }
+    }
+
+    fun notificationId(noteId: Long): Int = (FIRST_PINNED_ID + (noteId % 1_000_000L)).toInt()
+}

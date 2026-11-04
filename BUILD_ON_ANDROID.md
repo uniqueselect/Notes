@@ -1,41 +1,30 @@
-# Build Unique Select Notes directly on Android
+# Build Unique Select Notes 1.3
 
-## Recommended FOSS IDE: Code on the Go
+## GitHub Actions
 
-Use the official Code on the Go (CoGo) app by App Dev for All:
+1. Upload the contents of this directory to your repository root.
+2. Push to `main` or `master`, or run **Build Unique Select Notes APK** manually from Actions.
+3. Download `Unique-Select-Notes-v1.3-debug-apk` for testing.
+4. For an installable release that can update future installations, configure the four signing secrets listed in README and download `Unique-Select-Notes-v1.3-release-apk`.
 
-- Official download and setup: https://appdevforall.org/code-on-the-go/
-- Source code (GPL-3.0): https://github.com/appdevforall/CodeOnTheGo
-- Current release page: https://github.com/appdevforall/CodeOnTheGo/releases
+## Stable signing key
 
-The project build files are aligned to the CoGo 26.44 toolchain documented on 31 October 2026:
-- Gradle 9.6.1
-- Android Gradle Plugin 9.3.1
-- Kotlin 2.3.21
-- Android SDK platform 36
+Generate a release key once and keep it private:
 
-CoGo's published requirements are Android 9+, ARM32 or ARM64, around 3.5 GB free storage and about 4 GB free RAM recommended.
+```bash
+keytool -genkeypair -v -keystore unique-select-release.jks -alias unique-select -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 unique-select-release.jks
+```
 
-## Steps
+Store the base64 output as `ANDROID_KEYSTORE_BASE64`, and add the keystore password, alias and key password as the other three GitHub Actions secrets. Never commit the `.jks` file or passwords.
 
-1. Install **Code on the Go** from the official App Dev for All website. Choose the 64-bit ARM APK for most modern Android phones. Complete its first-run toolchain/assets setup.
-2. Download and extract `Unique Select Notes-cog-1.2.zip` using your file manager. Keep the extracted folder in ordinary internal storage, not inside the ZIP viewer.
-3. Open Code on the Go. Use its Projects screen to open/import the extracted `Unique Select Notes` project folder (the folder containing `settings.gradle.kts`).
-4. Allow Gradle project sync to finish. Keep internet enabled for the first sync so uncached AndroidX, Room, Compose and KSP artifacts can be fetched.
-5. If sync/build reports that Gradle is running in offline mode and an artifact is missing, open CoGo Preferences → Build & Run → Additional Gradle flags and remove `--offline`, then sync again.
-6. Run the IDE's **Build/Quick Build** action for the `app` module, or open its terminal and run the Gradle task `:app:assembleDebug`.
-7. When the build succeeds, find the APK at:
-   `app/build/outputs/apk/debug/app-debug.apk`
-8. Tap the APK in CoGo's build output/file browser to install it. Approve Android's “Install unknown apps” permission for CoGo or the file manager if prompted.
+## Android update identity
 
-## Important CoGo toolchain note
+The Kotlin/Gradle namespace is `com.unique.select.notes`, but the Android application ID intentionally remains `com.inotify.notes`. Android uses the application ID and signing certificate to decide whether an APK is an update. Changing the application ID would install a separate app and would not update the existing v1.2 installation.
 
-CoGo 26.38+ moved to Gradle 9.6.1 / AGP 9.3.1 / Kotlin 2.3.21. This project uses AGP's built-in Kotlin support and the separate Compose compiler plugin, following CoGo's current migration guidance. Do not re-add `org.jetbrains.kotlin.android` to the app module; AGP 9 already supplies built-in Kotlin.
+If v1.2 was installed from a GitHub Actions debug build whose temporary signing key is no longer available, that APK cannot be updated with a different signature. Back up the notes, uninstall v1.2 once, then install the signed v1.3 build. After that, keep the same release keystore for every future release.
 
-## Desktop alternative
+## Build output
 
-Android Studio is a desktop IDE, not an Android phone app. On a Windows, macOS or supported Linux computer, install Android Studio from https://developer.android.com/studio and open this same project folder. Install Android SDK platform 36 when prompted, use JDK 21 or newer as required by the selected Android Gradle Plugin, then run **Build → Build Bundle(s) / APK(s) → Build APK(s)**. Android Studio can also deploy directly to a connected Android phone.
-
-## Status
-
-This is a source project package, not a prebuilt APK. The project has not yet been compiled or device-tested in this ChatGPT execution environment. A successful CoGo/Gradle build is still required before treating the APK as installable/release-ready.
+- Debug: `app/build/outputs/apk/debug/app-debug.apk`
+- Release: `app/build/outputs/apk/release/app-release.apk`
