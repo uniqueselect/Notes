@@ -1,34 +1,43 @@
-# Unique Select Notes
+# Unique Select Notes 1.4
 
-Version 1.3 — an open-source, local-first Android notes application.
+A local-first Android notes application. The launcher label is **Notes**; the in-app product name is **Unique Select Notes**.
 
-## v1.3 work
+## v1.4 source changes
 
-- Retains the existing Notes / Hidden / Archive / Trash navigation and the neutral charcoal, grey, pale-lavender and slate visual palette.
-- Renames the Kotlin namespace to `com.unique.select.notes`.
-- Keeps the installed application ID `com.inotify.notes` for Android update compatibility. Changing the application ID to `com.unique.select.notes` would make Android treat this as a different app and would prevent an in-place update.
-- Adds Room migration support for folders and encrypted-note metadata while preserving the v1.2 database filename.
-- Adds normal and password-protected folders, folder pinning, list/horizontal folder presentation, moving selected notes, and folder metadata in backups.
-- Adds multi-select note actions, date/time/name/numeric/folder sorting, and millisecond timestamps.
-- Uses inline notification RemoteInput actions for quick note creation and pinned-note editing rather than opening the full-screen editor.
-- Adds privacy blur behind app/hidden authentication gates and simplified unlock prompts.
-- Uses GNU GPL version 3.0.
+- Android application ID: `com.unique.select.notes`.
+- Kotlin namespace: `com.unique.select.notes`.
+- Version code/name: `4` / `1.4`.
+- Added a Room migration for the separate **Pin to Top** state while preserving existing database schema upgrades.
+- Added separate Notes and Folders navigation pages, full-width search, folder and sort controls, and live item counts.
+- Added pin choices for top-of-list and notification-bar pinning.
+- Added distinct creation/update timestamp chips, default 12-hour time display, selectable 12/24-hour format, and time-zone selection.
+- Added a full-screen editor with lightweight Markdown formatting controls and Plain Mode.
+- Added a multi-selection export entry point for normal/password-protected JSON backup.
+- Added a persistent Quick Notes notification preference and removed the explicit Close action.
+- Added a Notes launcher label and AI-generated launcher icon.
+- Added a delete-authentication preference.
+
+## Important package identity change
+
+The Android application ID changed from `com.inotify.notes` to `com.unique.select.notes` as requested. Android therefore treats v1.4 as a **separate application**, not an in-place update. The old app's private database cannot be read by the new package. Export a backup from the old app and import it into v1.4. Also, updates to v1.4 require the same signing certificate used for its first installation; keep a persistent release keystore in GitHub Actions.
 
 ## Build
 
-The GitHub Actions workflow builds a debug APK on every push to `main`/`master` or manual workflow dispatch. It also builds a signed release APK when the repository has these Actions secrets configured:
+Run the repository workflow **Build Unique Select Notes APK**. It runs `:app:testDebugUnitTest` and `:app:assembleDebug`, then uploads the debug APK. A signed release APK is produced only when the four signing secrets described below are configured.
+
+GitHub Actions secrets for release signing:
 
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
-The release keystore must be kept private and backed up securely. Android requires both the same application ID and the same signing certificate to update an installed app.
+Do not commit the keystore or passwords to the repository.
 
-## Important upgrade note
+## Scope and verification
 
-The application ID remains `com.inotify.notes` so the app identity is compatible with v1.2. The source namespace is `com.unique.select.notes`. If the currently installed v1.2 APK was signed with a temporary GitHub Actions debug key that is no longer available, Android will reject an update signed with a different key. In that case, export/backup your notes, uninstall the old APK once, and install the new v1.3 build. Configure a persistent release keystore for future updates.
+This source is an incremental v1.4 engineering build, not a claim that every requested v1.4 item is finished. See `IMPLEMENTATION_STATUS.md` for implemented, partial, and deferred work. Android compilation and physical-device testing must be verified by the repository's GitHub Actions workflow and on-device testing.
 
-## Repository metadata
+## License
 
-Developer display name: Unique Select. Canonical repository URL must be inserted before publishing because it was not present in the supplied source archive.
+GNU General Public License v3.0. See `LICENSE`.

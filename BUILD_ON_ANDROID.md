@@ -1,30 +1,17 @@
-# Build Unique Select Notes 1.3
+# Build Unique Select Notes 1.4
 
-## GitHub Actions
+The supported build path for this package is GitHub Actions:
 
-1. Upload the contents of this directory to your repository root.
-2. Push to `main` or `master`, or run **Build Unique Select Notes APK** manually from Actions.
-3. Download `Unique-Select-Notes-v1.3-debug-apk` for testing.
-4. For an installable release that can update future installations, configure the four signing secrets listed in README and download `Unique-Select-Notes-v1.3-release-apk`.
+1. Upload the contents of this directory to the root of your GitHub repository.
+2. Push to `main`/`master`, or run **Actions → Build Unique Select Notes APK → Run workflow**.
+3. Wait for the unit-test and debug-APK build steps.
+4. Download `Unique-Select-Notes-v1.4-debug-apk` from the workflow artifacts.
+5. Install the APK and test on a physical device.
 
-## Stable signing key
+A signed release APK is also produced when `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are configured as GitHub Actions secrets. Use the same keystore for every subsequent update.
 
-Generate a release key once and keep it private:
+## Package identity warning
 
-```bash
-keytool -genkeypair -v -keystore unique-select-release.jks -alias unique-select -keyalg RSA -keysize 4096 -validity 10000
-base64 -w0 unique-select-release.jks
-```
+The requested application ID is `com.unique.select.notes`. This differs from v1.3's `com.inotify.notes`, so Android installs v1.4 as a separate app. Export a backup from v1.3 and import it into v1.4. The app cannot silently migrate the old package's private database.
 
-Store the base64 output as `ANDROID_KEYSTORE_BASE64`, and add the keystore password, alias and key password as the other three GitHub Actions secrets. Never commit the `.jks` file or passwords.
-
-## Android update identity
-
-The Kotlin/Gradle namespace is `com.unique.select.notes`, but the Android application ID intentionally remains `com.inotify.notes`. Android uses the application ID and signing certificate to decide whether an APK is an update. Changing the application ID would install a separate app and would not update the existing v1.2 installation.
-
-If v1.2 was installed from a GitHub Actions debug build whose temporary signing key is no longer available, that APK cannot be updated with a different signature. Back up the notes, uninstall v1.2 once, then install the signed v1.3 build. After that, keep the same release keystore for every future release.
-
-## Build output
-
-- Debug: `app/build/outputs/apk/debug/app-debug.apk`
-- Release: `app/build/outputs/apk/release/app-release.apk`
+The workflow uses JDK 21, Gradle 9.6.1, Android SDK platform 36 and Build Tools 36.0.0.

@@ -36,6 +36,7 @@ class NoteRepository(
     }
 
     suspend fun pin(note: Note) = dao.setPinned(note.id, !note.pinned, System.currentTimeMillis())
+    suspend fun pinToTop(note: Note, pinned: Boolean) = dao.setPinnedToTop(note.id, pinned, System.currentTimeMillis())
     suspend fun hide(note: Note) = dao.setHidden(note.id, !note.hidden, System.currentTimeMillis())
     suspend fun archive(note: Note) = dao.setArchived(note.id, !note.archived, System.currentTimeMillis())
     suspend fun delete(note: Note) = dao.moveToTrash(note.id, System.currentTimeMillis())

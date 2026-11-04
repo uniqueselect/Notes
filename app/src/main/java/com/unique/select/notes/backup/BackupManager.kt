@@ -25,7 +25,7 @@ object BackupManager {
     private fun notesJson(notes: List<Note>, folders: List<NoteFolder>): String {
         val array = JSONArray()
         notes.forEach { n -> array.put(JSONObject().apply {
-            put("id", n.id); put("title", n.title); put("content", n.content); put("pinned", n.pinned)
+            put("id", n.id); put("title", n.title); put("content", n.content); put("pinned", n.pinned); put("pinnedToTop", n.pinnedToTop)
             put("hidden", n.hidden); put("archived", n.archived); put("deletedAt", n.deletedAt ?: JSONObject.NULL)
             put("color", n.color); put("createdAt", n.createdAt); put("updatedAt", n.updatedAt)
             put("folderId", n.folderId ?: JSONObject.NULL); put("encrypted", n.encrypted)
@@ -45,8 +45,8 @@ object BackupManager {
         File(dir, "Unique-Select-Notes-${System.currentTimeMillis()}.json").apply { writeText(notesJson(repository.allForBackup(), repository.allFolders())) }
     }
 
-    suspend fun writeToUri(context: Context, uri: Uri, repository: NoteRepository, password: CharArray? = null, noteId: Long? = null, folderId: Long? = null) = withContext(Dispatchers.IO) {
-        val notes = repository.allForBackup().filter { (noteId == null || it.id == noteId) && (folderId == null || it.folderId == folderId) }
+    suspend fun writeToUri(context: Context, uri: Uri, repository: NoteRepository, password: CharArray? = null, noteId: Long? = null, folderId: Long? = null, noteIds: Set<Long>? = null) = withContext(Dispatchers.IO) {
+        val notes = repository.allForBackup().filter { (noteId == null || it.id == noteId) && (noteIds == null || it.id in noteIds) && (folderId == null || it.folderId == folderId) }
         require(notes.isNotEmpty() || folderId != null) { "There are no notes to back up." }
         val allFolders = repository.allFolders()
         val folderIds = notes.mapNotNull { it.folderId }.toSet()
@@ -102,7 +102,7 @@ object BackupManager {
         val notes = buildList { for (i in 0 until array.length()) {
             val o = array.getJSONObject(i)
             add(Note(id = o.optLong("id"), title = o.optString("title"), content = o.optString("content"),
-                pinned = o.optBoolean("pinned"), hidden = o.optBoolean("hidden"), archived = o.optBoolean("archived"),
+                pinned = o.optBoolean("pinned"), pinnedToTop = o.optBoolean("pinnedToTop"), hidden = o.optBoolean("hidden"), archived = o.optBoolean("archived"),
                 deletedAt = if (o.isNull("deletedAt")) null else o.optLong("deletedAt"), color = o.optLong("color"),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
                 folderId = if (o.isNull("folderId")) null else o.optLong("folderId"), encrypted = o.optBoolean("encrypted")))

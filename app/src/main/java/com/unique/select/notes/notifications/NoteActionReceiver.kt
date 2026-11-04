@@ -14,10 +14,6 @@ import kotlinx.coroutines.launch
 class NoteActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
-        if (intent.action == NoteNotifications.ACTION_CLOSE) {
-            app.getSystemService(android.app.NotificationManager::class.java).cancel(NoteNotifications.QUICK_ID)
-            return
-        }
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -45,6 +41,8 @@ class NoteActionReceiver : BroadcastReceiver() {
                 }
                 NoteNotifications.refreshPinned(app, repo)
                 if (intent.action == NoteNotifications.ACTION_QUICK_CREATE) NoteNotifications.show(app)
+            } catch (error: Throwable) {
+                android.util.Log.e("UniqueSelectNotes", "Notification action failed: ${intent.action}", error)
             } finally {
                 pending.finish()
             }

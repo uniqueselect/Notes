@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
     <application
         android:allowBackup="false"
-        android:label="Unique Select Notes"
+        android:label="Notes" android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".notifications.BackupActivity" android:exported="false" />
@@ -17,8 +17,7 @@
         </activity>
         <receiver android:name=".notifications.NoteActionReceiver" android:exported="false">
             <intent-filter>
-                <action android:name="com.unique.select.notes.CLOSE_QUICK_NOTIFICATION" />
-                <action android:name="com.unique.select.notes.UNPIN_NOTE" />
+                    <action android:name="com.unique.select.notes.UNPIN_NOTE" />
                 <action android:name="com.unique.select.notes.REMOVE_NOTE_NOTIFICATION" />
                 <action android:name="com.unique.select.notes.QUICK_CREATE_NOTE" />
                 <action android:name="com.unique.select.notes.EDIT_NOTE_INLINE" />

@@ -17,7 +17,6 @@ import java.util.Locale
 object NoteNotifications {
     const val CHANNEL = "unique_select_quick_capture"
     const val PINNED_CHANNEL = "unique_select_pinned_notes"
-    const val ACTION_CLOSE = "com.unique.select.notes.CLOSE_QUICK_NOTIFICATION"
     const val ACTION_UNPIN = "com.unique.select.notes.UNPIN_NOTE"
     const val ACTION_REMOVE = "com.unique.select.notes.REMOVE_NOTE_NOTIFICATION"
     const val ACTION_QUICK_CREATE = "com.unique.select.notes.QUICK_CREATE_NOTE"
@@ -42,18 +41,17 @@ object NoteNotifications {
         val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val newNote = PendingIntent.getBroadcast(context, 2, Intent(context, NoteActionReceiver::class.java).setAction(ACTION_QUICK_CREATE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         val backup = PendingIntent.getActivity(context, 3, Intent(context, BackupActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val close = PendingIntent.getBroadcast(context, 4, Intent(context, NoteActionReceiver::class.java).setAction(ACTION_CLOSE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val deleteAll = PendingIntent.getActivity(context, 5, Intent(context, MainActivity::class.java).putExtra("confirm_delete_all", true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val newFolder = PendingIntent.getBroadcast(context, 6, Intent(context, NoteActionReceiver::class.java).setAction(ACTION_CREATE_FOLDER), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         val folderInput = RemoteInput.Builder(EXTRA_FOLDER_NAME).setLabel("Folder name").build()
+        val sticky = context.getSharedPreferences("unique_select_settings", Context.MODE_PRIVATE).getBoolean("sticky_notification", true)
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_edit)
             .setContentTitle("Unique Select Notes")
             .setContentText("Quick capture and backup")
-            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setAutoCancel(false).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(open).setOngoing(sticky).setOnlyAlertOnce(true).setAutoCancel(false).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_input_add, "+ New Note", newNote).addRemoteInput(titleInput()).addRemoteInput(bodyInput()).build())
             .addAction(android.R.drawable.ic_menu_save, "Backup All", backup)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", close)
             .addAction(android.R.drawable.ic_menu_delete, "Delete All", deleteAll)
             .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_add, "New Folder", newFolder).addRemoteInput(folderInput).build())
             .setPriority(NotificationCompat.PRIORITY_DEFAULT).build()
@@ -79,7 +77,9 @@ object NoteNotifications {
             } else {
                 NotificationCompat.Action.Builder(android.R.drawable.ic_menu_edit, "Edit", edit).addRemoteInput(titleInput()).addRemoteInput(bodyInput()).build()
             }
-            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(Date(note.updatedAt))
+            val timePrefs = context.getSharedPreferences("unique_select_settings", Context.MODE_PRIVATE)
+            val timePattern = if (timePrefs.getString("time_format", "12") == "24") "dd MMM yyyy, HH:mm:ss.SSS" else "dd MMM yyyy, hh:mm:ss.SSS a"
+            val stamp = SimpleDateFormat(timePattern, Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timePrefs.getString("time_zone", java.util.TimeZone.getDefault().id)) }.format(Date(note.updatedAt))
             val safeTitle = if (note.encrypted) "Encrypted note" else note.title.ifBlank { "Unique Select Notes" }
             val safeBody = if (note.encrypted) "Open Unique Select Notes and unlock its folder." else note.content.ifBlank { "Pinned note" }
             val notification = NotificationCompat.Builder(context, PINNED_CHANNEL)

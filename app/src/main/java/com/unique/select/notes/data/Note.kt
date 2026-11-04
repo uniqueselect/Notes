@@ -10,6 +10,7 @@ data class Note(
     val title: String = "",
     val content: String,
     val pinned: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val pinnedToTop: Boolean = false,
     val hidden: Boolean = false,
     val archived: Boolean = false,
     val deletedAt: Long? = null,

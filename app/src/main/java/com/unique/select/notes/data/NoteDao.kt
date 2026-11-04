@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 ORDER BY updatedAt DESC, id DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 ORDER BY pinnedToTop DESC, createdAt DESC, id DESC")
     fun activeNotes(): Flow<List<Note>>
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 1 ORDER BY updatedAt DESC")
@@ -31,6 +31,9 @@ interface NoteDao {
 
     @Query("UPDATE notes SET pinned = :pinned, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
     suspend fun setPinned(id: Long, pinned: Boolean, now: Long)
+
+    @Query("UPDATE notes SET pinnedToTop = :pinned, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
+    suspend fun setPinnedToTop(id: Long, pinned: Boolean, now: Long)
 
     @Query("UPDATE notes SET hidden = :hidden, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
     suspend fun setHidden(id: Long, hidden: Boolean, now: Long)

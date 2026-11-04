@@ -26,6 +26,7 @@ class BackupActivity : FragmentActivity() {
         val repo = NoteRepository(NotesDatabase.get(application).noteDao(), NotesDatabase.get(application).folderDao())
         val noteId = intent.getLongExtra(NoteNotifications.EXTRA_NOTE_ID, 0L).takeIf { it > 0L }
         val folderId = intent.getLongExtra("folder_id", 0L).takeIf { it > 0L }
+        val noteIds = intent.getLongArrayExtra("note_ids")?.toSet()?.takeIf { it.isNotEmpty() }
         val prefs = getSharedPreferences("unique_select_settings", MODE_PRIVATE)
         setContent {
             val scope = rememberCoroutineScope()
@@ -37,13 +38,13 @@ class BackupActivity : FragmentActivity() {
             var rememberPickedFolder by remember { mutableStateOf(false) }
             fun saveTo(uri: Uri) {
                 scope.launch {
-                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId) }
+                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds) }
                         .onSuccess { status = "Backup saved successfully." }.onFailure { status = "Backup failed: ${it.message}" }
                 }
             }
             fun saveInFolder(treeUri: Uri) {
                 val folder = DocumentFile.fromTreeUri(this@BackupActivity, treeUri)
-                val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.${if (protected) "usn" else "json"}"
+                val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; noteIds != null -> "Unique-Select-Selected-Notes"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.${if (protected) "usn" else "json"}"
                 val file = folder?.createFile(if (protected) "application/octet-stream" else "application/json", filename)
                 if (file == null) { status = "Could not create a backup file in that folder."; return }
                 saveTo(file.uri)
@@ -63,7 +64,7 @@ class BackupActivity : FragmentActivity() {
             val dark = getSharedPreferences("unique_select_settings", MODE_PRIVATE).getString("theme", "DARK") != "LIGHT"
             UniqueNotesTheme(dark = dark) {
                 AppLockGate {
-                AlertDialog(onDismissRequest = { finish() }, title = { Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; else -> "Backup All Notes" }) }, text = {
+                AlertDialog(onDismissRequest = { finish() }, title = { Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; else -> "Backup All Notes" }) }, text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Backup type")
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { protected = false }); Text("Normal backup", Modifier.clickable { protected = false }) }
