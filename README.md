@@ -51,4 +51,4 @@ This is an early implementation foundation, not yet a release-ready build. The s
 
 ## License
 
-Apache-2.0
+GPL-3.0
