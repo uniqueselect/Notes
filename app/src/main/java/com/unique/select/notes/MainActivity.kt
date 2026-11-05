@@ -786,6 +786,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                 onBackup = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection), shareMode = false) },
                                 onShare = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection)) }, onMove = { moveFolderTarget = folder; moveFolderParentId = null; moveFolderDialog = true })
                         }
+                        }
                         FastScrollRails(
                             onNumber = { digit -> val index = visibleFolders.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.name.firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { folderHorizontalState.animateScrollToItem(index) } },
                             onLetter = { letter -> val index = visibleFolders.indexOfFirst { it.name.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { folderHorizontalState.animateScrollToItem(index) } }
@@ -1970,7 +1971,6 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
         }) { Text("Cancel") } })
         if (backupMessage != null) AlertDialog(onDismissRequest = { backupMessage = null }, title = { Text("Unique Select Notes") }, text = { Text(backupMessage.orEmpty()) }, confirmButton = { TextButton(onClick = { backupMessage = null }) { Text("OK") } })
     }
-}
 
 @Composable private fun AuthGateDialog(titleText: String, method: String, value: String, onValue: (String) -> Unit, onUnlock: (String) -> Unit, onBiometric: (Boolean) -> Unit, onCancel: () -> Unit = {}) {
     val activity = androidx.compose.ui.platform.LocalContext.current as? androidx.fragment.app.FragmentActivity
