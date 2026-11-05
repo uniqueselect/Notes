@@ -368,6 +368,10 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
     val archivedFolders = vm.archivedFolders?.collectAsState()?.value.orEmpty()
     val trashFolders = vm.trashFolders?.collectAsState()?.value.orEmpty()
     val allActiveNotes by vm.notes.collectAsState()
+    val allHiddenNotes by vm.hidden.collectAsState()
+    val allArchivedNotes by vm.archived.collectAsState()
+    val allTrashNotes by vm.trash.collectAsState()
+    val allNotesForProtection = allActiveNotes + allHiddenNotes + allArchivedNotes + allTrashNotes
     fun requestMoveNote(note: Note) {
         pendingMoveNoteId = note.id
         if (note.isProtected && !unlockedNoteKeys.containsKey(note.id)) {

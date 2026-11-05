@@ -87,7 +87,7 @@ object NoteNotifications {
         manager.activeNotifications.orEmpty().filter { it.tag?.startsWith("unique-select-note-") == true && it.tag !in activeNoteTags }.forEach { manager.cancel(it.tag, it.id) }
         pinned.forEach { note ->
             fun noteIntent(action: String, target: Class<*>, suffix: String, mutable: Boolean = false, extra: String = EXTRA_NOTE_ID): PendingIntent {
-                val intent = Intent(context, target).setAction(action).setData(Uri.parse("unique-select://note/${note.id}/$suffix")).putExtra(extra, note.id).putExtra("protected_default", protected)
+                val intent = Intent(context, target).setAction(action).setData(Uri.parse("unique-select://note/${note.id}/$suffix")).putExtra(extra, note.id).putExtra("protected_default", note.isProtected || note.encrypted)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
                 return if (target == BackupActivity::class.java || target == MainActivity::class.java) PendingIntent.getActivity(context, 0, intent, flags) else PendingIntent.getBroadcast(context, 0, intent, flags)
             }
