@@ -1,9 +1,9 @@
-name: Build Unique Select Notes APK
+name: Build and Release APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ "1.8", main, master ]
+    branches: [ "1.9", main, master ]
     tags: [ "v*" ]
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
@@ -37,29 +37,33 @@ jobs:
       - name: Run unit tests and build debug APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 
+      - name: Report debug APK signing certificate
+        run: |
+          $ANDROID_HOME/build-tools/36.0.0/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+
       - name: Stage release artifacts
         run: |
           mkdir -p dist
           SRC="app/build/outputs/apk/debug/app-debug.apk"
-          DEST="dist/Unique-Select-Notes-v1.8-debug.apk"
+          DEST="dist/Unique-Select-Notes-v1.9-debug.apk"
           test -s "$SRC"
           cp "$SRC" "$DEST"
-          git archive --format=zip --prefix="Unique Select Notes/" -o dist/Unique-Select-Notes-v1.8-source.zip HEAD
+          git archive --format=zip --prefix="Unique Select Notes/" -o dist/Unique-Select-Notes-v1.9-source.zip HEAD
           ls -lh dist
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Unique-Select-Notes-v1.8-debug-apk
-          path: dist/Unique-Select-Notes-v1.8-debug.apk
+          name: Unique-Select-Notes-v1.9-debug-apk
+          path: dist/Unique-Select-Notes-v1.9-debug.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload Source artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Unique-Select-Notes-v1.8-source
-          path: dist/Unique-Select-Notes-v1.8-source.zip
+          name: Unique-Select-Notes-v1.9-source
+          path: dist/Unique-Select-Notes-v1.9-source.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -84,14 +88,14 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk dist/Unique-Select-Notes-v1.8-release.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Unique-Select-Notes-v1.9-release.apk
 
       - name: Upload signed release APK
         if: steps.prepare-release-key.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Unique-Select-Notes-v1.8-release-apk
-          path: dist/Unique-Select-Notes-v1.8-release.apk
+          name: Unique-Select-Notes-v1.9-release-apk
+          path: dist/Unique-Select-Notes-v1.9-release.apk
           if-no-files-found: error
           retention-days: 90
 
@@ -104,11 +108,11 @@ jobs:
           body: |
             Unique Select Notes ${{ github.ref_name }} release.
 
-            - Branch: `1.8`
+            - Branch: `1.9`
             - Built with GitHub Actions from `${{ github.sha }}`
           files: |
-            dist/Unique-Select-Notes-v1.8-debug.apk
-            dist/Unique-Select-Notes-v1.8-source.zip
-            dist/Unique-Select-Notes-v1.8-release.apk
+            dist/Unique-Select-Notes-v1.9-debug.apk
+            dist/Unique-Select-Notes-v1.9-source.zip
+            dist/Unique-Select-Notes-v1.9-release.apk
           fail_on_unmatched_files: false
           generate_release_notes: true

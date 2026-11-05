@@ -116,13 +116,13 @@ object BackupManager {
         }
         if (exportFormat == "PDF") {
             require(password == null) { "Password-protected PDF export is not supported. Use protected JSON or 7z." }
-            val pdfText = exportContent(context, notes, folders, "TXT")
+            val pdfText = exportContent(context, notes, folders, folderAttachments, "TXT")
             val bytes = createPdf(pdfText)
             context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 ?: error("Could not open the selected PDF destination.")
             return@withContext
         }
-        val plain = if (exportFormat == "JSON") notesJson(context, notes, folders, folderAttachments) else exportContent(context, notes, folders, exportFormat)
+        val plain = if (exportFormat == "JSON") notesJson(context, notes, folders, folderAttachments) else exportContent(context, notes, folders, folderAttachments, exportFormat)
         if (password != null) {
             val output = encrypt(plain, password)
             context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(output) }
@@ -133,7 +133,7 @@ object BackupManager {
         }
     }
 
-    private fun exportContent(context: Context, notes: List<Note>, folders: List<NoteFolder>, format: String): String {
+    private fun exportContent(context: Context, notes: List<Note>, folders: List<NoteFolder>, folderAttachments: List<FolderAttachment>, format: String): String {
         if (format == "JSON") return notesJson(context, notes, folders)
         fun esc(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
         fun csv(value: String): String {
@@ -143,16 +143,34 @@ object BackupManager {
         return when (format) {
             "TXT" -> buildString {
                 folders.forEach { append("FOLDER: ").append(it.name).append('\n') }
-                notes.forEach { n -> append("TITLE: ").append(n.title).append('\n').append(n.content).append("\n\n") }
+                notes.forEach { n ->
+                    append("TITLE: ").append(n.title).append('\n').append(n.content).append("\n")
+                    n.fileAttachmentName?.let { append("FILE ATTACHMENT: ").append(it).append('\n') }
+                    if (!n.imagePath.isNullOrBlank()) append("IMAGE ATTACHMENT: included in full backup\n")
+                    append('\n')
+                }
+                folderAttachments.forEach { a -> append("FOLDER FILE: ").append(folders.firstOrNull { f -> f.id == a.folderId }?.name ?: "Folder").append(" / ").append(a.name).append(" (").append(a.mimeType).append(")\n") }
             }
             "MARKDOWN" -> buildString {
                 folders.forEach { append("## Folder: ").append(it.name).append("\n\n") }
-                notes.forEach { n -> append("# ").append(n.title.ifBlank { "Untitled note" }).append("\n\n").append(n.content).append("\n\n---\n\n") }
+                notes.forEach { n ->
+                    append("# ").append(n.title.ifBlank { "Untitled note" }).append("\n\n").append(n.content).append("\n\n")
+                    n.fileAttachmentName?.let { append("- File attachment: ").append(it).append("\n") }
+                    if (!n.imagePath.isNullOrBlank()) append("- Image attachment: included in full backup\n")
+                    append("\n---\n\n")
+                }
+                folderAttachments.forEach { a -> append("- Folder file: ").append(folders.firstOrNull { f -> f.id == a.folderId }?.name ?: "Folder").append(" / ").append(a.name).append(" (").append(a.mimeType).append(")\n") }
             }
             "HTML" -> buildString {
                 append("<!doctype html><html><head><meta charset=\"utf-8\"><title>Unique Select Notes</title></head><body>")
                 folders.forEach { append("<h2>").append(esc(it.name)).append("</h2>") }
-                notes.forEach { n -> append("<article><h1>").append(esc(n.title)).append("</h1><pre>").append(esc(n.content)).append("</pre></article>") }
+                notes.forEach { n ->
+                    append("<article><h1>").append(esc(n.title)).append("</h1><pre>").append(esc(n.content)).append("</pre>")
+                    n.fileAttachmentName?.let { append("<p>File attachment: ").append(esc(it)).append("</p>") }
+                    if (!n.imagePath.isNullOrBlank()) append("<p>Image attachment: included in full JSON/7z backup</p>")
+                    append("</article>")
+                }
+                folderAttachments.forEach { append("<p>Folder file: ").append(esc(folders.firstOrNull { folder -> folder.id == it.folderId }?.name ?: "Folder")).append(" / ").append(esc(it.name)).append(" (").append(esc(it.mimeType)).append(")</p>") }
                 append("</body></html>")
             }
             "CSV" -> buildString {
@@ -162,6 +180,8 @@ object BackupManager {
                     append(listOf("note", folderName, n.title, n.content, n.createdAt.toString(), n.updatedAt.toString()).joinToString(",") { csv(it) }).append("\r\n")
                 }
                 folders.forEach { f -> append(listOf("folder", "", f.name, "", f.createdAt.toString(), f.updatedAt.toString()).joinToString(",") { csv(it) }).append("\r\n") }
+                notes.filter { !it.fileAttachmentName.isNullOrBlank() }.forEach { n -> append(listOf("note_file", folders.firstOrNull { f -> f.id == n.folderId }?.name.orEmpty(), n.title, n.fileAttachmentName.orEmpty(), n.createdAt.toString(), n.updatedAt.toString()).joinToString(",") { csv(it) }).append("\r\n") }
+                folderAttachments.forEach { a -> append(listOf("folder_file", folders.firstOrNull { f -> f.id == a.folderId }?.name.orEmpty(), a.name, a.mimeType, a.createdAt.toString(), a.createdAt.toString()).joinToString(",") { csv(it) }).append("\r\n") }
             }
             else -> error("Unsupported export format: $format")
         }

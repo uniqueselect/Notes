@@ -176,7 +176,14 @@ class BackupActivity : FragmentActivity() {
                                         }
                                     }
                                 }
-                                if (protected) Text("Protected JSON / 7z.enc · restore inside this app", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                if (protected) {
+                                    Text("AES-256-GCM · PBKDF2-HMAC-SHA256 · 310,000 iterations", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text("App-encrypted container. Restore it in Unique Select Notes; ordinary file managers cannot decrypt it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (exportFormat == "7Z") Text("The compressed 7z archive is encrypted as a whole-file envelope; this is not a standard 7z AES password archive.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (noteId == null && folderId == null && noteIds == null && folderIds == null) {
+                                    Text("Full backup includes saved notes, drafts, folders, Hidden, Archive, Trash, covers and attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 Text("Backup type")
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { if (!mustProtect && protectionCheckComplete) { protected = false; status = "" } }, enabled = !mustProtect && protectionCheckComplete); Text("Normal backup", Modifier.clickable(enabled = !mustProtect && protectionCheckComplete) { protected = false; status = "" }) }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; status = ""; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }); Text("Password-protected backup", Modifier.clickable { protected = true; status = ""; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }) }

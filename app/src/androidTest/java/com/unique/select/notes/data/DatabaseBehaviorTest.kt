@@ -26,6 +26,23 @@ class DatabaseBehaviorTest {
     @After fun closeDatabase() { database.close() }
 
 
+
+    @Test fun activeSavedItemsAndDraftsRemainObservable() = runBlocking {
+        val noteDao = database.noteDao()
+        noteDao.insert(Note(title = "Saved note", content = "saved", isDraft = false))
+        noteDao.insert(Note(title = "Draft note", content = "draft", isDraft = true))
+        val folderDao = database.folderDao()
+        folderDao.insert(NoteFolder(name = "Saved folder", isDraft = false))
+        folderDao.insert(NoteFolder(name = "Draft folder", isDraft = true))
+
+        val activeNotes = noteDao.activeNotes().first()
+        val activeFolders = folderDao.observeAll().first()
+        assertEquals(setOf("Saved note", "Draft note"), activeNotes.map { it.title }.toSet())
+        assertEquals(setOf(false, true), activeNotes.map { it.isDraft }.toSet())
+        assertEquals(setOf("Saved folder", "Draft folder"), activeFolders.map { it.name }.toSet())
+        assertEquals(setOf(false, true), activeFolders.map { it.isDraft }.toSet())
+    }
+
     @Test fun duplicateOrderNumbersAreNormalizedWithoutClampingCustomValues() = runBlocking {
         val noteDao = database.noteDao()
         noteDao.insert(Note(title = "Newest", content = "", displayOrder = 1, createdAt = 300L, updatedAt = 300L))

@@ -1,51 +1,25 @@
-# v1.8 Implementation Status
+# v1.9 Implementation Status
 
-## Release identity
-- Application ID: `com.unique.select.notes`
-- Version: `1.8`
-- Version code: `8`
-- Room schema: `17`
-- Database filename: `inotify.db`
-- License: GNU GPL v3.0
+| Requirement | Status |
+|---|---|
+| Filter placement before Pinned | Implemented |
+| Exact date and time filter | Implemented (created-at range) |
+| Protected banner only in protected pages | Implemented |
+| Saved/draft count visibility | Improved; Room regression test added |
+| Blogger-inspired editor layout | Partially implemented |
+| Blogger-style rich-text/WYSIWYG engine | Not implemented; toolbar uses Markdown/HTML markers |
+| Image attachment picker | Switched to AndroidX Photo Picker; device test pending |
+| Folder cover image picker | Refactored; device test pending |
+| Keep-style Horizontal masonry | Not implemented; current mode remains a horizontal card carousel |
+| Play Store-style Icons row layout | Partially implemented; current mode is an image-led two-column grid |
+| Numeric/alphabetic quick-jump | Implemented for primary List/Horizontal/Icons views |
+| English-only localization limitation | Not resolved |
+| Text exports include attachment metadata | Implemented |
+| Text exports embed all binary attachment payloads | Not implemented |
+| JSON/7z full backup includes all item states and binary attachments | Existing source path retained |
+| Password-protected file-manager-compatible 7z AES archive | Not implemented; current format is app-specific AES-256-GCM envelope |
+| Light/Dark switch with icons | Implemented |
+| Update certificate diagnostics | CI workflow prints certificate fingerprint |
+| Install-over-existing guarantee | Cannot be guaranteed without the exact existing signing key |
 
-## Implemented in source
-- Stored assigned-number display in selection and deletion messages.
-- Full-screen multi-selection action interface, selected-number list and TXT export.
-- Single-selection contextual actions inside note/folder cards.
-- Explicit note/folder pin and unpin operations for top and notification placements, including both simultaneously.
-- Filter menu for creation windows, pinned items and items with timers; existing sort options remain available for created/updated, alphabetic and numeric ordering.
-- A–Z / 0–9 quick-index rails for List mode.
-- Folder-level multiple arbitrary file attachments, Room persistence, open/remove UI, backup and restore mapping.
-- Add existing saved notes to the currently open folder.
-- Move one or multiple selected folder trees from Archive/Trash to root or a selected active parent folder.
-- Separate image picker and image attachment status feedback.
-- Streaming decryption to a cache file when opening arbitrary file attachments.
-- Independent Destructive Timer Lock for Stop Timers.
-- Timer information on cards, in the note editor and in pinned notifications.
-- Weekday and time-zone-aware 12/24-hour timestamps.
-- Dark/light export background blur and compact export screen.
-- Language selector restyled to match the time-zone selector.
-- Protected-space entry indicator and contextual empty state.
-- Folder count pre-aggregation to avoid repeated full-list scans.
-- Room migration 16→17 and attachment cleanup.
-- Removed the 10,000-note profiling benchmark; no artificial note-count cap is imposed.
-
-## Partially implemented / not implemented
-- Notes support one image and one generic file attachment; multiple arbitrary attachments are currently folder-level only.
-- Icon mode is a compact horizontal tile strip, not a multi-column file-manager grid. Its contextual action set is smaller than List mode.
-- Quick-index rails are List-mode only.
-- Filters use predefined creation windows and pinned/timed states. Arbitrary custom date/time ranges are not implemented.
-- Folder moves into encrypted destination folders are not supported until safe key-layer transfer is implemented.
-- Only English is fully translated.
-
-## Verification status
-- Kotlin parser scan: no syntax/parser diagnostics observed; this is not Android type-checking or compilation.
-- XML parsing: PASS (5 files).
-- Workflow YAML parsing: PASS.
-- Room migration 16→17 SQL simulation: PASS.
-- Kotlin parser scan: no syntax/parser diagnostics for the changed Kotlin sources; this is not type-checking or compilation.
-- ZIP integrity: checked in the delivered archive.
-- Android Gradle compile, unit tests, emulator instrumentation tests, APK assembly/signing and physical-device tests: not yet run in this workspace because Android SDK/Gradle are unavailable.
-
-## Update compatibility
-The application ID and database filename remain unchanged. The Room migration adds one table and does not intentionally replace existing notes or folders. In-place APK installation also requires the same signing certificate as the installed app; configure the matching keystore in GitHub Actions.
+A source-level implementation is not a build-verified or device-verified release.
