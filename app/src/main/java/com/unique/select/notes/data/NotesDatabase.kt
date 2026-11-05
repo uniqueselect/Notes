@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Note::class, NoteFolder::class], version = 7, exportSchema = true)
+@Database(entities = [Note::class, NoteFolder::class], version = 15, exportSchema = true)
 abstract class NotesDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun folderDao(): FolderDao
@@ -62,12 +62,79 @@ abstract class NotesDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN biometricWrappedKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN biometricKeyAlias TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN deletedAt INTEGER")
+            }
+        }
+
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN pinnedNotification INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN imagePath TEXT")
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN coverImagePath TEXT")
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN isProtected INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE notes ADD COLUMN protectionMethod TEXT NOT NULL DEFAULT 'PASSWORD'")
+                db.execSQL("ALTER TABLE notes ADD COLUMN protectionHash TEXT")
+                db.execSQL("ALTER TABLE notes ADD COLUMN protectionSalt TEXT")
+                db.execSQL("ALTER TABLE notes ADD COLUMN biometricWrappedKey TEXT")
+                db.execSQL("ALTER TABLE notes ADD COLUMN biometricKeyAlias TEXT")
+            }
+        }
+
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_deletedAt_hidden_archived_pinnedToTop_displayOrder_createdAt ON notes(deletedAt, hidden, archived, pinnedToTop, displayOrder, createdAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_folderId_deletedAt ON notes(folderId, deletedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_isProtected_isDraft_deletedAt ON notes(isProtected, isDraft, deletedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_hidden_archived_deletedAt_pinnedToTop_displayOrder ON note_folders(hidden, archived, deletedAt, pinnedToTop, displayOrder)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_pinnedNotification_deletedAt ON note_folders(pinnedNotification, deletedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_name ON note_folders(name)")
+            }
+        }
+
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN parentFolderId INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_parentFolderId ON note_folders(parentFolderId)")
+            }
+        }
+
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN pinnedOrder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN pinnedOrder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE notes SET pinnedOrder = displayOrder WHERE pinnedToTop = 1")
+                db.execSQL("UPDATE note_folders SET pinnedOrder = displayOrder WHERE pinnedToTop = 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_pinnedToTop_pinnedOrder ON notes(pinnedToTop, pinnedOrder)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_pinnedToTop_pinnedOrder ON note_folders(pinnedToTop, pinnedOrder)")
+            }
+        }
+
         fun get(context: Context): NotesDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(
                 context.applicationContext,
                 NotesDatabase::class.java,
                 "inotify.db" // Retained for backup-era continuity; the new applicationId has a separate Android data sandbox.
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { INSTANCE = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build().also { INSTANCE = it }
         }
     }
 }

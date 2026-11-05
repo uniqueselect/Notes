@@ -49,7 +49,7 @@ fi
 yes | sdkmanager --licenses >/dev/null 2>&1 || sdkmanager --licenses
 sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
-GRADLE_VERSION="9.6.1"
+GRADLE_VERSION="8.13"
 if command -v gradle >/dev/null 2>&1; then
   GRADLE=(gradle)
 else

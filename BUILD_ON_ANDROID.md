@@ -1,11 +1,11 @@
-# Build Unique Select Notes 1.5
+# Build Unique Select Notes 1.6
 
 ## GitHub Actions (recommended)
 
 1. Push this source tree to the app repository.
 2. Open **Actions → Build Unique Select Notes APK → Run workflow**.
 3. Wait for unit tests and `:app:assembleDebug` to complete.
-4. Download `Unique-Select-Notes-v1.5-debug-apk` from the workflow artifacts.
+4. Download `Unique-Select-Notes-v1.6-debug-apk` from the workflow artifacts.
 
 A signed release APK is generated only when the four signing secrets are configured:
 
@@ -18,7 +18,7 @@ Keep the same release keystore for every update. When the secrets are present, t
 
 ## Ubuntu build
 
-The `scripts/build-ubuntu.sh` helper requires JDK 21+, Android command-line tools, SDK platform 36, build-tools 36.0.0, and Gradle 9.6.1. It downloads missing official build tools and runs `:app:clean :app:assembleDebug`.
+The `scripts/build-ubuntu.sh` helper requires JDK 21+, Android command-line tools, SDK platform 36, build-tools 36.0.0, and Gradle 8.13.0. It downloads missing official build tools and runs `:app:clean :app:assembleDebug`.
 
 ## Package identity
 

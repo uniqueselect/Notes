@@ -17,28 +17,35 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import android.util.Base64
+import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.sevenz.SevenZMethod
+import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 
 object BackupManager {
     private const val ITERATIONS = 310_000
     private const val KEY_BITS = 256
 
-    private fun notesJson(notes: List<Note>, folders: List<NoteFolder>): String {
+    private fun notesJson(context: Context, notes: List<Note>, folders: List<NoteFolder>): String {
+        fun imageData(path: String?): String? = com.unique.select.notes.attachments.AttachmentStorage.readPlainBytes(path)?.let { bytes -> Base64.encodeToString(bytes, Base64.NO_WRAP) }
         val array = JSONArray()
         notes.forEach { n -> array.put(JSONObject().apply {
-            put("id", n.id); put("title", n.title); put("content", n.content); put("pinned", n.pinned); put("pinnedToTop", n.pinnedToTop)
+            put("id", n.id); put("title", n.title); put("content", n.content); put("pinned", n.pinned); put("pinnedToTop", n.pinnedToTop); put("pinnedOrder", n.pinnedOrder)
             put("isDraft", n.isDraft); put("displayOrder", n.displayOrder)
             put("hidden", n.hidden); put("archived", n.archived); put("deletedAt", n.deletedAt ?: JSONObject.NULL)
             put("color", n.color); put("createdAt", n.createdAt); put("updatedAt", n.updatedAt)
             put("folderId", n.folderId ?: JSONObject.NULL); put("encrypted", n.encrypted)
-            put("expiresAt", n.expiresAt ?: JSONObject.NULL); put("expireAction", n.expireAction ?: JSONObject.NULL)
+            put("expiresAt", n.expiresAt ?: JSONObject.NULL); put("expireAction", n.expireAction ?: JSONObject.NULL); put("imageData", imageData(n.imagePath) ?: JSONObject.NULL)
+            put("isProtected", n.isProtected); put("protectionMethod", n.protectionMethod); put("protectionHash", n.protectionHash ?: JSONObject.NULL); put("protectionSalt", n.protectionSalt ?: JSONObject.NULL)
         }) }
         val folderArray = JSONArray()
         folders.forEach { f -> folderArray.put(JSONObject().apply {
             put("id", f.id); put("name", f.name); put("pinned", f.pinned); put("encrypted", f.encrypted)
-            put("authMethod", f.authMethod); put("pinnedToTop", f.pinnedToTop); put("isDraft", f.isDraft); put("displayOrder", f.displayOrder)
+            put("authMethod", f.authMethod); put("pinnedToTop", f.pinnedToTop); put("pinnedOrder", f.pinnedOrder); put("pinnedNotification", f.pinnedNotification); put("isDraft", f.isDraft); put("displayOrder", f.displayOrder)
             put("passwordHash", f.passwordHash ?: JSONObject.NULL); put("salt", f.salt ?: JSONObject.NULL)
-            put("hidden", f.hidden); put("expiresAt", f.expiresAt ?: JSONObject.NULL); put("expireAction", f.expireAction ?: JSONObject.NULL)
-            put("createdAt", f.createdAt); put("updatedAt", f.updatedAt)
+            put("hidden", f.hidden); put("archived", f.archived); put("deletedAt", f.deletedAt ?: JSONObject.NULL)
+            put("expiresAt", f.expiresAt ?: JSONObject.NULL); put("expireAction", f.expireAction ?: JSONObject.NULL)
+            put("createdAt", f.createdAt); put("updatedAt", f.updatedAt); put("coverImageData", imageData(f.coverImagePath) ?: JSONObject.NULL); put("parentFolderId", f.parentFolderId ?: JSONObject.NULL)
         }) }
         return JSONObject().put("format", "unique-select-notes-backup").put("version", 3)
             .put("createdAt", System.currentTimeMillis()).put("notes", array).put("folders", folderArray).toString(2)
@@ -46,25 +53,134 @@ object BackupManager {
 
     suspend fun createInternal(context: Context, repository: NoteRepository): File = withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, "backups").apply { mkdirs() }
-        File(dir, "Unique-Select-Notes-${System.currentTimeMillis()}.json").apply { writeText(notesJson(repository.allForBackup(), repository.allFolders())) }
+        val json = notesJson(context, repository.allForBackup(), repository.allFolders())
+        File(dir, "Unique-Select-Notes-${System.currentTimeMillis()}.json").apply { writeText(json) }
     }
 
-    suspend fun writeToUri(context: Context, uri: Uri, repository: NoteRepository, password: CharArray? = null, noteId: Long? = null, folderId: Long? = null, noteIds: Set<Long>? = null, folderIds: Set<Long>? = null) = withContext(Dispatchers.IO) {
-        val notes = repository.allForBackup().filter { (noteId == null || it.id == noteId) && (noteIds == null || it.id in noteIds) && (folderId == null || it.folderId == folderId) && (folderIds == null || (it.folderId != null && it.folderId in folderIds)) }
-        require(notes.isNotEmpty() || folderId != null || !folderIds.isNullOrEmpty()) { "There are no notes to back up." }
+    suspend fun writeToUri(context: Context, uri: Uri, repository: NoteRepository, password: CharArray? = null, noteId: Long? = null, folderId: Long? = null, noteIds: Set<Long>? = null, folderIds: Set<Long>? = null, exportFormat: String = "JSON") = withContext(Dispatchers.IO) {
         val allFolders = repository.allFolders()
+        val folderRoots = (folderIds.orEmpty() + listOfNotNull(folderId)).toSet()
+        val expandedFolderIds = folderRoots.toMutableSet()
+        var added: Boolean
+        do {
+            added = false
+            allFolders.filter { it.parentFolderId?.let { parent -> parent in expandedFolderIds } == true && it.id !in expandedFolderIds }.forEach { if (expandedFolderIds.add(it.id)) added = true }
+        } while (added)
+        val notes = repository.allForBackup().filter { note ->
+            val selectedById = noteId?.let { note.id == it } == true || noteIds?.contains(note.id) == true
+            val selectedByFolder = note.folderId != null && note.folderId in expandedFolderIds
+            when {
+                noteId != null && folderRoots.isEmpty() && noteIds == null -> selectedById
+                noteIds != null || folderRoots.isNotEmpty() -> selectedById || selectedByFolder
+                else -> true
+            }
+        }
+        require(notes.isNotEmpty() || folderRoots.isNotEmpty()) { "There are no notes to back up." }
         val referencedFolderIds = notes.mapNotNull { it.folderId }.toSet()
         val folders = when {
-            folderId != null -> allFolders.filter { it.id == folderId }
-            !folderIds.isNullOrEmpty() -> allFolders.filter { folderIds.contains(it.id) }
-            noteId != null -> allFolders.filter { it.id in referencedFolderIds }
-            noteIds != null -> allFolders.filter { it.id in referencedFolderIds }
+            folderRoots.isNotEmpty() -> allFolders.filter { it.id in expandedFolderIds }
+            noteId != null || noteIds != null -> allFolders.filter { it.id in referencedFolderIds }
             else -> allFolders
         }
-        val plain = notesJson(notes, folders)
-        val output = if (password == null) plain else encrypt(plain, password)
-        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(output) }
-            ?: error("Could not open the selected backup destination.")
+        if (exportFormat == "7Z") {
+            val archiveFile = File(context.cacheDir, "unique-select-export-${System.currentTimeMillis()}.7z")
+            try {
+                val json = notesJson(context, notes, folders).toByteArray(Charsets.UTF_8)
+                SevenZOutputFile(archiveFile).use { archive ->
+                    archive.setContentCompression(SevenZMethod.DEFLATE)
+                    val entry = SevenZArchiveEntry().apply { name = "unique-select-notes.json"; size = json.size.toLong(); lastModifiedDate = java.util.Date() }
+                    archive.putArchiveEntry(entry)
+                    archive.write(json)
+                    archive.closeArchiveEntry()
+                }
+                val archiveBytes = archiveFile.readBytes()
+                if (password != null) {
+                    val envelope = encrypt7zContainer(archiveBytes, password)
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(envelope) }
+                        ?: error("Could not open the selected encrypted archive destination.")
+                } else {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(archiveBytes) }
+                        ?: error("Could not open the selected 7z destination.")
+                }
+            } finally { archiveFile.delete() }
+            return@withContext
+        }
+        val plain = exportContent(context, notes, folders, exportFormat)
+        if (password != null) {
+            val output = encrypt(plain, password)
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(output) }
+                ?: error("Could not open the selected backup destination.")
+        } else if (exportFormat == "PDF") {
+            val bytes = createPdf(plain)
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: error("Could not open the selected PDF destination.")
+        } else {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(plain) }
+                ?: error("Could not open the selected export destination.")
+        }
+    }
+
+    private fun exportContent(context: Context, notes: List<Note>, folders: List<NoteFolder>, format: String): String {
+        if (format == "JSON") return notesJson(context, notes, folders)
+        fun esc(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        fun csv(value: String): String {
+            val safe = if (value.startsWith("=") || value.startsWith("+") || value.startsWith("-") || value.startsWith("@")) "'" + value else value
+            return "\"" + safe.replace("\"", "\"\"") + "\""
+        }
+        return when (format) {
+            "TXT" -> buildString {
+                folders.forEach { append("FOLDER: ").append(it.name).append('\n') }
+                notes.forEach { n -> append("TITLE: ").append(n.title).append('\n').append(n.content).append("\n\n") }
+            }
+            "MARKDOWN" -> buildString {
+                folders.forEach { append("## Folder: ").append(it.name).append("\n\n") }
+                notes.forEach { n -> append("# ").append(n.title.ifBlank { "Untitled note" }).append("\n\n").append(n.content).append("\n\n---\n\n") }
+            }
+            "HTML" -> buildString {
+                append("<!doctype html><html><head><meta charset=\"utf-8\"><title>Unique Select Notes</title></head><body>")
+                folders.forEach { append("<h2>").append(esc(it.name)).append("</h2>") }
+                notes.forEach { n -> append("<article><h1>").append(esc(n.title)).append("</h1><pre>").append(esc(n.content)).append("</pre></article>") }
+                append("</body></html>")
+            }
+            "CSV" -> buildString {
+                append("type,folder,title,description,created_at,updated_at\r\n")
+                notes.forEach { n ->
+                    val folderName = folders.firstOrNull { it.id == n.folderId }?.name.orEmpty()
+                    append(listOf("note", folderName, n.title, n.content, n.createdAt.toString(), n.updatedAt.toString()).joinToString(",") { csv(it) }).append("\r\n")
+                }
+                folders.forEach { f -> append(listOf("folder", "", f.name, "", f.createdAt.toString(), f.updatedAt.toString()).joinToString(",") { csv(it) }).append("\r\n") }
+            }
+            else -> error("Unsupported export format: $format")
+        }
+    }
+
+    private fun createPdf(content: String): ByteArray {
+        val document = android.graphics.pdf.PdfDocument()
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.BLACK
+            textSize = 10f
+        }
+        val lines = content.lines().flatMap { line ->
+            if (line.isEmpty()) listOf("") else line.chunked(92)
+        }
+        var pageNumber = 1
+        var page = document.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+        var y = 48f
+        lines.forEach { line ->
+            if (y > 800f) {
+                document.finishPage(page)
+                pageNumber++
+                page = document.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+                y = 48f
+            }
+            page.canvas.drawText(line, 40f, y, paint)
+            y += 14f
+        }
+        document.finishPage(page)
+        val output = java.io.ByteArrayOutputStream()
+        document.writeTo(output)
+        document.close()
+        return output.toByteArray()
     }
 
     private fun encrypt(plain: String, password: CharArray): String {
@@ -97,7 +213,69 @@ object BackupManager {
 
     fun parse(json: String, password: CharArray? = null): List<Note> = parsePayload(json, password).notes
 
-    fun parsePayload(json: String, password: CharArray? = null): BackupPayload {
+    private fun encrypt7zContainer(bytes: ByteArray, password: CharArray): String {
+        val salt = ByteArray(16).also(SecureRandom()::nextBytes)
+        val iv = ByteArray(12).also(SecureRandom()::nextBytes)
+        val spec = PBEKeySpec(password, salt, ITERATIONS, KEY_BITS)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        val encrypted = cipher.doFinal(bytes)
+        return JSONObject().apply {
+            put("format", "unique-select-notes-7z-encrypted")
+            put("version", 1)
+            put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+            put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
+            put("data", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+        }.toString()
+    }
+
+    fun decrypt7zContainer(json: String, password: CharArray): ByteArray {
+        val envelope = JSONObject(json)
+        require(envelope.optString("format") == "unique-select-notes-7z-encrypted") { "Not a protected 7z container." }
+        val salt = Base64.decode(envelope.getString("salt"), Base64.NO_WRAP)
+        val iv = Base64.decode(envelope.getString("iv"), Base64.NO_WRAP)
+        val encrypted = Base64.decode(envelope.getString("data"), Base64.NO_WRAP)
+        val spec = PBEKeySpec(password, salt, ITERATIONS, KEY_BITS)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        return cipher.doFinal(encrypted)
+    }
+
+    fun extract7zPayload(archiveFile: File): String {
+        SevenZFile.builder().setFile(archiveFile).setMaxMemoryLimitKiB(262144).get().use { archive ->
+            var entry = archive.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory && entry.name.endsWith(".json", ignoreCase = true)) {
+                    require(entry.size in 1..(256L * 1024L * 1024L)) { "The archive entry is too large or empty." }
+                    val output = java.io.ByteArrayOutputStream(entry.size.toInt())
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val count = archive.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 256 * 1024 * 1024) { "The archive entry exceeds the restore size limit." }
+                        output.write(buffer, 0, count)
+                    }
+                    return output.toString(Charsets.UTF_8.name())
+                }
+                entry = archive.nextEntry
+            }
+        }
+        error("No JSON backup was found inside this 7z archive.")
+    }
+
+    fun parsePayload(json: String, password: CharArray? = null, context: Context? = null): BackupPayload {
+        fun restoreImage(encoded: String?, prefix: String): String? {
+            if (encoded.isNullOrBlank() || context == null) return null
+            return runCatching {
+                com.unique.select.notes.attachments.AttachmentStorage.saveEncryptedBytes(context, Base64.decode(encoded, Base64.NO_WRAP), "$prefix-import")
+            }.getOrNull()
+        }
         var root = JSONObject(json)
         if (root.optString("format") == "unique-select-notes-encrypted") {
             require(password != null) { "This backup is password protected." }
@@ -108,18 +286,18 @@ object BackupManager {
         val notes = buildList { for (i in 0 until array.length()) {
             val o = array.getJSONObject(i)
             add(Note(id = o.optLong("id"), title = o.optString("title"), content = o.optString("content"),
-                pinned = o.optBoolean("pinned"), pinnedToTop = o.optBoolean("pinnedToTop"), hidden = o.optBoolean("hidden"), archived = o.optBoolean("archived"),
+                pinned = o.optBoolean("pinned"), pinnedToTop = o.optBoolean("pinnedToTop"), pinnedOrder = o.optInt("pinnedOrder"), hidden = o.optBoolean("hidden"), archived = o.optBoolean("archived"),
                 deletedAt = if (o.isNull("deletedAt")) null else o.optLong("deletedAt"), color = o.optLong("color"),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
-                folderId = if (o.isNull("folderId")) null else o.optLong("folderId"), encrypted = o.optBoolean("encrypted"), isDraft = o.optBoolean("isDraft"), displayOrder = o.optInt("displayOrder"), expiresAt = if (o.isNull("expiresAt")) null else o.optLong("expiresAt"), expireAction = if (o.isNull("expireAction")) null else o.optString("expireAction")))
+                folderId = if (o.isNull("folderId")) null else o.optLong("folderId"), encrypted = o.optBoolean("encrypted"), isDraft = o.optBoolean("isDraft"), displayOrder = o.optInt("displayOrder"), expiresAt = if (o.isNull("expiresAt")) null else o.optLong("expiresAt"), expireAction = if (o.isNull("expireAction")) null else o.optString("expireAction"), imagePath = restoreImage(if (o.isNull("imageData")) null else o.optString("imageData"), "note") ?: if (o.isNull("imagePath")) null else o.optString("imagePath"), isProtected = o.optBoolean("isProtected"), protectionMethod = o.optString("protectionMethod", "PASSWORD"), protectionHash = if (o.isNull("protectionHash")) null else o.optString("protectionHash"), protectionSalt = if (o.isNull("protectionSalt")) null else o.optString("protectionSalt")))
         } }
         val folderArray = root.optJSONArray("folders") ?: JSONArray()
         val folders = buildList { for (i in 0 until folderArray.length()) {
             val o = folderArray.getJSONObject(i)
-            add(NoteFolder(id = o.optLong("id"), name = o.getString("name"), pinned = o.optBoolean("pinned"), encrypted = o.optBoolean("encrypted"), authMethod = o.optString("authMethod", "PASSWORD"), pinnedToTop = o.optBoolean("pinnedToTop"), isDraft = o.optBoolean("isDraft"), displayOrder = o.optInt("displayOrder"), hidden = o.optBoolean("hidden"), expiresAt = if (o.isNull("expiresAt")) null else o.optLong("expiresAt"), expireAction = if (o.isNull("expireAction")) null else o.optString("expireAction"),
+            add(NoteFolder(id = o.optLong("id"), name = o.getString("name"), pinned = o.optBoolean("pinned"), encrypted = o.optBoolean("encrypted"), authMethod = o.optString("authMethod", "PASSWORD"), pinnedToTop = o.optBoolean("pinnedToTop"), pinnedOrder = o.optInt("pinnedOrder"), pinnedNotification = o.optBoolean("pinnedNotification"), isDraft = o.optBoolean("isDraft"), displayOrder = o.optInt("displayOrder"), hidden = o.optBoolean("hidden"), archived = o.optBoolean("archived"), deletedAt = if (o.isNull("deletedAt")) null else o.optLong("deletedAt"), expiresAt = if (o.isNull("expiresAt")) null else o.optLong("expiresAt"), expireAction = if (o.isNull("expireAction")) null else o.optString("expireAction"),
                 passwordHash = if (o.isNull("passwordHash")) null else o.optString("passwordHash"),
                 salt = if (o.isNull("salt")) null else o.optString("salt"),
-                createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis())))
+                createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()), coverImagePath = restoreImage(if (o.isNull("coverImageData")) null else o.optString("coverImageData"), "folder") ?: if (o.isNull("coverImagePath")) null else o.optString("coverImagePath"), parentFolderId = if (o.isNull("parentFolderId")) null else o.optLong("parentFolderId")))
         } }
         return BackupPayload(notes, folders)
     }

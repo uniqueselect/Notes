@@ -32,6 +32,8 @@ class BackupActivity : FragmentActivity() {
         setContent {
             val scope = rememberCoroutineScope()
             var protected by remember { mutableStateOf(intent.getBooleanExtra("protected_default", false)) }
+            var exportFormat by remember { mutableStateOf("JSON") }
+            var formatMenu by remember { mutableStateOf(false) }
             var password by remember { mutableStateOf("") }
             var destination by remember { mutableStateOf("saved") }
             var status by remember { mutableStateOf("") }
@@ -39,15 +41,18 @@ class BackupActivity : FragmentActivity() {
             var rememberPickedFolder by remember { mutableStateOf(false) }
             fun saveTo(uri: Uri) {
                 scope.launch {
-                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds) }
+                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat) }
                         .onSuccess { status = "Backup saved successfully." }.onFailure { status = "Backup failed: ${it.message}" }
                 }
             }
             fun saveInFolder(treeUri: Uri) {
                 val folder = DocumentFile.fromTreeUri(this@BackupActivity, treeUri)
-                val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; noteIds != null -> "Unique-Select-Selected-Notes"; folderIds != null -> "Unique-Select-Selected-Folders"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.${if (protected) "usn" else "json"}"
+                val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; noteIds != null -> "Unique-Select-Selected-Notes"; folderIds != null -> "Unique-Select-Selected-Folders"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.${if (protected && exportFormat == "7Z") "7z.enc" else if (protected) "usn" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }}"
                 if (folder == null || !folder.canWrite()) { status = "The selected backup location is unavailable or read-only."; return }
-                val file = folder.createFile(if (protected) "application/octet-stream" else "application/json", filename)
+                val mime = if (protected) "application/octet-stream" else when (exportFormat) {
+                    "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "CSV" -> "text/csv"; "PDF" -> "application/pdf"; "7Z" -> if (protected) "application/json" else "application/x-7z-compressed"; else -> "application/json"
+                }
+                val file = folder.createFile(mime, filename)
                 if (file == null) { status = "Could not create a backup file in that folder."; return }
                 saveTo(file.uri)
             }
@@ -83,9 +88,19 @@ class BackupActivity : FragmentActivity() {
                 AppLockGate {
                 AlertDialog(onDismissRequest = { finish() }, title = { Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }) }, text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Export format")
+                        Box {
+                            OutlinedButton(onClick = { formatMenu = true }) { Text(exportFormat) }
+                            DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
+                                (if (protected) listOf("JSON", "7Z") else listOf("JSON", "TXT", "MARKDOWN", "HTML", "CSV", "PDF", "7Z")).forEach { format ->
+                                    DropdownMenuItem(text = { Text(format) }, onClick = { exportFormat = format; formatMenu = false })
+                                }
+                            }
+                        }
+                        if (protected) Text("Password-protected JSON uses the app backup container. Password-protected 7z is encrypted as an app container (.7z.enc), and must be restored in this app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("Backup type")
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { protected = false }); Text("Normal backup", Modifier.clickable { protected = false }) }
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true }); Text("Password-protected backup", Modifier.clickable { protected = true }) }
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }); Text("Password-protected backup", Modifier.clickable { protected = true; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }) }
                         if (protected) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password (minimum 8 characters)") }, singleLine = true)
                         HorizontalDivider()
                         Text("Save location")

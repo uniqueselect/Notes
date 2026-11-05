@@ -5,16 +5,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 ORDER BY pinnedToTop DESC, displayOrder ASC, createdAt DESC, id DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM note_folders WHERE hidden = 1 OR archived = 1 OR deletedAt IS NOT NULL)) ORDER BY pinnedToTop DESC, CASE WHEN pinnedOrder > 0 THEN pinnedOrder ELSE 2147483647 END ASC, displayOrder ASC, createdAt DESC, id DESC")
     fun activeNotes(): Flow<List<Note>>
 
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 1 ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (hidden = 1 OR folderId IN (SELECT id FROM note_folders WHERE hidden = 1)) AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM note_folders WHERE archived = 1 OR deletedAt IS NOT NULL)) ORDER BY updatedAt DESC")
     fun hiddenNotes(): Flow<List<Note>>
 
-    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL OR folderId IN (SELECT id FROM note_folders WHERE deletedAt IS NOT NULL) ORDER BY COALESCE(deletedAt, updatedAt) DESC")
     fun trashNotes(): Flow<List<Note>>
 
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND archived = 1 ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (archived = 1 OR folderId IN (SELECT id FROM note_folders WHERE archived = 1)) AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM note_folders WHERE hidden = 1 OR deletedAt IS NOT NULL)) ORDER BY updatedAt DESC")
     fun archivedNotes(): Flow<List<Note>>
 
     @Query("SELECT * FROM notes WHERE folderId = :folderId AND deletedAt IS NULL ORDER BY updatedAt DESC, id DESC")
@@ -35,29 +35,38 @@ interface NoteDao {
     @Query("UPDATE notes SET pinned = :pinned, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
     suspend fun setPinned(id: Long, pinned: Boolean, now: Long)
 
-    @Query("UPDATE notes SET pinnedToTop = :pinned, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
-    suspend fun setPinnedToTop(id: Long, pinned: Boolean, now: Long)
+    @Query("UPDATE notes SET pinnedToTop = :pinned, pinnedOrder = :order, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
+    suspend fun setPinnedToTop(id: Long, pinned: Boolean, order: Int, now: Long)
+
+    @Query("UPDATE notes SET pinnedOrder = :order WHERE id = :id")
+    suspend fun setPinnedOrder(id: Long, order: Int)
 
     @Query("UPDATE notes SET displayOrder = :order WHERE id = :id")
     suspend fun setDisplayOrder(id: Long, order: Int)
 
-    @Query("UPDATE notes SET hidden = :hidden, updatedAt = :now, expiresAt = NULL, expireAction = NULL WHERE id = :id AND deletedAt IS NULL")
+    @Query("UPDATE notes SET hidden = :hidden, archived = 0, deletedAt = NULL, isDraft = 0, updatedAt = :now, expiresAt = NULL, expireAction = NULL WHERE id = :id")
     suspend fun setHidden(id: Long, hidden: Boolean, now: Long)
 
     @Query("UPDATE notes SET expiresAt = :at, expireAction = :action, updatedAt = :now WHERE id = :id")
     suspend fun setExpiry(id: Long, at: Long, action: String, now: Long)
 
-    @Query("UPDATE notes SET archived = :archived, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
+    @Query("UPDATE notes SET archived = :archived, hidden = 0, deletedAt = NULL, isDraft = 0, expiresAt = NULL, expireAction = NULL, updatedAt = :now WHERE id = :id")
     suspend fun setArchived(id: Long, archived: Boolean, now: Long)
 
-    @Query("UPDATE notes SET deletedAt = :now, pinned = 0, hidden = 0, archived = 0, expiresAt = NULL, expireAction = NULL, updatedAt = :now WHERE id = :id")
+    @Query("UPDATE notes SET deletedAt = :now, isDraft = 0, pinned = 0, hidden = 0, archived = 0, expiresAt = NULL, expireAction = NULL, updatedAt = :now WHERE id = :id")
     suspend fun moveToTrash(id: Long, now: Long)
 
-    @Query("UPDATE notes SET deletedAt = NULL, updatedAt = :now WHERE id = :id")
+    @Query("UPDATE notes SET deletedAt = NULL, hidden = 0, archived = 0, expiresAt = NULL, expireAction = NULL, updatedAt = :now WHERE id = :id")
     suspend fun restore(id: Long, now: Long)
+
+    @Query("UPDATE notes SET deletedAt = NULL, hidden = 0, archived = 1, expiresAt = NULL, expireAction = NULL, updatedAt = :now WHERE id = :id")
+    suspend fun restoreToArchive(id: Long, now: Long)
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun permanentlyDelete(id: Long)
+
+    @Query("UPDATE notes SET isDraft = 0, hidden = 0, archived = 0, deletedAt = NULL, expiresAt = NULL, expireAction = NULL, updatedAt = :now WHERE id = :id")
+    suspend fun markSaved(id: Long, now: Long)
 
     @Query("UPDATE notes SET folderId = :folderId, updatedAt = :now WHERE id IN (:ids)")
     suspend fun moveToFolder(ids: List<Long>, folderId: Long?, now: Long)
@@ -68,7 +77,7 @@ interface NoteDao {
     @Query("DELETE FROM notes")
     suspend fun deleteAll()
 
-    @Query("UPDATE notes SET expiresAt = NULL, expireAction = NULL WHERE expireAction = 'DELETE'")
+    @Query("UPDATE notes SET expiresAt = NULL, expireAction = NULL WHERE expireAction IN ('TRASH', 'DELETE')")
     suspend fun clearDeleteTimers()
 
     @Query("SELECT * FROM notes ORDER BY id ASC")

@@ -1,0 +1,124 @@
+package com.unique.select.notes.attachments
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Stores local identification images encrypted at rest with an app-scoped Android Keystore key. */
+object AttachmentStorage {
+    private const val KEY_ALIAS = "unique-select-attachment-master-v1"
+    private val MAGIC = "USNIMG1".toByteArray(Charsets.US_ASCII)
+    private const val IV_SIZE = 12
+
+    private fun masterKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun encryptBytes(plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, masterKey())
+        val encrypted = cipher.doFinal(plain)
+        return MAGIC + cipher.iv + encrypted
+    }
+
+    private fun decryptBytes(stored: ByteArray): ByteArray {
+        if (stored.size < MAGIC.size + IV_SIZE + 16 || !stored.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) return stored
+        val iv = stored.copyOfRange(MAGIC.size, MAGIC.size + IV_SIZE)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(128, iv))
+        return cipher.doFinal(stored.copyOfRange(MAGIC.size + IV_SIZE, stored.size))
+    }
+
+    fun readPlainBytes(path: String?): ByteArray? = path?.takeIf { it.isNotBlank() }?.let { value ->
+        runCatching {
+            val file = File(value).takeIf { it.isFile } ?: return@runCatching null
+            val stored = file.readBytes()
+            if (stored.size >= MAGIC.size && stored.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) decryptBytes(stored)
+            else {
+                // One-time, transparent migration of attachments created by pre-v1.6 builds.
+                runCatching { file.writeBytes(encryptBytes(stored)) }
+                stored
+            }
+        }.getOrNull()
+    }
+
+    fun migrateLegacyFiles(context: Context): Int {
+        val directory = File(context.filesDir, "attachments")
+        val files = directory.listFiles()?.filter { it.isFile }.orEmpty()
+        var migrated = 0
+        var failures = 0
+        files.forEach { file ->
+            try {
+                val stored = file.readBytes()
+                if (stored.size < MAGIC.size || !stored.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) {
+                    file.writeBytes(encryptBytes(stored))
+                    migrated++
+                }
+            } catch (error: Exception) {
+                failures++
+                android.util.Log.e("AttachmentStorage", "Could not encrypt legacy attachment: ${file.name}", error)
+            }
+        }
+        check(failures == 0) { "$failures legacy attachment(s) could not be encrypted; migration will retry." }
+        return migrated
+    }
+
+    fun saveEncryptedBytes(context: Context, bytes: ByteArray, prefix: String): String {
+        val directory = File(context.filesDir, "attachments").apply { mkdirs() }
+        val output = File(directory, "$prefix-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}.usnimg")
+        output.writeBytes(encryptBytes(bytes))
+        return output.absolutePath
+    }
+
+    fun saveNormalizedImage(context: Context, uri: Uri, prefix: String): String {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: error("Could not read the selected image.")
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "The selected file is not a supported image." }
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) > 2560 || bounds.outHeight / (sample * 2) > 1440) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: error("Could not decode the selected image.")
+        val targetRatio = 1280f / 720f
+        val sourceRatio = source.width.toFloat() / source.height.toFloat()
+        val crop = if (sourceRatio > targetRatio) {
+            val width = (source.height * targetRatio).toInt().coerceAtMost(source.width)
+            Bitmap.createBitmap(source, (source.width - width) / 2, 0, width, source.height)
+        } else {
+            val height = (source.width / targetRatio).toInt().coerceAtMost(source.height)
+            Bitmap.createBitmap(source, 0, (source.height - height) / 2, source.width, height)
+        }
+        val normalized = Bitmap.createScaledBitmap(crop, 1280, 720, true)
+        val buffer = ByteArrayOutputStream()
+        check(normalized.compress(Bitmap.CompressFormat.JPEG, 88, buffer)) { "Could not encode the selected image." }
+        if (normalized !== crop) normalized.recycle()
+        if (crop !== source) crop.recycle()
+        source.recycle()
+        return saveEncryptedBytes(context, buffer.toByteArray(), prefix)
+    }
+
+    fun loadBitmap(path: String?): Bitmap? = readPlainBytes(path)?.let { bytes ->
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+    }
+}

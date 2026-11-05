@@ -22,8 +22,10 @@ class NoteActionReceiver : BroadcastReceiver() {
                 val explicitId = intent.getLongExtra(NoteNotifications.EXTRA_NOTE_ID, -1L)
                 val prefs = app.getSharedPreferences("unique_select_settings", Context.MODE_PRIVATE)
                 val quickDraftId = prefs.getLong("quick_draft_id", -1L)
-                val id = if (explicitId > 0L) explicitId else if (intent.action == NoteNotifications.ACTION_QUICK_BODY || intent.action == NoteNotifications.ACTION_QUICK_CREATE) quickDraftId else -1L
+                val id = if (explicitId > 0L) explicitId else if (intent.action == NoteNotifications.ACTION_QUICK_TITLE || intent.action == NoteNotifications.ACTION_QUICK_BODY || intent.action == NoteNotifications.ACTION_QUICK_CREATE) quickDraftId else -1L
                 val note = if (id > 0) repo.get(id) else null
+                val folderId = intent.getLongExtra(NoteNotifications.EXTRA_FOLDER_ID, -1L)
+                val folder = if (folderId > 0) db.folderDao().getById(folderId) else null
                 when (intent.action) {
                     NoteNotifications.ACTION_REPOST_QUICK -> NoteNotifications.show(app)
                     android.content.Intent.ACTION_BOOT_COMPLETED, android.content.Intent.ACTION_MY_PACKAGE_REPLACED -> NoteNotifications.show(app)
@@ -32,7 +34,7 @@ class NoteActionReceiver : BroadcastReceiver() {
                         if (!name.isNullOrBlank()) repo.createFolder(name)
                     }
                     NoteNotifications.ACTION_QUICK_TITLE, NoteNotifications.ACTION_QUICK_BODY, NoteNotifications.ACTION_QUICK_CREATE, NoteNotifications.ACTION_EDIT_NOTE -> {
-                        if (note?.encrypted == true) return@launch
+                        if (note?.encrypted == true || note?.isProtected == true) return@launch
                         val results = RemoteInput.getResultsFromIntent(intent)
                         val title = results?.getCharSequence(NoteNotifications.EXTRA_TITLE)?.toString()
                         val body = results?.getCharSequence(NoteNotifications.EXTRA_BODY)?.toString()
@@ -49,6 +51,7 @@ class NoteActionReceiver : BroadcastReceiver() {
                     }
                     NoteNotifications.ACTION_UNPIN -> if (note != null) repo.pin(note)
                     NoteNotifications.ACTION_REMOVE -> if (note != null) repo.delete(note)
+                    NoteNotifications.ACTION_UNPIN_FOLDER -> if (folder != null) repo.setFolderNotificationPin(folder, false)
                 }
                 NoteNotifications.refreshPinned(app, repo)
                 if (intent.action == NoteNotifications.ACTION_QUICK_TITLE || intent.action == NoteNotifications.ACTION_QUICK_BODY || intent.action == NoteNotifications.ACTION_QUICK_CREATE) NoteNotifications.show(app)
