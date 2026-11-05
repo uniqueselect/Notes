@@ -86,8 +86,9 @@ object NoteNotifications {
         val activeNoteTags = pinned.map { "unique-select-note-${it.id}" }.toSet()
         manager.activeNotifications.orEmpty().filter { it.tag?.startsWith("unique-select-note-") == true && it.tag !in activeNoteTags }.forEach { manager.cancel(it.tag, it.id) }
         pinned.forEach { note ->
+            val protected = note.encrypted || note.isProtected
             fun noteIntent(action: String, target: Class<*>, suffix: String, mutable: Boolean = false, extra: String = EXTRA_NOTE_ID): PendingIntent {
-                val intent = Intent(context, target).setAction(action).setData(Uri.parse("unique-select://note/${note.id}/$suffix")).putExtra(extra, note.id).putExtra("protected_default", note.isProtected || note.encrypted)
+                val intent = Intent(context, target).setAction(action).setData(Uri.parse("unique-select://note/${note.id}/$suffix")).putExtra(extra, note.id).putExtra("protected_default", protected)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
                 return if (target == BackupActivity::class.java || target == MainActivity::class.java) PendingIntent.getActivity(context, 0, intent, flags) else PendingIntent.getBroadcast(context, 0, intent, flags)
             }
@@ -105,17 +106,21 @@ object NoteNotifications {
                 NotificationCompat.Action.Builder(android.R.drawable.ic_menu_edit, "Description", editBody).addRemoteInput(bodyInput()).build()
             )
             val timePrefs = context.getSharedPreferences("unique_select_settings", Context.MODE_PRIVATE)
-            val timePattern = if (timePrefs.getString("time_format", "12") == "24") "dd MMM yyyy, HH:mm:ss.SSS" else "dd MMM yyyy, hh:mm:ss.SSS a"
+            val timePattern = if (timePrefs.getString("time_format", "12") == "24") "EEE, dd MMM yyyy · HH:mm:ss.SSS" else "EEEE, dd MMM yyyy · hh:mm:ss.SSS a"
             val stamp = SimpleDateFormat(timePattern, Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timePrefs.getString("time_zone", java.util.TimeZone.getDefault().id)) }.format(Date(note.updatedAt))
-            val protected = note.encrypted || note.isProtected
             val locationLabel = when { note.deletedAt != null -> "Trash"; note.archived -> "Archive"; note.hidden -> "Hidden"; else -> "Notes" }
             val safeTitle = if (protected) "Protected note · $locationLabel" else "${note.title.ifBlank { "Unique Select Notes" }} · $locationLabel"
+            val timerLabel = note.expiresAt?.let { expiry ->
+                val timerStamp = SimpleDateFormat(if (timePrefs.getString("time_format", "12") == "24") "EEE, dd MMM yyyy · HH:mm" else "EEEE, dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timePrefs.getString("time_zone", java.util.TimeZone.getDefault().id)) }.format(Date(expiry))
+                "Timer: ${note.expireAction?.lowercase(Locale.ROOT)} · $timerStamp"
+            }
             val safeBody = if (protected) "Open Unique Select Notes and unlock this note or its folder." else note.content.ifBlank { "Pinned note" }
+            val notificationText = listOf(safeBody, timerLabel, "Updated: $stamp").filterNotNull().joinToString(" · ")
             val notification = NotificationCompat.Builder(context, PINNED_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
                 .setContentTitle(safeTitle)
-                .setContentText("$safeBody · $stamp")
-                .setStyle(NotificationCompat.BigTextStyle().bigText("$safeBody\n\nUpdated: $stamp"))
+                .setContentText(notificationText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(notificationText.replace(" · ", "\n")))
                 .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).setData(Uri.parse("unique-select://note/${note.id}/content")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 .setOngoing(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .apply { editActions.forEach { addAction(it) } }
@@ -137,11 +142,17 @@ object NoteNotifications {
             val count = repo.countNotesInFolder(folder.id)
             val locationLabel = when { folder.deletedAt != null -> "Trash"; folder.archived -> "Archive"; folder.hidden -> "Hidden"; else -> "Folders" }
             val title = if (folder.encrypted) "Protected folder · $locationLabel" else "${folder.name} · $locationLabel"
+            val timePrefs = context.getSharedPreferences("unique_select_settings", Context.MODE_PRIVATE)
+            val timerLabel = folder.expiresAt?.let { expiry ->
+                val timerStamp = SimpleDateFormat(if (timePrefs.getString("time_format", "12") == "24") "EEE, dd MMM yyyy · HH:mm" else "EEEE, dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timePrefs.getString("time_zone", java.util.TimeZone.getDefault().id)) }.format(Date(expiry))
+                "Timer: ${folder.expireAction?.lowercase(Locale.ROOT)} · $timerStamp"
+            }
             val body = if (folder.encrypted) "Unlock Unique Select Notes to view this folder · $count items" else "$count items · Pinned folder"
             val notification = NotificationCompat.Builder(context, FOLDER_PINNED_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_agenda)
                 .setContentTitle(title)
-                .setContentText(body)
+                .setContentText(listOf(body, timerLabel).filterNotNull().joinToString(" · "))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(body, timerLabel).filterNotNull().joinToString("\n")))
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

@@ -49,6 +49,37 @@ object AttachmentStorage {
         return cipher.doFinal(stored.copyOfRange(MAGIC.size + IV_SIZE, stored.size))
     }
 
+    /** Decrypts a stored attachment directly to a destination file to avoid loading large files into heap memory. */
+    fun copyPlainTo(path: String?, destination: File): Long {
+        require(!path.isNullOrBlank()) { "Attachment path is missing." }
+        val source = File(path)
+        require(source.isFile) { "Attachment is unavailable." }
+        destination.parentFile?.mkdirs()
+        source.inputStream().buffered().use { input ->
+            val prefix = ByteArray(MAGIC.size)
+            val read = input.read(prefix)
+            destination.outputStream().buffered().use { output ->
+                if (read == MAGIC.size && prefix.contentEquals(MAGIC)) {
+                    val iv = ByteArray(IV_SIZE)
+                    var offset = 0
+                    while (offset < IV_SIZE) {
+                        val count = input.read(iv, offset, IV_SIZE - offset)
+                        if (count < 0) break
+                        offset += count
+                    }
+                    require(offset == IV_SIZE) { "Attachment header is corrupt." }
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(128, iv))
+                    javax.crypto.CipherInputStream(input, cipher).use { decrypted -> decrypted.copyTo(output, DEFAULT_BUFFER_SIZE) }
+                } else {
+                    if (read > 0) output.write(prefix, 0, read)
+                    input.copyTo(output, DEFAULT_BUFFER_SIZE)
+                }
+            }
+        }
+        return destination.length()
+    }
+
     fun readPlainBytes(path: String?): ByteArray? = path?.takeIf { it.isNotBlank() }?.let { value ->
         runCatching {
             val file = File(value).takeIf { it.isFile } ?: return@runCatching null

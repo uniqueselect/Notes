@@ -5,6 +5,7 @@ import android.net.Uri
 import com.unique.select.notes.data.Note
 import com.unique.select.notes.data.NoteRepository
 import com.unique.select.notes.data.NoteFolder
+import com.unique.select.notes.data.FolderAttachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -26,7 +27,7 @@ object BackupManager {
     private const val ITERATIONS = 310_000
     private const val KEY_BITS = 256
 
-    private fun notesJson(context: Context, notes: List<Note>, folders: List<NoteFolder>): String {
+    private fun notesJson(context: Context, notes: List<Note>, folders: List<NoteFolder>, folderAttachments: List<FolderAttachment> = emptyList()): String {
         fun imageData(path: String?): String? = com.unique.select.notes.attachments.AttachmentStorage.readPlainBytes(path)?.let { bytes -> Base64.encodeToString(bytes, Base64.NO_WRAP) }
         val array = JSONArray()
         notes.forEach { n -> array.put(JSONObject().apply {
@@ -48,13 +49,18 @@ object BackupManager {
             put("expiresAt", f.expiresAt ?: JSONObject.NULL); put("expireAction", f.expireAction ?: JSONObject.NULL)
             put("createdAt", f.createdAt); put("updatedAt", f.updatedAt); put("coverImageData", imageData(f.coverImagePath) ?: JSONObject.NULL); put("parentFolderId", f.parentFolderId ?: JSONObject.NULL)
         }) }
-        return JSONObject().put("format", "unique-select-notes-backup").put("version", 3)
-            .put("createdAt", System.currentTimeMillis()).put("notes", array).put("folders", folderArray).toString(2)
+        val attachmentArray = JSONArray()
+        folderAttachments.forEach { attachment -> attachmentArray.put(JSONObject().apply {
+            put("id", attachment.id); put("folderId", attachment.folderId); put("name", attachment.name); put("mimeType", attachment.mimeType)
+            put("sizeBytes", attachment.sizeBytes); put("createdAt", attachment.createdAt); put("data", imageData(attachment.path) ?: JSONObject.NULL)
+        }) }
+        return JSONObject().put("format", "unique-select-notes-backup").put("version", 4)
+            .put("createdAt", System.currentTimeMillis()).put("notes", array).put("folders", folderArray).put("folderAttachments", attachmentArray).toString(2)
     }
 
     suspend fun createInternal(context: Context, repository: NoteRepository): File = withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, "backups").apply { mkdirs() }
-        val json = notesJson(context, repository.allForBackup(), repository.allFolders())
+        val json = notesJson(context, repository.allForBackup(), repository.allFolders(), repository.allFolderAttachments())
         File(dir, "Unique-Select-Notes-${System.currentTimeMillis()}.json").apply { writeText(json) }
     }
 
@@ -83,10 +89,12 @@ object BackupManager {
             noteId != null || noteIds != null -> allFolders.filter { it.id in referencedFolderIds }
             else -> allFolders
         }
+        val selectedFolderIds = folders.map { it.id }.toSet()
+        val folderAttachments = repository.allFolderAttachments().filter { it.folderId in selectedFolderIds }
         if (exportFormat == "7Z") {
             val archiveFile = File(context.cacheDir, "unique-select-export-${System.currentTimeMillis()}.7z")
             try {
-                val json = notesJson(context, notes, folders).toByteArray(Charsets.UTF_8)
+                val json = notesJson(context, notes, folders, folderAttachments).toByteArray(Charsets.UTF_8)
                 SevenZOutputFile(archiveFile).use { archive ->
                     archive.setContentCompression(SevenZMethod.DEFLATE)
                     val entry = SevenZArchiveEntry().apply { name = "unique-select-notes.json"; size = json.size.toLong(); lastModifiedDate = java.util.Date() }
@@ -114,7 +122,7 @@ object BackupManager {
                 ?: error("Could not open the selected PDF destination.")
             return@withContext
         }
-        val plain = exportContent(context, notes, folders, exportFormat)
+        val plain = if (exportFormat == "JSON") notesJson(context, notes, folders, folderAttachments) else exportContent(context, notes, folders, exportFormat)
         if (password != null) {
             val output = encrypt(plain, password)
             context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(output) }
@@ -214,7 +222,7 @@ object BackupManager {
         return cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
     }
 
-    data class BackupPayload(val notes: List<Note>, val folders: List<NoteFolder>)
+    data class BackupPayload(val notes: List<Note>, val folders: List<NoteFolder>, val folderAttachments: List<FolderAttachment> = emptyList())
 
     fun parse(json: String, password: CharArray? = null): List<Note> = parsePayload(json, password).notes
 
@@ -306,6 +314,12 @@ object BackupManager {
                 salt = if (o.isNull("salt")) null else o.optString("salt"),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()), coverImagePath = restoreImage(if (o.isNull("coverImageData")) null else o.optString("coverImageData"), "folder") ?: if (o.isNull("coverImagePath")) null else o.optString("coverImagePath"), parentFolderId = if (o.isNull("parentFolderId")) null else o.optLong("parentFolderId")))
         } }
-        return BackupPayload(notes, folders)
+        val attachmentArray = root.optJSONArray("folderAttachments") ?: JSONArray()
+        val folderAttachments = buildList<FolderAttachment> { for (i in 0 until attachmentArray.length()) {
+            val item = attachmentArray.getJSONObject(i)
+            val path = restoreImage(if (item.isNull("data")) null else item.optString("data"), "folder-file") ?: continue
+            add(FolderAttachment(id = item.optLong("id"), folderId = item.optLong("folderId"), name = item.optString("name", "attachment"), mimeType = item.optString("mimeType", "application/octet-stream"), path = path, sizeBytes = item.optLong("sizeBytes"), createdAt = item.optLong("createdAt", System.currentTimeMillis())))
+        } }
+        return BackupPayload(notes, folders, folderAttachments)
     }
 }

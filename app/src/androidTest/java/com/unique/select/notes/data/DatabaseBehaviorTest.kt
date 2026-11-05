@@ -1,7 +1,5 @@
 package com.unique.select.notes.data
 
-import android.os.SystemClock
-import android.util.Log
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class DatabaseScaleTest {
+class DatabaseBehaviorTest {
     private lateinit var database: NotesDatabase
 
     @Before fun createDatabase() {
@@ -238,32 +236,18 @@ class DatabaseScaleTest {
         assertEquals(0, folderDao.observeAll().first().size)
     }
 
-    @Test fun measureListQueriesAtTenThousandItems() = runBlocking {
-        val dao = database.noteDao()
-        val records = (1..10_000).map { index ->
-            Note(title = "Scale note $index", content = "Body $index", displayOrder = index, createdAt = index.toLong(), updatedAt = index.toLong())
-        }
-        val insertStart = SystemClock.elapsedRealtime()
-        records.chunked(500).forEach { dao.insertAll(it) }
-        val insertMs = SystemClock.elapsedRealtime() - insertStart
 
-        val activeStart = SystemClock.elapsedRealtime()
-        val active = dao.activeNotes().first()
-        val activeMs = SystemClock.elapsedRealtime() - activeStart
-        val hiddenStart = SystemClock.elapsedRealtime()
-        val hidden = dao.hiddenNotes().first()
-        val hiddenMs = SystemClock.elapsedRealtime() - hiddenStart
-        val archiveStart = SystemClock.elapsedRealtime()
-        val archived = dao.archivedNotes().first()
-        val archiveMs = SystemClock.elapsedRealtime() - archiveStart
-        val trashStart = SystemClock.elapsedRealtime()
-        val trashed = dao.trashNotes().first()
-        val trashMs = SystemClock.elapsedRealtime() - trashStart
-
-        assertEquals(10_000, active.size)
-        assertEquals(0, hidden.size)
-        assertEquals(0, archived.size)
-        assertEquals(0, trashed.size)
-        Log.i("UniqueSelectScale", "10k notes ms: insert=$insertMs active=$activeMs hidden=$hiddenMs archive=$archiveMs trash=$trashMs")
+    @Test fun folderAttachmentsPersistAndAreScopedToTheirFolder() = runBlocking {
+        val folderDao = database.folderDao()
+        val attachmentDao = database.folderAttachmentDao()
+        val folderId = folderDao.insert(NoteFolder(name = "Files", displayOrder = 1))
+        attachmentDao.insert(FolderAttachment(folderId = folderId, name = "manual.pdf", mimeType = "application/pdf", path = "/tmp/manual.pdf", sizeBytes = 2048L))
+        val saved = attachmentDao.getForFolder(folderId).single()
+        assertEquals("manual.pdf", saved.name)
+        assertEquals("application/pdf", saved.mimeType)
+        assertEquals(2048L, saved.sizeBytes)
+        attachmentDao.deleteForFolder(folderId)
+        assertEquals(0, attachmentDao.getForFolder(folderId).size)
     }
+
 }

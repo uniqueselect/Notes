@@ -3,6 +3,9 @@ package com.unique.select.notes.data
 import com.unique.select.notes.security.CredentialHasher
 import com.unique.select.notes.security.FolderCrypto
 import androidx.room.withTransaction
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 class NoteRepository(
     private val dao: NoteDao,
@@ -17,6 +20,20 @@ class NoteRepository(
     val hiddenFolders = folderDao?.observeHidden()
     val archivedFolders = folderDao?.observeArchived()
     val trashFolders = folderDao?.observeTrash()
+    val folderAttachments: Flow<List<FolderAttachment>> = database?.folderAttachmentDao()?.observeAll() ?: flowOf(emptyList())
+
+    suspend fun addFolderAttachment(folderId: Long, attachment: com.unique.select.notes.attachments.AttachmentStorage.StoredFile) {
+        val target = requireNotNull(folderDao).getById(folderId) ?: error("Folder no longer exists.")
+        require(target.deletedAt == null) { "Files cannot be added to a folder in Trash." }
+        val file = java.io.File(attachment.path)
+        require(file.isFile) { "The selected file could not be stored." }
+        requireNotNull(database).folderAttachmentDao().insert(FolderAttachment(folderId = folderId, name = attachment.name, mimeType = attachment.mimeType, path = attachment.path, sizeBytes = file.length()))
+    }
+
+    suspend fun removeFolderAttachment(attachment: FolderAttachment) {
+        requireNotNull(database).folderAttachmentDao().delete(attachment.id)
+        java.io.File(attachment.path).delete()
+    }
     private val pendingFolderPasswords = mutableMapOf<Long, CharArray>()
     private val pendingFolderKeys = mutableMapOf<Long, javax.crypto.spec.SecretKeySpec>()
     private val pendingNoteKeys = mutableMapOf<Long, javax.crypto.spec.SecretKeySpec>()
@@ -49,6 +66,7 @@ class NoteRepository(
     fun forgetFolderPassword(folderId: Long) { pendingFolderPasswords.remove(folderId)?.fill('\u0000'); pendingFolderKeys.remove(folderId) }
 
     suspend fun allForBackup(): List<Note> = dao.allForBackup()
+    suspend fun allFolderAttachments(): List<FolderAttachment> = requireNotNull(database).folderAttachmentDao().observeAll().first()
     suspend fun pinnedNotes(): List<Note> = dao.getPinnedNotes()
     suspend fun pinnedNotificationFolders(): List<NoteFolder> = requireNotNull(folderDao).getNotificationPinnedFolders()
     suspend fun countNotesInFolder(folderId: Long): Int = dao.countForFolder(folderId)
@@ -60,6 +78,7 @@ class NoteRepository(
     }
 
     suspend fun pin(note: Note) = dao.setPinned(note.id, !note.pinned, System.currentTimeMillis())
+    suspend fun setNotificationPin(note: Note, pinned: Boolean) = dao.setPinned(note.id, pinned, System.currentTimeMillis())
     suspend fun pinToTop(note: Note, enabled: Boolean) {
         val activeFolderIds = requireNotNull(folderDao).getAll().filter { it.deletedAt == null && !it.hidden && !it.archived }.map { it.id }.toSet()
         val order = if (enabled) (dao.allForBackup().filter { it.pinnedToTop && it.deletedAt == null && !it.hidden && !it.archived && (it.folderId == null || it.folderId in activeFolderIds) }.maxOfOrNull { it.pinnedOrder } ?: 0) + 1 else 0
@@ -532,6 +551,9 @@ class NoteRepository(
                     pendingNoteKeys.remove(note.id)
                 }
                 child.coverImagePath?.let { runCatching { java.io.File(it).delete() } }
+                val attachmentDao = requireNotNull(database).folderAttachmentDao()
+                attachmentDao.getForFolder(child.id).forEach { runCatching { java.io.File(it.path).delete() } }
+                attachmentDao.deleteForFolder(child.id)
                 com.unique.select.notes.security.BiometricFolderKey.delete(child.id)
                 forgetFolderPassword(child.id)
                 dao.deleteFolderNotes(child.id)
@@ -540,9 +562,12 @@ class NoteRepository(
         }
     }
 
-    suspend fun toggleFolderPin(folder: NoteFolder) {
+    suspend fun toggleFolderPin(folder: NoteFolder) = setFolderPin(folder, !folder.pinnedToTop)
+
+    suspend fun setFolderPin(folder: NoteFolder, enabled: Boolean) {
         val folders = requireNotNull(folderDao)
-        val enabled = !folder.pinnedToTop
+        val current = folders.getById(folder.id) ?: return
+        if (current.pinnedToTop == enabled) return
         val order = if (enabled) (folders.getAll().filter { it.pinnedToTop && it.deletedAt == null && !it.hidden && !it.archived && !it.isDraft }.maxOfOrNull { it.pinnedOrder } ?: 0) + 1 else 0
         folders.setPinnedToTop(folder.id, enabled, order, System.currentTimeMillis())
     }
@@ -557,6 +582,9 @@ class NoteRepository(
             val folders = requireNotNull(folderDao)
             folders.detachNotes(folder.id, System.currentTimeMillis())
             folders.getAll().filter { it.parentFolderId == folder.id }.forEach { child -> folders.update(child.copy(parentFolderId = folder.parentFolderId)) }
+            val attachmentDao = requireNotNull(database).folderAttachmentDao()
+            attachmentDao.getForFolder(folder.id).forEach { runCatching { java.io.File(it.path).delete() } }
+            attachmentDao.deleteForFolder(folder.id)
             folders.delete(folder)
         }
     }
@@ -564,11 +592,14 @@ class NoteRepository(
     suspend fun deleteAllNotes() {
         val noteImages = dao.allForBackup().flatMap { listOfNotNull(it.imagePath, it.fileAttachmentPath) }
         val folderImages = requireNotNull(folderDao).getAll().mapNotNull { it.coverImagePath }
-        requireNotNull(database).withTransaction {
+        val folderFiles = requireNotNull(database).folderAttachmentDao().observeAll().first().map { it.path }
+        val db = requireNotNull(database)
+        db.withTransaction {
             dao.deleteAll()
             folderDao?.deleteAll()
+            db.openHelper.writableDatabase.execSQL("DELETE FROM folder_attachments")
         }
-        (noteImages + folderImages).distinct().forEach { path -> runCatching { java.io.File(path).delete() } }
+        (noteImages + folderImages + folderFiles).distinct().forEach { path -> runCatching { java.io.File(path).delete() } }
     }
 
     suspend fun import(notes: List<Note>) {
@@ -597,6 +628,10 @@ class NoteRepository(
                 val mappedFolder = imported.folderId?.let { folderMap[it] }
                 dao.insert(imported.copy(id = 0, folderId = mappedFolder))
             }
+        }
+        payload.folderAttachments.forEach { attachment ->
+            val newFolderId = folderMap[attachment.folderId] ?: return@forEach
+            requireNotNull(database).folderAttachmentDao().insert(attachment.copy(id = 0, folderId = newFolderId))
         }
         normalizeOrderNumbers()
     }

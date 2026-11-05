@@ -157,16 +157,16 @@ class BackupActivity : FragmentActivity() {
                     SideEffect {
                         dialogWindow?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                         dialogWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                        dialogWindow?.setDimAmount(0.48f)
+                        dialogWindow?.setDimAmount(if (dark) 0.62f else 0.34f)
                         if (android.os.Build.VERSION.SDK_INT >= 31) {
                             dialogWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                            dialogWindow?.attributes = dialogWindow?.attributes?.apply { blurBehindRadius = 28 } ?: return@SideEffect
+                            dialogWindow?.attributes = dialogWindow?.attributes?.apply { blurBehindRadius = if (dark) 34 else 26 } ?: return@SideEffect
                         }
                     }
-                    Card(Modifier.fillMaxWidth(0.9f), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Card(Modifier.fillMaxWidth(0.94f).heightIn(max = 650.dp), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }, style = MaterialTheme.typography.headlineSmall)
-                            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text("Export format")
                                 Box {
                                     OutlinedButton(onClick = { formatMenu = true }) { Text(exportFormat) }
@@ -176,7 +176,7 @@ class BackupActivity : FragmentActivity() {
                                         }
                                     }
                                 }
-                                if (protected) Text("Password-protected JSON uses the app backup container. Password-protected 7z is encrypted as an app container (.7z.enc), and must be restored in this app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (protected) Text("Protected JSON / 7z.enc · restore inside this app", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                 Text("Backup type")
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { if (!mustProtect && protectionCheckComplete) { protected = false; status = "" } }, enabled = !mustProtect && protectionCheckComplete); Text("Normal backup", Modifier.clickable(enabled = !mustProtect && protectionCheckComplete) { protected = false; status = "" }) }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; status = ""; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }); Text("Password-protected backup", Modifier.clickable { protected = true; status = ""; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }) }
@@ -186,9 +186,9 @@ class BackupActivity : FragmentActivity() {
                                     Text("Save location")
                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(destination == "saved", { destination = "saved"; status = "" }); Text("Saved Location", Modifier.clickable { destination = "saved"; status = "" }) }
                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(destination == "different", { destination = "different"; status = "" }); Text("Different Location", Modifier.clickable { destination = "different"; status = "" }) }
-                                    Text("Saved folder: ${if (prefs.getString("backup_tree", null).isNullOrBlank()) "Not selected" else "Configured"}", style = MaterialTheme.typography.bodySmall)
+                                    Text("Saved folder: ${if (prefs.getString("backup_tree", null).isNullOrBlank()) "Not selected" else "Configured"}", style = MaterialTheme.typography.labelSmall)
                                 }
-                                if (status.isNotBlank()) Text(status)
+                                if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { finish() }) { Text("Cancel") }

@@ -30,4 +30,16 @@ class AttachmentStorageTest {
         assertArrayEquals(plain, requireNotNull(AttachmentStorage.readPlainBytes(path)))
         File(path).delete()
     }
+
+    @Test fun largeAttachmentCanBeDecryptedDirectlyToFile() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val plain = ByteArray(2 * 1024 * 1024) { (it % 251).toByte() }
+        val path = AttachmentStorage.saveEncryptedBytes(context, plain, "stream-test")
+        val destination = File(context.cacheDir, "stream-test-output.bin")
+        AttachmentStorage.copyPlainTo(path, destination)
+        assertArrayEquals(plain, destination.readBytes())
+        File(path).delete()
+        destination.delete()
+    }
+
 }
