@@ -21,6 +21,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -198,6 +199,7 @@ class NotesViewModel(private val repo: NoteRepository, private val app: android.
         kotlinx.coroutines.withContext(Dispatchers.Main) { onResult(result.exceptionOrNull()?.message) }
     }
     fun toggleFolderPin(folder: NoteFolder) = viewModelScope.launch { repo.toggleFolderPin(folder); NoteNotifications.refreshPinned(app, repo) }
+    fun setFolderPin(folder: NoteFolder, pinned: Boolean) = viewModelScope.launch { repo.setFolderPin(folder, pinned); NoteNotifications.refreshPinned(app, repo) }
     fun setFolderNotificationPin(folder: NoteFolder, pinned: Boolean) = viewModelScope.launch { repo.setFolderNotificationPin(folder, pinned); NoteNotifications.refreshPinned(app, repo) }
     fun hideFolder(folder: NoteFolder, hidden: Boolean) = viewModelScope.launch { repo.hideFolder(folder, hidden); NoteNotifications.refreshPinned(app, repo) }
     fun archiveFolder(folder: NoteFolder) = viewModelScope.launch { repo.archiveFolder(folder); NoteNotifications.refreshPinned(app, repo) }
@@ -828,12 +830,10 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                     }
                 }
                 if (page != Page.FOLDERS && page != Page.PROTECTED_FOLDERS && page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS && page != Page.ARCHIVE_FOLDERS && page != Page.PROTECTED_ARCHIVE_FOLDERS && page != Page.TRASH_FOLDERS && page != Page.PROTECTED_TRASH_FOLDERS && filtered.isEmpty() && childFolders.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    AnimatedVisibility(visible = true, enter = fadeIn() + scaleIn()) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (isProtectedSpace) Icon(Icons.Default.LockOpen, null, modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text(if (isProtectedSpace) "You made it behind the lock." else "Nothing here yet.", style = MaterialTheme.typography.titleMedium)
-                            if (isProtectedSpace) Text("Your protected space is open. Add something when you're ready.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isProtectedSpace) Icon(Icons.Default.LockOpen, null, modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(if (isProtectedSpace) "You made it behind the lock." else "Nothing here yet.", style = MaterialTheme.typography.titleMedium)
+                        if (isProtectedSpace) Text("Your protected space is open. Add something when you're ready.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 else if (page != Page.FOLDERS && page != Page.PROTECTED_FOLDERS && page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS && page != Page.ARCHIVE_FOLDERS && page != Page.PROTECTED_ARCHIVE_FOLDERS && page != Page.TRASH_FOLDERS && page != Page.PROTECTED_TRASH_FOLDERS && displayFormat != "LIST") {
@@ -2030,7 +2030,7 @@ private fun FolderItemCard(
 
 @Composable private fun FastScrollRail(chars: List<Char>, onSelect: (Char) -> Unit) {
     Column(Modifier.width(20.dp).fillMaxHeight().pointerInput(chars) {
-        androidx.compose.foundation.gestures.detectVerticalDragGestures { change, _ ->
+        detectVerticalDragGestures { change, _ ->
             val index = ((change.position.y / size.height.coerceAtLeast(1)) * chars.size).toInt().coerceIn(chars.indices)
             onSelect(chars[index])
         }
