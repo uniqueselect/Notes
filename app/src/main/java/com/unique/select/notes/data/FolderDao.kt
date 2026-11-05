@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FolderDao {
+    @Query("SELECT * FROM note_folders WHERE pinnedNotification = 1 AND isDraft = 0")
+    suspend fun getNotificationPinnedFolders(): List<NoteFolder>
+
     @Query("SELECT * FROM note_folders WHERE hidden = 0 AND archived = 0 AND deletedAt IS NULL ORDER BY pinnedToTop DESC, CASE WHEN pinnedOrder > 0 THEN pinnedOrder ELSE 2147483647 END ASC, displayOrder ASC, pinned DESC, name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<NoteFolder>>
 

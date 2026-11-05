@@ -12,13 +12,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.documentfile.provider.DocumentFile
+import androidx.core.content.FileProvider
+import android.content.Intent
+import android.content.ClipData
+import java.io.File
 import com.unique.select.notes.UniqueNotesTheme
 import com.unique.select.notes.security.AppLockGate
 import com.unique.select.notes.backup.BackupManager
 import com.unique.select.notes.data.NoteRepository
 import com.unique.select.notes.data.NotesDatabase
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 class BackupActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,14 +41,43 @@ class BackupActivity : FragmentActivity() {
         val folderId = intent.getLongExtra("folder_id", 0L).takeIf { it > 0L }
         val noteIds = intent.getLongArrayExtra("note_ids")?.toSet()?.takeIf { it.isNotEmpty() }
         val folderIds = intent.getLongArrayExtra("folder_ids")?.toSet()?.takeIf { it.isNotEmpty() }
+        val shareMode = intent.getBooleanExtra("share_mode", false)
+        val forcedProtectionFromIntent = intent.getBooleanExtra("protected_default", false)
         val prefs = getSharedPreferences("unique_select_settings", MODE_PRIVATE)
         setContent {
             val scope = rememberCoroutineScope()
-            var protected by remember { mutableStateOf(intent.getBooleanExtra("protected_default", false)) }
+            var protected by remember { mutableStateOf(forcedProtectionFromIntent) }
+            var mustProtect by remember { mutableStateOf(forcedProtectionFromIntent) }
+            var protectionCheckComplete by remember { mutableStateOf(forcedProtectionFromIntent) }
+            LaunchedEffect(noteId, folderId, noteIds, folderIds) {
+                if (!forcedProtectionFromIntent) {
+                    val required = withContext(Dispatchers.IO) {
+                        when {
+                            noteId != null -> repo.get(noteId)?.let { it.isProtected || it.encrypted } == true
+                            noteIds != null -> repo.allForBackup().any { it.id in noteIds && (it.isProtected || it.encrypted) }
+                            folderId != null || folderIds != null -> {
+                                val allFolders = repo.allFolders()
+                                val allNotes = repo.allForBackup()
+                                val roots = folderIds ?: setOfNotNull(folderId)
+                                val tree = roots.toMutableSet()
+                                var changed = true
+                                while (changed) {
+                                    changed = false
+                                    allFolders.filter { it.parentFolderId != null && it.parentFolderId in tree && it.id !in tree }.forEach { if (tree.add(it.id)) changed = true }
+                                }
+                                allFolders.any { it.id in tree && it.encrypted } || allNotes.any { it.folderId != null && it.folderId in tree && it.isProtected }
+                            }
+                            else -> repo.allForBackup().any { it.isProtected || it.encrypted } || repo.allFolders().any { it.encrypted }
+                        }
+                    }
+                    if (required) { mustProtect = true; protected = true }
+                }
+                protectionCheckComplete = true
+            }
             var exportFormat by remember { mutableStateOf("JSON") }
             var formatMenu by remember { mutableStateOf(false) }
             var password by remember { mutableStateOf("") }
-            var destination by remember { mutableStateOf("saved") }
+            var destination by remember { mutableStateOf(if (shareMode) "share" else "saved") }
             var status by remember { mutableStateOf("") }
             var pendingFolderPick by remember { mutableStateOf(false) }
             var rememberPickedFolder by remember { mutableStateOf(false) }
@@ -45,6 +87,29 @@ class BackupActivity : FragmentActivity() {
                         .onSuccess { status = "Backup saved successfully." }.onFailure { status = "Backup failed: ${it.message}" }
                 }
             }
+            fun shareToCache() {
+                scope.launch {
+                    val extension = if (protected && exportFormat == "7Z") "7z.enc" else if (protected) "usn" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }
+                    val mime = if (protected) "application/octet-stream" else when (exportFormat) {
+                        "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "CSV" -> "text/csv"; "PDF" -> "application/pdf"; "7Z" -> "application/x-7z-compressed"; else -> "application/json"
+                    }
+                    val output = File(cacheDir, "shared/Unique-Select-Share-${System.currentTimeMillis()}.$extension").apply { parentFile?.mkdirs() }
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(this@BackupActivity, "${packageName}.fileprovider", output)
+                        BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = mime
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_TITLE, output.name)
+                            clipData = ClipData.newUri(contentResolver, output.name, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(send, "Share ${output.name}"))
+                        finish()
+                    }.onFailure { status = "Share failed: ${it.message}" }
+                }
+            }
+
             fun saveInFolder(treeUri: Uri) {
                 val folder = DocumentFile.fromTreeUri(this@BackupActivity, treeUri)
                 val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; noteIds != null -> "Unique-Select-Selected-Notes"; folderIds != null -> "Unique-Select-Selected-Folders"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.${if (protected && exportFormat == "7Z") "7z.enc" else if (protected) "usn" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }}"
@@ -86,32 +151,53 @@ class BackupActivity : FragmentActivity() {
             val dark = getSharedPreferences("unique_select_settings", MODE_PRIVATE).getString("theme", "DARK") != "LIGHT"
             UniqueNotesTheme(dark = dark) {
                 AppLockGate {
-                AlertDialog(onDismissRequest = { finish() }, title = { Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }) }, text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Export format")
-                        Box {
-                            OutlinedButton(onClick = { formatMenu = true }) { Text(exportFormat) }
-                            DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
-                                (if (protected) listOf("JSON", "7Z") else listOf("JSON", "TXT", "MARKDOWN", "HTML", "CSV", "PDF", "7Z")).forEach { format ->
-                                    DropdownMenuItem(text = { Text(format) }, onClick = { exportFormat = format; formatMenu = false })
+                Dialog(onDismissRequest = { finish() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                    val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+                    SideEffect {
+                        dialogWindow?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                        dialogWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                        dialogWindow?.setDimAmount(0.48f)
+                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            dialogWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                            dialogWindow?.attributes = dialogWindow?.attributes?.apply { blurBehindRadius = 28 } ?: return@SideEffect
+                        }
+                    }
+                    Card(Modifier.fillMaxWidth(0.9f), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }, style = MaterialTheme.typography.headlineSmall)
+                            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Export format")
+                                Box {
+                                    OutlinedButton(onClick = { formatMenu = true }) { Text(exportFormat) }
+                                    DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
+                                        (if (protected) listOf("JSON", "7Z") else listOf("JSON", "TXT", "MARKDOWN", "HTML", "CSV", "PDF", "7Z")).forEach { format ->
+                                            DropdownMenuItem(text = { Text(format) }, onClick = { exportFormat = format; formatMenu = false; status = "" })
+                                        }
+                                    }
                                 }
+                                if (protected) Text("Password-protected JSON uses the app backup container. Password-protected 7z is encrypted as an app container (.7z.enc), and must be restored in this app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Backup type")
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { if (!mustProtect && protectionCheckComplete) { protected = false; status = "" } }, enabled = !mustProtect && protectionCheckComplete); Text("Normal backup", Modifier.clickable(enabled = !mustProtect && protectionCheckComplete) { protected = false; status = "" }) }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; status = ""; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }); Text("Password-protected backup", Modifier.clickable { protected = true; status = ""; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }) }
+                                if (protected) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password (minimum 8 characters)") }, singleLine = true)
+                                if (!shareMode) {
+                                    HorizontalDivider()
+                                    Text("Save location")
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(destination == "saved", { destination = "saved"; status = "" }); Text("Saved Location", Modifier.clickable { destination = "saved"; status = "" }) }
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(destination == "different", { destination = "different"; status = "" }); Text("Different Location", Modifier.clickable { destination = "different"; status = "" }) }
+                                    Text("Saved folder: ${if (prefs.getString("backup_tree", null).isNullOrBlank()) "Not selected" else "Configured"}", style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (status.isNotBlank()) Text(status)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { finish() }) { Text("Cancel") }
+                                TextButton(enabled = protectionCheckComplete && (!protected || password.length >= 8), onClick = {
+                                    if (shareMode) shareToCache() else if (destination == "different") { pendingFolderPick = true; rememberPickedFolder = false; folderPicker.launch(null) } else chooseSavedLocation()
+                                }) { Text(if (shareMode) "Share" else "Continue") }
                             }
                         }
-                        if (protected) Text("Password-protected JSON uses the app backup container. Password-protected 7z is encrypted as an app container (.7z.enc), and must be restored in this app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Backup type")
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { protected = false }); Text("Normal backup", Modifier.clickable { protected = false }) }
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }); Text("Password-protected backup", Modifier.clickable { protected = true; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }) }
-                        if (protected) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password (minimum 8 characters)") }, singleLine = true)
-                        HorizontalDivider()
-                        Text("Save location")
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(destination == "saved", { destination = "saved" }); Text("Saved Location", Modifier.clickable { destination = "saved" }) }
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(destination == "different", { destination = "different" }); Text("Different Location", Modifier.clickable { destination = "different" }) }
-                        Text("Saved folder: ${if (prefs.getString("backup_tree", null).isNullOrBlank()) "Not selected" else "Configured"}", style = MaterialTheme.typography.bodySmall)
-                        if (status.isNotBlank()) Text(status)
                     }
-                }, confirmButton = { TextButton(enabled = !protected || password.length >= 8, onClick = {
-                    if (destination == "different") { pendingFolderPick = true; rememberPickedFolder = false; folderPicker.launch(null) } else chooseSavedLocation()
-                }) { Text("Continue") } }, dismissButton = { TextButton(onClick = { finish() }) { Text("Cancel") } })
+                }
             }
         }
     }

@@ -36,6 +36,7 @@ object BackupManager {
             put("color", n.color); put("createdAt", n.createdAt); put("updatedAt", n.updatedAt)
             put("folderId", n.folderId ?: JSONObject.NULL); put("encrypted", n.encrypted)
             put("expiresAt", n.expiresAt ?: JSONObject.NULL); put("expireAction", n.expireAction ?: JSONObject.NULL); put("imageData", imageData(n.imagePath) ?: JSONObject.NULL)
+            put("fileAttachmentData", imageData(n.fileAttachmentPath) ?: JSONObject.NULL); put("fileAttachmentName", n.fileAttachmentName ?: JSONObject.NULL); put("fileAttachmentMimeType", n.fileAttachmentMimeType ?: JSONObject.NULL)
             put("isProtected", n.isProtected); put("protectionMethod", n.protectionMethod); put("protectionHash", n.protectionHash ?: JSONObject.NULL); put("protectionSalt", n.protectionSalt ?: JSONObject.NULL)
         }) }
         val folderArray = JSONArray()
@@ -105,15 +106,19 @@ object BackupManager {
             } finally { archiveFile.delete() }
             return@withContext
         }
+        if (exportFormat == "PDF") {
+            require(password == null) { "Password-protected PDF export is not supported. Use protected JSON or 7z." }
+            val pdfText = exportContent(context, notes, folders, "TXT")
+            val bytes = createPdf(pdfText)
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: error("Could not open the selected PDF destination.")
+            return@withContext
+        }
         val plain = exportContent(context, notes, folders, exportFormat)
         if (password != null) {
             val output = encrypt(plain, password)
             context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(output) }
                 ?: error("Could not open the selected backup destination.")
-        } else if (exportFormat == "PDF") {
-            val bytes = createPdf(plain)
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                ?: error("Could not open the selected PDF destination.")
         } else {
             context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(plain) }
                 ?: error("Could not open the selected export destination.")
@@ -289,7 +294,9 @@ object BackupManager {
                 pinned = o.optBoolean("pinned"), pinnedToTop = o.optBoolean("pinnedToTop"), pinnedOrder = o.optInt("pinnedOrder"), hidden = o.optBoolean("hidden"), archived = o.optBoolean("archived"),
                 deletedAt = if (o.isNull("deletedAt")) null else o.optLong("deletedAt"), color = o.optLong("color"),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
-                folderId = if (o.isNull("folderId")) null else o.optLong("folderId"), encrypted = o.optBoolean("encrypted"), isDraft = o.optBoolean("isDraft"), displayOrder = o.optInt("displayOrder"), expiresAt = if (o.isNull("expiresAt")) null else o.optLong("expiresAt"), expireAction = if (o.isNull("expireAction")) null else o.optString("expireAction"), imagePath = restoreImage(if (o.isNull("imageData")) null else o.optString("imageData"), "note") ?: if (o.isNull("imagePath")) null else o.optString("imagePath"), isProtected = o.optBoolean("isProtected"), protectionMethod = o.optString("protectionMethod", "PASSWORD"), protectionHash = if (o.isNull("protectionHash")) null else o.optString("protectionHash"), protectionSalt = if (o.isNull("protectionSalt")) null else o.optString("protectionSalt")))
+                folderId = if (o.isNull("folderId")) null else o.optLong("folderId"), encrypted = o.optBoolean("encrypted"), isDraft = o.optBoolean("isDraft"), displayOrder = o.optInt("displayOrder"), expiresAt = if (o.isNull("expiresAt")) null else o.optLong("expiresAt"), expireAction = if (o.isNull("expireAction")) null else o.optString("expireAction"), imagePath = restoreImage(if (o.isNull("imageData")) null else o.optString("imageData"), "note") ?: if (o.isNull("imagePath")) null else o.optString("imagePath"),
+                fileAttachmentPath = restoreImage(if (o.isNull("fileAttachmentData")) null else o.optString("fileAttachmentData"), "file") ?: if (o.isNull("fileAttachmentPath")) null else o.optString("fileAttachmentPath"),
+                fileAttachmentName = if (o.isNull("fileAttachmentName")) null else o.optString("fileAttachmentName"), fileAttachmentMimeType = if (o.isNull("fileAttachmentMimeType")) null else o.optString("fileAttachmentMimeType"), isProtected = o.optBoolean("isProtected"), protectionMethod = o.optString("protectionMethod", "PASSWORD"), protectionHash = if (o.isNull("protectionHash")) null else o.optString("protectionHash"), protectionSalt = if (o.isNull("protectionSalt")) null else o.optString("protectionSalt")))
         } }
         val folderArray = root.optJSONArray("folders") ?: JSONArray()
         val folders = buildList { for (i in 0 until folderArray.length()) {

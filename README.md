@@ -1,63 +1,67 @@
-# Unique Select Notes 1.6
+# Unique Select Notes 1.7
 
 A local-first Android notes and folder application. The launcher label is **Notes**; the in-app product name is **Unique Select Notes**.
 
 ## Release identity
 
-- Version: **1.6**
-- Version code: **6**
+- Version: **1.7**
+- Version code: **7**
 - Application ID: `com.unique.select.notes`
-- Room schema version: **15**
+- Room schema version: **16**
+- Database filename: `inotify.db` (unchanged)
 - Repository: [uniqueselect/Notes](https://github.com/uniqueselect/Notes)
 - License: GNU General Public License v3.0
 
-The application ID is unchanged from v1.4/v1.5. Updating still requires the same signing certificate (or valid signing-key rotation) and a version code that is not lower than the installed version. If the installed APK was signed with a different temporary debug key, Android will reject an in-place update. Export the backup before uninstalling if the original signing key cannot be recovered.
+The package ID and database filename are retained from v1.5/v1.6. An in-place Android update also requires the same signing certificate (or a valid Android signing-key rotation) and a higher version code. Source code cannot recover a signing key used for a previously installed APK.
 
-## v1.6 feature work
+## v1.7 changes
 
-- Separate protected Notes and protected Folders views, accessed by double-tapping their navigation icons. Hidden, Archive, and Trash also expose protected-folder views by double-tapping their icons; Hidden Lock remains enforced.
-- Note and folder PIN/password protection with Android Keystore AES-GCM key wrapping and strong biometric unlock. PIN/password remains the recovery method if biometric enrollment invalidates a Keystore key.
-- Protected note drafts are encrypted before Room persistence and are kept out of the normal Notes list.
-- Persistent note/folder draft autosave, including editor dismissal and app backgrounding.
-- Independent notification reply actions for note title and description; both update the same quick-capture draft regardless of which action is used first.
-- Ongoing/no-clear Quick Notes notification flags, boot/update restoration, and a re-post delete intent. Notification permission, channel settings, System UI and OEM behavior still apply.
-- Number normalization for duplicate positions, sparse custom numbering (including values such as 100), and a drag-reorder management view for pinned notes/folders.
-- Nested folders, subfolder creation from inside a folder, parent navigation, descendant-aware hide/archive/trash/restore/delete, and nested-folder backup.
-- Folder cards with cover images, counts, timestamps, pin-to-top, notification pinning, timer, backup, share and delete actions. Horizontal/List presentation is configurable.
-- 1280×720 normalized image attachments for notes and folders. JSON backups include image bytes, so attachments can be restored on another installation.
-- WorkManager timers for Save, Hide, Archive, Move to Trash and Delete permanently. Stop Timer cancels scheduled Trash/Delete timers.
-- Archive and Trash views for notes by default; long-press their navigation icons to show folders. Note restore/move workflows are provided from the corresponding lists.
-- Backup location selection in Settings; JSON, TXT, Markdown, HTML, CSV and PDF export; normal 7z export/import; and password-protected backup formats.
-- Database indexes for common list/filter/order paths and an Android instrumentation scale test for 10,000 notes.
-- Settings order and About Us data blocks updated. About Us links to the repository above.
+- Select an export/share format for saved notes and folders: JSON, TXT, Markdown, HTML, CSV, PDF or 7z. Protected source items force a password-protected JSON or `.7z.enc` export container.
+- Protected folder exports retain folder hierarchy and per-item protection metadata. Biometric Keystore wrapping is device-bound; restored protected items may require PIN/password recovery and biometric re-enrollment.
+- The editor supports one normalized image and one general file attachment per note. General files are encrypted at rest, included in JSON/7z backups and can be shared to the app through Android Sharesheet before opening the editor.
+- Separate Destructive Timer Lock with its own PIN, password or biometric setup. Permanent-delete timers require this lock independently of App Lock and Hidden Lock.
+- Compact block-based Settings menu with the requested order. Backup-location controls are no longer in Settings; export destinations are selected in the export flow.
+- Pinned management is contextual: Notes opens pinned-note management and Folders opens pinned-folder management. Pinned positions can be dragged or assigned numerically.
+- Display format controls beside the add button: List, Horizontal and Icons. Icons mode renders compact note/folder tiles; long-press enters the selection action panel.
+- Archive and Trash support pinning, hiding and moving notes/folders. Folder moves restore the contained folder tree and lifecycle-marked notes; destinations are root or active, unencrypted parent folders.
+- Note/folder move dialogs use card-based destination selection.
+- Note and folder notification pins use distinct tags and per-item PendingIntent URIs to prevent ID collisions and accidental actions on another item. Hidden, Archive and Trash items can also be notification-pinned.
+- Note/folder identifiers use bordered number blocks; visible list numbers follow the current sorted order. Folder sorting now follows the selected sort mode.
+- Editor actions are arranged in two balanced rows of four. Image and file attachment controls sit above the note body.
+- PDF export routes through the PDF writer. The XZ runtime dependency required by 7z export is included.
+- Removed the 100,000-note profiling test. There is no fixed note-count cap; practical capacity is bounded by the device's available storage, memory and performance.
 
-## Backup formats
+## Backup format notes
 
-- **Normal 7z** is a standard 7z archive containing the app's JSON backup.
-- **Password-protected 7z** is an AES-GCM encrypted app container with the `.7z.enc` extension. It contains a 7z archive, but it is not a native 7z AES-encrypted archive and must be restored inside Unique Select Notes.
+- Normal 7z is a standard 7z archive containing the app's JSON backup.
+- Password-protected 7z uses an app-specific AES-GCM wrapper with the `.7z.enc` extension. It is not a native 7z AES-encrypted archive and must be restored inside Unique Select Notes.
 - Password-protected JSON uses the app's encrypted backup envelope.
-- PDF/HTML/TXT/Markdown/CSV are export formats; the restore workflow currently imports JSON backups and the app's 7z/7z.enc backups, not arbitrary documents in those formats.
+- PDF/HTML/TXT/Markdown/CSV are export formats; they are not importable. Restore accepts JSON and the app's 7z/7z.enc backups.
+- A protected export's outer archive password is separate from the individual note/folder PIN or password. Biometric Keystore keys cannot be transferred to another Android installation; re-enroll biometrics after restoring.
 
-## Security and platform limitations
+## Known limitations
 
-- Note and folder text data is encrypted at rest when protected. Image attachments and folder cover images are currently stored as local image files; they are included in backups but are **not yet encrypted at rest** for protected notes/folders.
-- Android System UI controls collapsed notification action rendering. Separate title and description reply actions are available, but two simultaneous editable fields cannot be forced to stay visible in every collapsed notification layout.
-- `setOngoing(true)` and `FLAG_NO_CLEAR` improve persistence, but ordinary notifications can still be affected by notification permission/channel settings, System UI policy and OEM behavior. The app does not run an unnecessary foreground service solely to prevent dismissal.
-- Timer work survives app closure and device reboot through WorkManager, but Android power management may delay actual execution.
-- Only English UI strings are currently translated; the language selector is present but additional translations remain future work.
+- Each note currently supports one image and one general file attachment, not multiple arbitrary file attachments.
+- Folder moves currently target root or active unencrypted folders. Moving into an encrypted destination folder is intentionally unavailable until key-layer transfer is implemented and verified.
+- Icon presentation is a compact horizontal icon strip rather than a multi-column grid.
+- Protected backups require an export password; biometric-only archive protection is not portable. The restored note/folder's PIN/password remains the recovery mechanism.
+- Only English UI strings are currently translated.
+- Android System UI and OEM policy control notification visibility and timer execution may be delayed by Doze or vendor power management.
 
 ## Build and verification
 
-Run **Build Unique Select Notes APK** in GitHub Actions. The workflow runs unit tests, assembles the debug APK, and launches an Android emulator to run instrumentation tests, including the 10,000-note database scale test.
+Run **Build Unique Select Notes APK** in GitHub Actions. The workflow runs unit tests, builds a debug APK and runs Android emulator instrumentation tests. The 10,000-note instrumentation test remains; the 100,000-note profiling test has been removed.
 
-For a signed release APK, configure these repository secrets:
+For stable in-place updates, configure the same signing keystore used for the installed APK as repository secrets:
 
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
-Do not commit keystores or passwords. This source archive has not been compiled in the current workspace because an Android SDK/Gradle installation is not available here; the GitHub Actions result is required before calling the APK build verified.
+The workflow uses the configured key for both debug and release builds. Without the secrets, the ephemeral GitHub runner's debug keystore is not stable between runs and the resulting APK may not update an APK installed from a previous workflow run.
+
+This source package has not been compiled in the current workspace because no usable Android SDK/Gradle installation is available. GitHub Actions must pass before calling the APK build verified.
 
 ## License
 

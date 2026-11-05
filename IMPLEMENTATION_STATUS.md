@@ -1,51 +1,53 @@
-# Unique Select Notes 1.6 — implementation status
+# Unique Select Notes 1.7 — implementation and verification status
 
-This is a source-level status report. It does not claim a successful APK build or physical-device test.
+This is a source-level report. It does not claim a successful Android APK build or physical-device test.
 
-## Implemented in the v1.6 source
+## Implemented in source
 
-- Version `1.6`, versionCode `6`, application ID `com.unique.select.notes`, Room schema version `15`.
-- Room migrations through v15, including note protection metadata, folder biometric metadata, image paths, ordering indexes, folder cover paths and `parentFolderId`.
-- Note PIN/password protection and biometric key wrapping using Android Keystore AES-GCM + `BiometricPrompt`. The editor now exposes biometric enrollment for a newly protected note after saving an encrypted draft. PIN/password remains the recovery route.
-- Folder PIN/password protection and biometric key wrapping using Android Keystore AES-GCM + `BiometricPrompt`.
-- Protected notes and protected drafts are stored encrypted and shown through the double-tap protected Notes view. Protected folders have corresponding protected views on Folders, Hidden, Archive and Trash navigation.
-- Folder-level and note-level encryption can be layered; list rendering decrypts folder data before note-level protected data.
-- Back/cancel from Hidden Lock and folder/note unlock dialogs returns to the prior page rather than forcing authentication. The shared destructive-action authentication gate has explicit Cancel and Authenticate actions; destructive actions route directly to it without a separate confirmation-plus-authentication sequence. Folder/note credential-unlock dialogs remain context-specific.
-- Note and folder drafts autosave while typing and on editor close/app background. Drafts are excluded from their normal lists and exposed through draft-count controls.
-- Quick notification title and description use independent RemoteInput actions and update the same draft even if Description is entered first.
-- Quick Notes notification uses ongoing/no-clear flags, no auto-cancel, boot/update restoration and a re-post delete intent. The Persistent Notification setting controls ongoing behavior.
-- Duplicate numbering normalization preserves sparse custom positions. Number normalization and assignment are partitioned by parent folder, lifecycle state, draft/protection state and encryption state, so unrelated lists no longer share numbering. Assigning a number shifts the affected range rather than clamping to list size. New notes/folders are inserted at position one within their own list; moves, restores, saves and permanent deletes compact the source list and insert at the destination top within Room transactions.
-- Dedicated pinned-item management supports drag-to-reorder for pinned notes and folders using independent `pinnedOrder` values, separate from user-assigned note/folder numbers.
-- Nested folders, subfolder creation from inside a folder, a dedicated folder-content state that preserves the Folders tab, parent navigation, hierarchy-aware backup and descendant-aware hide/archive/trash/restore/permanent deletion.
-- Folder display Horizontal/List modes; folder cards include cover image, counts, Created/Updated timestamps, pin-to-top, notification pin, timer, backup, share and delete actions. Time-zone selection now uses a searchable, bounded dropdown.
-- Note/folder images are normalized to 1280×720 and encrypted at rest with an Android Keystore app-scoped AES-GCM key. Legacy plaintext attachments are transparently encrypted on first read. Protected note images are hidden until note unlock; encrypted folder covers are hidden until folder unlock. JSON backups export decrypted image bytes and re-encrypt them on restore.
-- Timer actions include Save, Hide, Archive, Move to Trash and Delete permanently. Timer actions are available from active, archived and trashed note cards, and folder cards. WorkManager unique work is tagged/cancelled for Trash/Delete, and Stop Timer clears those timers after App Lock or Hidden Lock authentication. Delete All cancels all scheduled timers before removing the records.
-- Archive and Trash show notes by default; long-press switches to folders. Double-tap opens protected-folder views.
-- Delete Requires Authentication is checked across note and folder trash/purge flows. When disabled, those flows do not request authentication.
-- Settings include backup location, searchable language/time-zone dropdowns, 12/24-hour format, FAQ and About Us. The settings order starts Language, Time format, Time zone, FAQ and About Us; the settings surface intentionally has no title. About Us includes a hyperlink to `https://github.com/uniqueselect/Notes`.
-- Exports include JSON, TXT, Markdown, HTML, CSV, PDF and 7z. Normal 7z is standard 7z. Password-protected 7z is an AES-GCM `.7z.enc` app container, not native 7z AES encryption. Restore supports JSON, normal 7z and app-protected `.7z.enc`.
-- Added indexes for common active/hidden/archive/trash/order queries and instrumentation tests that record insert, query, filter and sort timings at 10,000 and 100,000 notes. A Delete All test checks that Room-backed active/hidden/archive/trash/folder count sources become empty immediately.
+- Release identity: application ID `com.unique.select.notes`, version `1.7`, versionCode `7`, Room schema `16`, database filename `inotify.db`.
+- Room migration 15→16 adds `fileAttachmentPath`, `fileAttachmentName` and `fileAttachmentMimeType` without changing existing note data.
+- Removed the 100,000-note profiling instrumentation test. There is no hard-coded note/folder count limit; capacity depends on device storage, memory and runtime performance. The 10,000-note test remains configured but has not been run in this environment.
+- Export/share selector for notes and folders with JSON, TXT, Markdown, HTML, CSV, PDF and 7z options. Protected source items force a password-protected JSON or `.7z.enc` container. Folder hierarchy and protection metadata are retained in JSON/7z backups.
+- PDF writer is invoked directly rather than passing PDF through the unsupported text export branch. XZ dependency is included for 7z compression.
+- One image plus one general file attachment per note. Images are normalized to 1280×720; generic files are copied as encrypted app-scoped AES-GCM data. Both are serialized into JSON backups and restored to encrypted local files.
+- Android Sharesheet `SEND`/`SEND_MULTIPLE` accepts incoming files and images before editor launch; editor also exposes image/file pickers above the note body.
+- Separate Destructive Timer Lock setting with PIN/password/biometric setup and independent authentication before scheduling permanent-delete timers. It does not require App Lock or Hidden Lock.
+- Settings order: App Lock, Hidden Lock, Persistent Notification, Delete Requires Authentication, Destructive Timer Lock, Time zone, Time format, Language, About Us, FAQ. Settings are individually contained blocks; backup location and pinned/display management were removed from Settings.
+- Home-screen Pinned and Display format controls beside the add button. Display formats: List, Horizontal, Icons. Icon mode uses compact note/folder tiles; long press opens selection actions.
+- Notes and folders have separate pinned managers. Pinned positions support drag gestures and direct numeric assignment. Notes manager no longer lists folders; folders manager no longer lists notes.
+- Archive and Trash note/folder cards expose pin, hide, restore and move actions as appropriate. Folder moves support root or active unencrypted parent folders. Moving a note out of Trash/Archive clears lifecycle flags within the repository move operation.
+- Move note and move folder dialogs use timer-menu-style cards. Individual protected-note moves request note unlock and, where required, source-folder unlock before showing the destination selector. Moving a folder restores its folder subtree and lifecycle-marked notes.
+- Notification pin IDs are now tag-based (`unique-select-note-ID` / `unique-select-folder-ID`) with unique PendingIntent data URIs. Old integer-ID notifications are cleared once on upgrade. Hidden/Archive/Trash notes and folders can be notification-pinned.
+- Visible numbering follows current sorted order; folder lists honor selected sort mode. Number badges are bordered/clickable. Existing vertical spacing is retained between list cards.
+- Editor action row is two balanced rows of four controls; Save is always visible without horizontal scrolling.
+- Export dialog clears stale status messages when the format/type/destination changes and applies a dim/blur-behind window treatment.
+- CI workflow artifact names updated to v1.7; debug builds use the configured release keystore when the four signing secrets are present.
 
-## Partially implemented / limitations
+## Partially implemented / not implemented
 
-- Attachment files use an app-scoped Keystore key, not the individual note/folder PIN-derived key or biometric-wrapped data key. They are encrypted at rest and hidden in the UI while protected items are locked, but the attachment key is not individually gated by each item's credential.
-- Protected 7z archives are app-specific encrypted containers; they cannot be opened directly by 7-Zip without restoring through the app.
-- Export formats PDF/HTML/TXT/Markdown/CSV are supported, but those formats cannot be imported. Restore accepts JSON and the app's 7z formats.
-- Sharing supports multi-image note selection and recursive folder/subfolder sharing through Android Sharesheet. Locked encrypted/protected content is excluded until unlocked. Non-image file attachments and rich formatting are not supported; the editor is intentionally plain-text only.
-- FAQ is a basic screen; English is the only complete localization. The language selector is ready for future translations.
-- Folder/Note PIN/password and biometric protection is implemented in source, but biometric enrollment, invalidation recovery and key lifecycle still require physical-device testing.
-- Notification actions are split into title and description. Android System UI controls collapsed notification rendering and can hide actions; the app cannot force both input fields to remain visible in all collapsed layouts.
-- Ongoing notification flags and restoration are implemented, but an ordinary notification cannot be guaranteed undismissable on every Android/OEM build without changing to a foreground-service design.
-- WorkManager timers survive process/device restarts, but exact execution time can be delayed by Doze and vendor power management. Timer date/time pickers now use the selected time zone and 12/24-hour preference.
+- General file attachment support is currently one file plus one image per note. Multiple arbitrary files per note are not implemented.
+- Icon mode is a horizontal strip, not a responsive multi-column file-manager grid.
+- Folder move destinations exclude encrypted folders. Moving into an encrypted destination needs a verified encryption-key transfer path.
+- Protected archive exports require an export password and preserve per-note/folder PIN/password metadata. Biometric Keystore wrapping is device-specific and cannot be ported in an archive; biometric re-enrollment is required after restore. A portable archive protected directly by biometrics is not implemented.
+- Drag reorder and all timer actions are source-level changes only; they have not been exercised on a physical Android device. Numeric pinned-position assignment is available as an alternative.
+- Confirmation messages are implemented for timer scheduling, move operations and selected lifecycle actions, but not every individual/bulk action has a fully standardized result message yet.
+- The app cannot promise literal unlimited notes/files. It has no arbitrary count cap; the device's storage, memory, database performance and file-system limits remain the boundary.
 
-## Verification still required
+## Update compatibility
 
-- Full Gradle Android compilation, unit tests, APK assembly and signing verification.
-- Run GitHub Actions emulator instrumentation tests and capture the 10,000- and 100,000-note timings.
-- Physical-device tests for biometric unlock/recovery, notification persistence and collapsed actions, keyboard/editor insets, timer execution, folder hierarchy, and backup/restore.
-- Migration regression test from actual v1.4 and v1.5 database files, not only synthetic SQLite fixtures.
-- Large-database profiling on the target phone, including 50k/100k note collections and memory/scroll performance.
+- The v1.5 source confirms `applicationId = com.unique.select.notes` and database filename `inotify.db`; v1.6 retains the same values. v1.7 keeps both and increments versionCode to 7.
+- Android requires the installed APK and update APK to have the same signing certificate (or a valid signing-key rotation). The previous v1.6 workflow built debug APKs without injecting the persistent keystore into the debug build step. An APK produced by an ephemeral GitHub runner may therefore have a one-off debug signature. Such a signature cannot be reconstructed from source. The v1.7 workflow now passes the configured keystore secrets to debug and release builds, but the secrets must match the key used by the installed APK.
 
-## Build environment
+## Verification status
 
-The current working environment has no usable Android SDK/Gradle installation. Kotlin parser checks show no syntax-class diagnostics, XML/YAML parsing and SQLite index checks pass, but these are not substitutes for Android compilation or emulator/device testing.
+- Kotlin parser scan: no syntax/parser diagnostics. This is not Android type-checking or compilation; the standalone compiler was run without Android/Compose/Room dependencies.
+- XML and workflow YAML parsing: pending final packaging check.
+- Room 15→16 migration SQL: pending final synthetic SQLite check.
+- Gradle Android compilation, unit tests, APK assembly/signing, emulator instrumentation tests and physical-device tests: not run. The workspace has no usable Android SDK/Gradle installation and the earlier SDK download attempt was blocked by network/DNS.
+
+## Required external verification
+
+1. Run GitHub Actions with the same signing keystore as the installed app.
+2. Confirm `:app:testDebugUnitTest`, `:app:connectedDebugAndroidTest` and `:app:assembleDebug` pass.
+3. Install over the current app without uninstalling; verify existing notes/folders survive Room migration 15→16.
+4. Test protected share/export/restore, image/file attachments, timer expiry, notification pin identity, drag reorder, and dark/light export dialogs on the target phone.

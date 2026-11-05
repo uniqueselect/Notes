@@ -5,6 +5,12 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NoteDao {
+    @Query("SELECT * FROM notes WHERE pinned = 1 AND isDraft = 0")
+    suspend fun getPinnedNotes(): List<Note>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE folderId = :folderId")
+    suspend fun countForFolder(folderId: Long): Int
+
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND hidden = 0 AND archived = 0 AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM note_folders WHERE hidden = 1 OR archived = 1 OR deletedAt IS NOT NULL)) ORDER BY pinnedToTop DESC, CASE WHEN pinnedOrder > 0 THEN pinnedOrder ELSE 2147483647 END ASC, displayOrder ASC, createdAt DESC, id DESC")
     fun activeNotes(): Flow<List<Note>>
 
@@ -32,10 +38,10 @@ interface NoteDao {
     @Update
     suspend fun update(note: Note)
 
-    @Query("UPDATE notes SET pinned = :pinned, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
+    @Query("UPDATE notes SET pinned = :pinned, updatedAt = :now WHERE id = :id")
     suspend fun setPinned(id: Long, pinned: Boolean, now: Long)
 
-    @Query("UPDATE notes SET pinnedToTop = :pinned, pinnedOrder = :order, updatedAt = :now WHERE id = :id AND deletedAt IS NULL")
+    @Query("UPDATE notes SET pinnedToTop = :pinned, pinnedOrder = :order, updatedAt = :now WHERE id = :id")
     suspend fun setPinnedToTop(id: Long, pinned: Boolean, order: Int, now: Long)
 
     @Query("UPDATE notes SET pinnedOrder = :order WHERE id = :id")

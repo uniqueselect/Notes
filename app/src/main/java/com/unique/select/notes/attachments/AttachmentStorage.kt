@@ -90,6 +90,33 @@ object AttachmentStorage {
         return output.absolutePath
     }
 
+    data class StoredFile(val path: String, val name: String, val mimeType: String)
+
+    fun saveFile(context: Context, uri: Uri, prefix: String = "file"): StoredFile {
+        val name = runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "attachment"
+        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+        val directory = File(context.filesDir, "attachments").apply { mkdirs() }
+        val output = File(directory, "$prefix-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}.usnfile")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, masterKey()) }
+        val input = context.contentResolver.openInputStream(uri) ?: error("Could not read the selected file.")
+        try {
+            input.use { source ->
+                output.outputStream().buffered().use { target ->
+                    target.write(MAGIC); target.write(cipher.iv)
+                    javax.crypto.CipherOutputStream(target, cipher).use { encrypted -> source.copyTo(encrypted) }
+                }
+            }
+            return StoredFile(output.absolutePath, name, mime)
+        } catch (error: Throwable) {
+            output.delete()
+            throw error
+        }
+    }
+
     fun saveNormalizedImage(context: Context, uri: Uri, prefix: String): String {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }

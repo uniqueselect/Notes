@@ -238,31 +238,6 @@ class DatabaseScaleTest {
         assertEquals(0, folderDao.observeAll().first().size)
     }
 
-    @Test fun measureListQueriesAtOneHundredThousandItems() = runBlocking {
-        val dao = database.noteDao()
-        val insertStart = SystemClock.elapsedRealtime()
-        (1..100_000).chunked(1_000).forEach { batch ->
-            dao.insertAll(batch.map { index ->
-                Note(title = "Large collection note $index", content = "Body for item $index", displayOrder = index, createdAt = index.toLong(), updatedAt = index.toLong())
-            })
-        }
-        val insertMs = SystemClock.elapsedRealtime() - insertStart
-
-        val queryStart = SystemClock.elapsedRealtime()
-        val active = dao.activeNotes().first()
-        val queryMs = SystemClock.elapsedRealtime() - queryStart
-        val filterStart = SystemClock.elapsedRealtime()
-        val matches = active.filter { it.title.contains("999", ignoreCase = true) }
-        val filterMs = SystemClock.elapsedRealtime() - filterStart
-        val sortStart = SystemClock.elapsedRealtime()
-        val sorted = matches.sortedWith(compareBy<Note> { it.displayOrder }.thenByDescending { it.createdAt })
-        val sortMs = SystemClock.elapsedRealtime() - sortStart
-
-        assertEquals(100_000, active.size)
-        assertEquals(matches.size, sorted.size)
-        Log.i("UniqueSelectScale", "100k notes ms: insert=$insertMs activeQuery=$queryMs textFilter=$filterMs sort=$sortMs")
-    }
-
     @Test fun measureListQueriesAtTenThousandItems() = runBlocking {
         val dao = database.noteDao()
         val records = (1..10_000).map { index ->

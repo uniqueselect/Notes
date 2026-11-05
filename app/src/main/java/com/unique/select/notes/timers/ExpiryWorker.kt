@@ -30,7 +30,7 @@ class ExpiryWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         "TRASH" -> repo.delete(note)
                         "DELETE" -> repo.permanentlyDelete(note)
                     }
-                    if (action != "SAVE") applicationContext.getSystemService(NotificationManager::class.java).cancel(NoteNotifications.notificationId(id))
+                    if (action != "SAVE") applicationContext.getSystemService(NotificationManager::class.java).let { NoteNotifications.cancelNote(it, id) }
                 }
                 "FOLDER" -> {
                     val folder = db.folderDao().getById(id) ?: return Result.success()
@@ -53,11 +53,11 @@ class ExpiryWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     if (action in setOf("HIDE", "ARCHIVE", "TRASH", "DELETE")) {
                         affectedFolderIds.forEach { folderId ->
                             ExpiryScheduler.cancel(applicationContext, "FOLDER", folderId)
-                            applicationContext.getSystemService(NotificationManager::class.java).cancel(NoteNotifications.folderNotificationId(folderId))
+                            applicationContext.getSystemService(NotificationManager::class.java).let { NoteNotifications.cancelFolder(it, folderId) }
                         }
                         affectedNoteIds.forEach { noteId ->
                             ExpiryScheduler.cancel(applicationContext, "NOTE", noteId)
-                            applicationContext.getSystemService(NotificationManager::class.java).cancel(NoteNotifications.notificationId(noteId))
+                            applicationContext.getSystemService(NotificationManager::class.java).let { NoteNotifications.cancelNote(it, noteId) }
                         }
                     }
                 }

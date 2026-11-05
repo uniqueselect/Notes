@@ -49,6 +49,9 @@ class NoteRepository(
     fun forgetFolderPassword(folderId: Long) { pendingFolderPasswords.remove(folderId)?.fill('\u0000'); pendingFolderKeys.remove(folderId) }
 
     suspend fun allForBackup(): List<Note> = dao.allForBackup()
+    suspend fun pinnedNotes(): List<Note> = dao.getPinnedNotes()
+    suspend fun pinnedNotificationFolders(): List<NoteFolder> = requireNotNull(folderDao).getNotificationPinnedFolders()
+    suspend fun countNotesInFolder(folderId: Long): Int = dao.countForFolder(folderId)
     suspend fun get(id: Long): Note? = dao.getById(id)
 
     suspend fun startNotifications(context: android.content.Context) {
@@ -136,6 +139,7 @@ class NoteRepository(
             dao.permanentlyDelete(note.id)
         }
         note.imagePath?.let { runCatching { java.io.File(it).delete() } }
+                    note.fileAttachmentPath?.let { runCatching { java.io.File(it).delete() } }
         com.unique.select.notes.security.BiometricFolderKey.deleteNote(note.id)
         pendingNoteKeys.remove(note.id)
     }
@@ -356,7 +360,7 @@ class NoteRepository(
                     title = FolderCrypto.encrypt(title, targetKey)
                     content = FolderCrypto.encrypt(content, targetKey)
                 }
-                val moved = note.copy(title = title, content = content, folderId = folderId, encrypted = target?.encrypted == true, updatedAt = System.currentTimeMillis(), displayOrder = 1)
+                val moved = note.copy(title = title, content = content, folderId = folderId, encrypted = target?.encrypted == true, hidden = false, archived = false, deletedAt = null, isDraft = false, expiresAt = null, expireAction = null, updatedAt = System.currentTimeMillis(), displayOrder = 1)
                 if (note.orderGroup() != moved.orderGroup()) {
                     dao.allForBackup().filter { it.id != note.id && it.orderGroup() == note.orderGroup() && it.displayOrder > note.displayOrder }
                         .forEach { dao.setDisplayOrder(it.id, (it.displayOrder - 1).coerceAtLeast(1)) }
@@ -485,6 +489,20 @@ class NoteRepository(
         }
     }
 
+    suspend fun moveFolderToParent(folderId: Long, parentFolderId: Long?) {
+        val folders = requireNotNull(folderDao)
+        val folder = folders.getById(folderId) ?: return
+        val descendants = folderDescendants(folderId).map { it.id }.toSet()
+        require(parentFolderId != folderId && parentFolderId !in descendants) { "A folder cannot be moved inside itself or one of its descendants." }
+        if (parentFolderId != null) require(folders.getById(parentFolderId) != null) { "Destination folder does not exist." }
+        val treeIds = (listOf(folder) + folderDescendants(folderId)).map { it.id }.toSet()
+        dao.allForBackup().filter { it.folderId != null && it.folderId in treeIds && (it.hidden || it.archived || it.deletedAt != null) }.forEach { restore(it) }
+        restoreFolder(folder)
+        val restored = folders.getById(folderId) ?: return
+        val target = restored.copy(parentFolderId = parentFolderId, hidden = false, archived = false, deletedAt = null, isDraft = false)
+        moveFolderToGroup(folderId, target) { folders.update(target.copy(updatedAt = System.currentTimeMillis())) }
+    }
+
     suspend fun restoreFolder(folder: NoteFolder) {
         val folders = requireNotNull(folderDao)
         val now = System.currentTimeMillis()
@@ -509,6 +527,7 @@ class NoteRepository(
                     .forEach { folders.setDisplayOrder(it.id, (it.displayOrder - 1).coerceAtLeast(1)) }
                 dao.allForBackup().filter { it.folderId == child.id }.forEach { note ->
                     note.imagePath?.let { runCatching { java.io.File(it).delete() } }
+                    note.fileAttachmentPath?.let { runCatching { java.io.File(it).delete() } }
                     if (note.isProtected) com.unique.select.notes.security.BiometricFolderKey.deleteNote(note.id)
                     pendingNoteKeys.remove(note.id)
                 }
@@ -543,7 +562,7 @@ class NoteRepository(
     }
 
     suspend fun deleteAllNotes() {
-        val noteImages = dao.allForBackup().mapNotNull { it.imagePath }
+        val noteImages = dao.allForBackup().flatMap { listOfNotNull(it.imagePath, it.fileAttachmentPath) }
         val folderImages = requireNotNull(folderDao).getAll().mapNotNull { it.coverImagePath }
         requireNotNull(database).withTransaction {
             dao.deleteAll()
