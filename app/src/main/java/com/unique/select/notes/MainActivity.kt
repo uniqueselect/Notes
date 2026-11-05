@@ -284,6 +284,8 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
     var folderName by remember { mutableStateOf("") }
     var folderCoverPath by remember { mutableStateOf<String?>(null) }
     var folderDraftId by remember { mutableStateOf(0L) }
+    var folderParentId by remember { mutableStateOf<Long?>(null) }
+    var showAddInsideFolderDialog by remember { mutableStateOf(false) }
     var folderDraftSaveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val uiScope = rememberCoroutineScope()
     val folderImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -432,6 +434,22 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                     singleLine = true
                 )
                 var sortMenu by remember { mutableStateOf(false) }
+                val isFolderPage = page == Page.FOLDERS || page == Page.PROTECTED_FOLDERS || page == Page.HIDDEN_FOLDERS || page == Page.PROTECTED_HIDDEN_FOLDERS || page == Page.ARCHIVE_FOLDERS || page == Page.PROTECTED_ARCHIVE_FOLDERS || page == Page.TRASH_FOLDERS || page == Page.PROTECTED_TRASH_FOLDERS
+                val folderCountSource = when (page) {
+                    Page.HIDDEN_FOLDERS -> hiddenFolders.filter { it.parentFolderId == null }
+                    Page.PROTECTED_HIDDEN_FOLDERS -> hiddenFolders.filter { it.encrypted && it.parentFolderId == null }
+                    Page.ARCHIVE_FOLDERS -> archivedFolders.filter { it.parentFolderId == null }
+                    Page.PROTECTED_ARCHIVE_FOLDERS -> archivedFolders.filter { it.encrypted && it.parentFolderId == null }
+                    Page.TRASH_FOLDERS -> trashFolders.filter { it.parentFolderId == null }
+                    Page.PROTECTED_TRASH_FOLDERS -> trashFolders.filter { it.encrypted && it.parentFolderId == null }
+                    Page.PROTECTED_FOLDERS -> folders.filter { it.encrypted && it.parentFolderId == null }
+                    else -> folders.filter { !it.encrypted && it.parentFolderId == null }
+                }
+                val childFolderSource = when (if (page == Page.FOLDER_CONTENT) folderContentReturnPage else page) { Page.HIDDEN, Page.HIDDEN_FOLDERS, Page.PROTECTED_HIDDEN_FOLDERS -> hiddenFolders; Page.ARCHIVE, Page.ARCHIVE_FOLDERS, Page.PROTECTED_ARCHIVE_FOLDERS -> archivedFolders; Page.TRASH, Page.TRASH_FOLDERS, Page.PROTECTED_TRASH_FOLDERS -> trashFolders; else -> folders }
+                val childFolders = if (selectedFolder != null && !isFolderPage) childFolderSource.filter { it.parentFolderId == selectedFolder && it.isDraft == showDrafts && it.name.contains(query, true) }.sortedWith(compareByDescending<NoteFolder> { it.pinnedToTop }.thenBy { it.displayOrder }.thenBy { it.name.lowercase(Locale.ROOT) }) else emptyList()
+                val itemCount = if (isFolderPage) folderCountSource.count { !it.isDraft } else notes.count { !it.isDraft && (selectedFolder == null || it.folderId == selectedFolder) && (when (page) { Page.NOTES -> !it.isProtected; Page.PROTECTED_NOTES -> it.isProtected; else -> true }) }
+                val childFolderDraftCount = if (selectedFolder != null && !isFolderPage) childFolderSource.count { it.parentFolderId == selectedFolder && it.isDraft } else 0
+                val draftCount = if (isFolderPage) folderCountSource.count { it.isDraft } else notes.count { it.isDraft && (selectedFolder == null || it.folderId == selectedFolder) && (when (page) { Page.NOTES -> !it.isProtected; Page.PROTECTED_NOTES -> it.isProtected; else -> true }) } + childFolderDraftCount
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(0.70f)) {
                         FilledTonalButton(onClick = { sortMenu = true }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) { Icon(Icons.Default.Sort, null); Spacer(Modifier.width(5.dp)); Text("Sort") }
@@ -441,22 +459,6 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             }
                         }
                     }
-                    val isFolderPage = page == Page.FOLDERS || page == Page.PROTECTED_FOLDERS || page == Page.HIDDEN_FOLDERS || page == Page.PROTECTED_HIDDEN_FOLDERS || page == Page.ARCHIVE_FOLDERS || page == Page.PROTECTED_ARCHIVE_FOLDERS || page == Page.TRASH_FOLDERS || page == Page.PROTECTED_TRASH_FOLDERS
-                    val folderCountSource = when (page) {
-                        Page.HIDDEN_FOLDERS -> hiddenFolders.filter { it.parentFolderId == null }
-                        Page.PROTECTED_HIDDEN_FOLDERS -> hiddenFolders.filter { it.encrypted && it.parentFolderId == null }
-                        Page.ARCHIVE_FOLDERS -> archivedFolders.filter { it.parentFolderId == null }
-                        Page.PROTECTED_ARCHIVE_FOLDERS -> archivedFolders.filter { it.encrypted && it.parentFolderId == null }
-                        Page.TRASH_FOLDERS -> trashFolders.filter { it.parentFolderId == null }
-                        Page.PROTECTED_TRASH_FOLDERS -> trashFolders.filter { it.encrypted && it.parentFolderId == null }
-                        Page.PROTECTED_FOLDERS -> folders.filter { it.encrypted && it.parentFolderId == null }
-                        else -> folders.filter { !it.encrypted && it.parentFolderId == null }
-                    }
-                    val childFolderSource = when (if (page == Page.FOLDER_CONTENT) folderContentReturnPage else page) { Page.HIDDEN, Page.HIDDEN_FOLDERS, Page.PROTECTED_HIDDEN_FOLDERS -> hiddenFolders; Page.ARCHIVE, Page.ARCHIVE_FOLDERS, Page.PROTECTED_ARCHIVE_FOLDERS -> archivedFolders; Page.TRASH, Page.TRASH_FOLDERS, Page.PROTECTED_TRASH_FOLDERS -> trashFolders; else -> folders }
-                    val childFolders = if (selectedFolder != null && !isFolderPage) childFolderSource.filter { it.parentFolderId == selectedFolder && it.isDraft == showDrafts && it.name.contains(query, true) }.sortedWith(compareByDescending<NoteFolder> { it.pinnedToTop }.thenBy { it.displayOrder }.thenBy { it.name.lowercase(Locale.ROOT) }) else emptyList()
-                    val itemCount = if (isFolderPage) folderCountSource.count { !it.isDraft } else notes.count { !it.isDraft && (selectedFolder == null || it.folderId == selectedFolder) && (when (page) { Page.NOTES -> !it.isProtected; Page.PROTECTED_NOTES -> it.isProtected; else -> true }) }
-                    val childFolderDraftCount = if (selectedFolder != null && !isFolderPage) childFolderSource.count { it.parentFolderId == selectedFolder && it.isDraft } else 0
-                    val draftCount = if (isFolderPage) folderCountSource.count { it.isDraft } else notes.count { it.isDraft && (selectedFolder == null || it.folderId == selectedFolder) && (when (page) { Page.NOTES -> !it.isProtected; Page.PROTECTED_NOTES -> it.isProtected; else -> true }) } + childFolderDraftCount
                     Surface(Modifier.weight(0.82f).clickable { if (!isFolderPage && draftCount > 0) showDrafts = false }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
                         Text(if (isFolderPage) "$itemCount ${if (itemCount == 1) "folder" else "folders"}" else if (selectedFolder != null) "$itemCount notes · ${childFolders.size} folders" else "$itemCount ${if (itemCount == 1) "note" else "notes"}", Modifier.padding(horizontal = 9.dp, vertical = 13.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
@@ -828,7 +830,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             val pinnedFolders = folders.filter { it.pinnedToTop }.sortedWith(compareBy<NoteFolder> { it.pinnedOrder.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }.thenBy { it.displayOrder })
             val notePositions = remember { androidx.compose.runtime.mutableStateMapOf<Long, Float>() }
             val folderPositions = remember { androidx.compose.runtime.mutableStateMapOf<Long, Float>() }
-            androidx.compose.ui.window.Dialog(onDismissRequest = { managePinnedDialog = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { managePinnedDialog = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
                 Surface(Modifier.fillMaxWidth(0.94f).heightIn(max = 650.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Manage pinned items", style = MaterialTheme.typography.headlineSmall)
