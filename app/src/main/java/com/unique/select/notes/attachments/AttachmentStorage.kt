@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.KeyStore
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -22,7 +23,24 @@ object AttachmentStorage {
 
     private fun masterKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val existing = (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+        if (existing != null) {
+            try {
+                Cipher.getInstance("AES/GCM/NoPadding").init(Cipher.ENCRYPT_MODE, existing)
+                return existing
+            } catch (error: Exception) {
+                var cause: Throwable? = error
+                var invalidated = false
+                while (cause != null) {
+                    if (cause is KeyPermanentlyInvalidatedException) { invalidated = true; break }
+                    cause = cause.cause
+                }
+                if (!invalidated) throw error
+                // Preserve old ciphertext, rotate only the alias for future writes.
+                store.deleteEntry(KEY_ALIAS)
+                android.util.Log.e("AttachmentStorage", "Attachment key was invalidated; new attachments will use a replacement key. Previously encrypted attachments may need to be reattached.", error)
+            }
+        }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)

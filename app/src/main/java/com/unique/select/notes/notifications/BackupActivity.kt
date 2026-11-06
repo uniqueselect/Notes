@@ -88,11 +88,20 @@ class BackupActivity : FragmentActivity() {
             var includeAttachments by remember { mutableStateOf(true) }
             LaunchedEffect(protected) { if (protected) exportFormat = "7Z" }
             var formatSearch by remember { mutableStateOf("") }
+            var exportName by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
             var destination by remember { mutableStateOf(if (shareMode) "share" else "saved") }
             var status by remember { mutableStateOf("") }
             var pendingFolderPick by remember { mutableStateOf(false) }
             var rememberPickedFolder by remember { mutableStateOf(false) }
+            fun outputExtension(): String {
+                val bundle = includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "PDF") && !protected
+                return when { protected || exportFormat == "7Z" || bundle -> "7z"; exportFormat == "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }
+            }
+            fun resolvedExportName(): String {
+                val base = exportName.trim().ifBlank { "Unique-Select-Notes" }.replace(Regex("[\\/:*?\"<>|]"), "_").trim().trim('.').ifBlank { "Unique-Select-Notes" }
+                return if (base.contains('.') && base.substringAfterLast('.').isNotBlank()) base else "$base.${outputExtension()}"
+            }
             fun saveTo(uri: Uri) {
                 scope.launch {
                     runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat, includeAttachments) }
@@ -101,15 +110,15 @@ class BackupActivity : FragmentActivity() {
             }
             fun shareToCache() {
                 scope.launch {
-                    val textBundle = includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "CSV", "PDF") && !protected
-                    val extension = if (protected && exportFormat == "7Z") "7z" else if (protected) "usn" else if (textBundle) "zip" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }
+                    val textBundle = includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "PDF") && !protected
+                    val extension = outputExtension()
                     val mime = when {
-                        textBundle -> "application/zip"
+                        textBundle -> "application/x-7z-compressed"
                         protected && exportFormat == "7Z" -> "application/x-7z-compressed"
                         protected -> "application/octet-stream"
-                        else -> when (exportFormat) { "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "CSV" -> "text/csv"; "PDF" -> "application/pdf"; "7Z" -> "application/x-7z-compressed"; else -> "application/json" }
+                        else -> when (exportFormat) { "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "PDF" -> "application/pdf"; "7Z" -> "application/x-7z-compressed"; else -> "application/json" }
                     }
-                    val output = File(cacheDir, "shared/Unique-Select-Share-${System.currentTimeMillis()}.$extension").apply { parentFile?.mkdirs() }
+                    val output = File(cacheDir, "shared/${resolvedExportName()}").apply { parentFile?.mkdirs() }
                     runCatching {
                         val uri = FileProvider.getUriForFile(this@BackupActivity, "${packageName}.fileprovider", output)
                         BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat, includeAttachments)
@@ -128,14 +137,14 @@ class BackupActivity : FragmentActivity() {
 
             fun saveInFolder(treeUri: Uri) {
                 val folder = DocumentFile.fromTreeUri(this@BackupActivity, treeUri)
-                val textBundle = includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "CSV", "PDF") && !protected
-                val extension = if (protected && exportFormat == "7Z") "7z" else if (protected) "usn" else if (textBundle) "zip" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }
-                val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; noteIds != null -> "Unique-Select-Selected-Notes"; folderIds != null -> "Unique-Select-Selected-Folders"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.$extension"
+                val textBundle = includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "PDF") && !protected
+                val extension = outputExtension()
+                val filename = resolvedExportName()
                 if (folder == null || !folder.canWrite()) { status = "The selected backup location is unavailable or read-only."; return }
                 val mime = when {
-                    textBundle -> "application/zip"
+                    textBundle -> "application/x-7z-compressed"
                     protected && exportFormat != "7Z" -> "application/octet-stream"
-                    else -> when (exportFormat) { "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "CSV" -> "text/csv"; "PDF" -> "application/pdf"; "7Z" -> "application/x-7z-compressed"; else -> "application/json" }
+                    else -> when (exportFormat) { "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "PDF" -> "application/pdf"; "7Z" -> "application/x-7z-compressed"; else -> "application/json" }
                 }
                 val file = folder.createFile(mime, filename)
                 if (file == null) { status = "Could not create a backup file in that folder."; return }
@@ -186,37 +195,15 @@ class BackupActivity : FragmentActivity() {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }, style = MaterialTheme.typography.headlineSmall)
                             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text("Choose export format", fontWeight = FontWeight.SemiBold)
-                                OutlinedTextField(formatSearch, { formatSearch = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search formats") }, leadingIcon = { Icon(Icons.Default.Search, null) })
-                                val exportFormats = listOf(
-                                    Triple("JSON", Icons.Default.DataObject, "Structured data"),
-                                    Triple("TXT", Icons.Default.Description, "Plain text"),
-                                    Triple("MARKDOWN", Icons.Default.Code, "Markdown"),
-                                    Triple("HTML", Icons.Default.Language, "Web document"),
-                                    Triple("CSV", Icons.Default.TableChart, "Spreadsheet"),
-                                    Triple("PDF", Icons.Default.PictureAsPdf, "Portable document"),
-                                    Triple("7Z", Icons.Default.FolderZip, "AES-256 archive")
-                                ).filter { (!protected || it.first == "7Z") && (it.first.contains(formatSearch, true) || it.third.contains(formatSearch, true)) }
-                                LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp, max = 210.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    items(exportFormats, key = { it.first }) { (format, icon, description) ->
-                                        Surface(Modifier.fillMaxWidth().clickable { exportFormat = format; status = "" }, shape = RoundedCornerShape(12.dp), color = if (exportFormat == format) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, border = BorderStroke(1.dp, if (exportFormat == format) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
-                                            Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                                                Text(format, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-                                                Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                            }
-                                        }
-                                    }
-                                }
-                                if (!protected && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "CSV", "PDF")) {
+                                if (!protected && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "PDF")) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text("Include original attachments", style = MaterialTheme.typography.labelLarge)
-                                            Text("Packages the chosen document, note images, folder covers and files into a standard ZIP.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("Packages the chosen document, note images, folder covers and files into a standard 7z archive.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Switch(checked = includeAttachments, onCheckedChange = { includeAttachments = it })
                                     }
-                                    if (includeAttachments) Text("Output: .zip · extract it with any file manager to access the selected TXT/MD/HTML/CSV/PDF and its original attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    if (includeAttachments) Text("Output: .7z · extract it with any file manager to access the selected TXT/MD/HTML/PDF and its original attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
                                 if (protected) {
                                     Text("7z AES-256 · LZMA2 · one payload stream", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -227,6 +214,7 @@ class BackupActivity : FragmentActivity() {
                                 if (noteId == null && folderId == null && noteIds == null && folderIds == null) {
                                     Text("Full backup includes saved notes, drafts, folders, Hidden, Archive, Trash, covers and attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                OutlinedTextField(value = exportName, onValueChange = { exportName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Export filename (include extension)") }, placeholder = { Text("My Notes.7z") }, singleLine = true, supportingText = { Text("The selected format controls file contents; your entered name is used for the saved file.") })
                                 Text("Backup type")
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { if (!mustProtect && protectionCheckComplete) { protected = false; status = "" } }, enabled = !mustProtect && protectionCheckComplete); Text("Normal backup", Modifier.clickable(enabled = !mustProtect && protectionCheckComplete) { protected = false; status = "" }) }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; status = ""; exportFormat = "7Z" }); Text("Password-protected backup", Modifier.clickable { protected = true; status = ""; exportFormat = "7Z" }) }
@@ -239,6 +227,27 @@ class BackupActivity : FragmentActivity() {
                                     Text("Saved folder: ${if (prefs.getString("backup_tree", null).isNullOrBlank()) "Not selected" else "Configured"}", style = MaterialTheme.typography.labelSmall)
                                 }
                                 if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                            }
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Export format", fontWeight = FontWeight.SemiBold)
+                                val exportFormats = listOf(
+                                    Triple("JSON", Icons.Default.DataObject, "Structured data"),
+                                    Triple("TXT", Icons.Default.Description, "Plain text"),
+                                    Triple("MARKDOWN", Icons.Default.Code, "Markdown"),
+                                    Triple("HTML", Icons.Default.Language, "Web document"),
+                                    Triple("PDF", Icons.Default.PictureAsPdf, "Portable document"),
+                                    Triple("7Z", Icons.Default.FolderZip, "7-Zip archive")
+                                ).filter { (!protected || it.first == "7Z") && (it.first.contains(formatSearch, true) || it.third.contains(formatSearch, true)) }
+                                LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 144.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    items(exportFormats, key = { it.first }) { (format, icon, description) ->
+                                        Surface(Modifier.fillMaxWidth().clickable { exportFormat = format; status = "" }, shape = RoundedCornerShape(12.dp), color = if (exportFormat == format) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, border = BorderStroke(1.dp, if (exportFormat == format) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                                            Column(Modifier.padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)); Text(format, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1); Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(formatSearch, { formatSearch = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search formats") }, leadingIcon = { Icon(Icons.Default.Search, null) })
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { finish() }) { Text("Cancel") }

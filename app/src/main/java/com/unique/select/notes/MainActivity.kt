@@ -112,6 +112,13 @@ class MainActivity : FragmentActivity() {
             lifecycleScope.launch(Dispatchers.IO) {
                 val repo = NoteRepository(NotesDatabase.get(application).noteDao(), NotesDatabase.get(application).folderDao(), NotesDatabase.get(application))
                 NoteNotifications.refreshPinned(applicationContext, repo)
+                val now = System.currentTimeMillis()
+                repo.allForBackup().filter { (it.expiresAt ?: 0L) > now }.forEach { item ->
+                    com.unique.select.notes.timers.ExpiryScheduler.refreshCountdownNotification(applicationContext, item.id, "NOTE", item.expireAction ?: "SAVE", item.expiresAt!!)
+                }
+                repo.allFolders().filter { (it.expiresAt ?: 0L) > now }.forEach { item ->
+                    com.unique.select.notes.timers.ExpiryScheduler.refreshCountdownNotification(applicationContext, item.id, "FOLDER", item.expireAction ?: "SAVE", item.expiresAt!!)
+                }
             }
         }
     }
@@ -722,6 +729,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                     Box(Modifier.weight(0.58f)) {
                         FilledTonalButton(onClick = { sortMenu = true }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) { Icon(Icons.Default.Sort, null); Spacer(Modifier.width(4.dp)); Text("Sort") }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            Text("Assigned number sorts by the number badge on each note or folder. Tap a badge to change its position.", Modifier.widthIn(max = 280.dp).padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             listOf("ORDER_ASC" to "Assigned number ↑", "NEWEST" to "Newest first", "OLDEST" to "Oldest first", "NAME_ASC" to "Name A–Z", "NAME_DESC" to "Name Z–A", "NUMERIC_ASC" to "Numeric ascending", "NUMERIC_DESC" to "Numeric descending", "UPDATED_ASC" to "Updated oldest first", "UPDATED_DESC" to "Updated newest first", "FOLDER_ASC" to "Folder A–Z").forEach { (key, label) ->
                                 DropdownMenuItem(text = { Text(label) }, onClick = { sortMode = key; prefs.edit().putString("sort_mode", key).apply(); sortMenu = false })
                             }
@@ -973,6 +981,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                     }
                 }
                 if (customFilterDialog) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
                     onDismissRequest = { customFilterDialog = false },
                     title = { Text("Filter by date and time") },
                     text = {
@@ -1301,7 +1315,13 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
         }
         if (showExistingNotesDialog && selectedFolder != null) {
             val candidates = allActiveNotes.filter { !it.isDraft && it.folderId != selectedFolder && !it.hidden && !it.archived && it.deletedAt == null }
-            AlertDialog(onDismissRequest = { showExistingNotesDialog = false; existingNoteIds = emptySet() },
+            AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        onDismissRequest = { showExistingNotesDialog = false; existingNoteIds = emptySet() },
                 title = { Text("Add existing notes") },
                 text = {
                     Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1352,6 +1372,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 }, onBiometric = { success -> if (success) { selectedFolder = null; page = if (goToProtectedFoldersAfterUnlock) Page.PROTECTED_HIDDEN_FOLDERS else if (goToHiddenFoldersAfterUnlock) Page.HIDDEN_FOLDERS else Page.HIDDEN; goToHiddenFoldersAfterUnlock = false; goToProtectedFoldersAfterUnlock = false; unlockTarget = null } }, onCancel = { unlockTarget = null; unlockInput = ""; goToHiddenFoldersAfterUnlock = false; goToProtectedFoldersAfterUnlock = false })
         }
         if (showAddInsideFolderDialog) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { showAddInsideFolderDialog = false },
             title = { Text("Add to folder") },
             text = {
@@ -1380,6 +1406,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { showAddInsideFolderDialog = false }) { Text("Cancel") } }
         )
         if (folderDialog) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { folderDraftSaveJob?.cancel(); if (folderName.isNotBlank()) vm.saveFolderDraft(folderName, folderDraftId, folderCoverPath, folderParentId) {}; folderDialog = false; folderName = ""; folderPassword = ""; folderDraftId = 0L; folderEncrypted = false; folderAuthMethod = "PASSWORD"; folderCoverPath = null; folderParentId = null },
             title = { Text(if (folderParentId == null) "Create folder" else "Create subfolder") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1391,11 +1423,15 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                         vm.saveFolderDraft(value, folderDraftId, folderCoverPath, folderParentId) { savedId -> folderDraftId = savedId }
                     }
                 }, label = { Text("Folder name") }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { folderImagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Icons.Default.Image, null); Spacer(Modifier.width(6.dp)); Text("Choose cover image") }
-                    OutlinedButton(onClick = { folderImageDocumentPicker.launch(arrayOf("image/*")) }) { Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(6.dp)); Text("Browse") }
-                    if (folderCoverPath != null) Text("Cover selected", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { folderImagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Image, null); Spacer(Modifier.width(5.dp)); Text("Choose cover", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(onClick = { folderImageDocumentPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(5.dp)); Text("Browse", maxLines = 1, softWrap = false)
+                    }
                 }
+                if (folderCoverPath != null) Text("Cover selected", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 folderCoverPath?.let { path -> remember(path) { com.unique.select.notes.attachments.AttachmentStorage.loadBitmap(path) }?.let { bitmap -> Image(bitmap.asImageBitmap(), null, Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop) } }
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(folderEncrypted, { folderEncrypted = it }); Text("Encrypt and lock folder") }
                 if (folderEncrypted) {
@@ -1415,6 +1451,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { folderDraftSaveJob?.cancel(); if (folderName.isNotBlank()) vm.saveFolderDraft(folderName, folderDraftId, folderCoverPath, folderParentId) {}; folderDialog = false; folderName = ""; folderPassword = ""; folderDraftId = 0L; folderEncrypted = false; folderAuthMethod = "PASSWORD"; folderCoverPath = null; folderParentId = null }) { Text("Cancel") } }
         )
         if (folderUnlockDialog && folderUnlockTarget != null) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { folderUnlockDialog = false; folderUnlockTarget = null; folderUnlockReturnPage = null; folderPassword = ""; pendingMoveNoteId = null }, title = { Text("Unlock folder") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(folderPassword, { folderPassword = it }, label = { Text(if (folderUnlockTarget?.authMethod == "PIN") "Folder PIN" else "Folder password") }, singleLine = true)
@@ -1580,6 +1622,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (deleteFolderTarget != null) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { deleteFolderTarget = null }, title = { Text("Move folder to Trash") },
             text = { val target = deleteFolderTarget!!; Text("Move folder ${target.displayOrder}: ${target.name} and its contents to Trash? You can restore the folder later.") },
             confirmButton = { TextButton(onClick = {
@@ -1649,6 +1697,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (pinnedNumberNoteTarget != null || pinnedNumberFolderTarget != null) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { pinnedNumberNoteTarget = null; pinnedNumberFolderTarget = null },
             title = { Text("Assign pinned position") },
             text = { OutlinedTextField(numberInput, { numberInput = it.filter(Char::isDigit) }, label = { Text("Position") }, singleLine = true) },
@@ -1661,6 +1715,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { pinnedNumberNoteTarget = null; pinnedNumberFolderTarget = null }) { Text("Cancel") } }
         )
         if (noteUnlockDialog && noteUnlockTarget != null) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { noteUnlockDialog = false; noteUnlockTarget = null; noteUnlockPassword = ""; pendingMoveNoteId = null },
             title = { Text("Unlock protected note") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1722,6 +1782,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             } }
         )
         if (bulkEncryptFoldersDialog) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { bulkEncryptFoldersDialog = false; bulkEncryptPassword = "" },
             title = { Text("Encrypt selected folders") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1739,6 +1805,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { bulkEncryptFoldersDialog = false; bulkEncryptPassword = "" }) { Text("Cancel") } }
         )
         if (bulkDeleteFoldersDialog) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { bulkDeleteFoldersDialog = false; bulkFolderDeleteContents = false },
             title = { Text(if (selectedFolderIds.size > 1) "Move all selected folders to Trash?" else "Move selected folder to Trash?") },
             text = { val numbers = (folders + hiddenFolders + archivedFolders + trashFolders).filter { it.id in selectedFolderIds }.map { it.displayOrder }.filter { it > 0 }.sorted(); Text("Assigned folder number${if (numbers.size == 1) "" else "s"}: ${numbers.joinToString(", ")}. " + if (deleteRequiresAuth) "The selected folders and their contents will be moved to Trash. Authentication is required." else "The selected folders and their contents will be moved to Trash.") },
@@ -1769,6 +1841,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 selectedFolderIds = emptySet(); pendingDeleteFolderIds = emptySet(); unlockTarget = null; bulkFolderDeleteContents = false
             } }, onCancel = { unlockTarget = null; unlockInput = ""; pendingDeleteFolderIds = emptySet() })
         if (showDeleteAll) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { showDeleteAll = false; dangerousAction = null },
             title = { Text(when (dangerousAction) { "SELECTED" -> if (pendingDeleteIds.size > 1) "Delete all selected notes?" else "Delete selected note?"; "PURGE" -> "Delete note permanently?"; else -> "Delete all notes and folders?" }) },
             text = { val nums = notes.filter { it.id in pendingDeleteIds }.map { it.displayOrder }.filter { it > 0 }.sorted(); Text((if (nums.isNotEmpty()) "Assigned note number${if (nums.size == 1) "" else "s"}: ${nums.joinToString(", ")}. " else "") + if (deleteRequiresAuth) "This destructive action requires authentication." else "This action cannot be undone.") },
@@ -1817,12 +1895,24 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (numberTarget != null) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { numberTarget = null }, title = { Text("Assign note number") },
             text = { OutlinedTextField(numberInput, { numberInput = it.filter(Char::isDigit) }, label = { Text("Position") }, singleLine = true) },
             confirmButton = { TextButton(enabled = (numberInput.toIntOrNull() ?: 0) > 0, onClick = { vm.assignNoteNumber(numberTarget!!.id, numberInput.toInt()); numberTarget = null }) { Text("Apply") } },
             dismissButton = { TextButton(onClick = { numberTarget = null }) { Text("Cancel") } }
         )
         if (folderNumberTarget != null) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { folderNumberTarget = null }, title = { Text("Assign folder number") },
             text = { OutlinedTextField(numberInput, { numberInput = it.filter(Char::isDigit) }, label = { Text("Position") }, singleLine = true) },
             confirmButton = { TextButton(enabled = (numberInput.toIntOrNull() ?: 0) > 0, onClick = { vm.assignFolderNumber(folderNumberTarget!!.id, numberInput.toInt()); folderNumberTarget = null }) { Text("Apply") } },
@@ -1843,7 +1933,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 if (folder != null) vm.scheduleFolderExpiry(folder.id, at, action)
                 selectedNoteIds.forEach { id -> vm.scheduleNoteExpiry(id, at, action) }
                 selectedFolderIdsSnapshot.forEach { id -> vm.scheduleFolderExpiry(id, at, action) }
-                backupMessage = "${action.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }} timer set for $targetLabel."
+                val confirmation = "${action.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }} timer set for $targetLabel."
+                backupMessage = confirmation
+                android.widget.Toast.makeText(context, confirmation, android.widget.Toast.LENGTH_LONG).show()
             }
             timerNoteTarget = null; timerFolderTarget = null; bulkTimerNoteIds = emptySet(); bulkTimerFolderIds = emptySet()
         }
@@ -1907,7 +1999,13 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }, onBiometric = { success -> if (success) {
                 vm.stopDeleteTimers { unlockTarget = null; unlockInput = ""; backupMessage = "All scheduled delete timers have been stopped." }
             } }, onCancel = { unlockTarget = null; unlockInput = "" })
-        if (appearance) AlertDialog(onDismissRequest = { appearance = false }, title = { Text("Appearance", style = MaterialTheme.typography.headlineSmall) }, text = {
+        if (appearance) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        onDismissRequest = { appearance = false }, title = { Text("Appearance", style = MaterialTheme.typography.headlineSmall) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Choose your interface", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val darkActive = theme == ThemeMode.DARK
@@ -2019,6 +2117,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (faqDialog) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
             onDismissRequest = { faqDialog = false }, title = { Text("Frequently asked questions") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("How are notes stored?", fontWeight = FontWeight.SemiBold)
@@ -2066,7 +2170,13 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 }
             }
         }
-        if (authDialog) AlertDialog(onDismissRequest = { /* Use Cancel to reset the selected lock safely. */ }, title = { Text("${securityTarget ?: "Security"} setup") }, text = {
+        if (authDialog) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        onDismissRequest = { /* Use Cancel to reset the selected lock safely. */ }, title = { Text("${securityTarget ?: "Security"} setup") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Choose an authentication method")
                 AuthMethod.values().forEach { method -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(authMethod == method, { authMethod = method }); Text(when(method) { AuthMethod.PIN -> "PIN"; AuthMethod.PASSWORD -> "Password"; AuthMethod.BIOMETRIC -> "Fingerprint / Biometrics" }) } }
@@ -2097,12 +2207,24 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
             authDialog = false; credential = ""
         }) { Text("Cancel") } })
-        if (backupMessage != null) AlertDialog(onDismissRequest = { backupMessage = null }, title = { Text("Unique Select Notes") }, text = { Text(backupMessage.orEmpty()) }, confirmButton = { TextButton(onClick = { backupMessage = null }) { Text("OK") } })
+        if (backupMessage != null) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        onDismissRequest = { backupMessage = null }, title = { Text("Unique Select Notes") }, text = { Text(backupMessage.orEmpty()) }, confirmButton = { TextButton(onClick = { backupMessage = null }) { Text("OK") } })
     }
 
 @Composable private fun AuthGateDialog(titleText: String, method: String, value: String, onValue: (String) -> Unit, onUnlock: (String) -> Unit, onBiometric: (Boolean) -> Unit, onCancel: () -> Unit = {}) {
     val activity = androidx.compose.ui.platform.LocalContext.current as? androidx.fragment.app.FragmentActivity
-    AlertDialog(onDismissRequest = onCancel, title = { Text(titleText) }, text = {
+    AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        onDismissRequest = onCancel, title = { Text(titleText) }, text = {
         if (method != "BIOMETRIC") OutlinedTextField(value, onValue, label = { Text(if (method == "PIN") "PIN" else "Password") }, singleLine = true)
     }, confirmButton = {
         TextButton(onClick = {
@@ -2179,7 +2301,7 @@ private fun FolderItemCard(
                 Text(folder.name + if (folder.isDraft) " · DRAFT" else "", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2)
                 Text("$noteCount notes · $draftCount drafts · $subfolderCount folders", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 if (folder.pinnedToTop || folder.pinnedNotification) Icon(Icons.Default.PushPin, "Pinned folder", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                if (folder.expiresAt != null) Text("${folder.expireAction?.lowercase(Locale.ROOT) ?: "Timer"} · ${SimpleDateFormat(if (timeFormat == "24") "dd MMM HH:mm" else "dd MMM hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(folder.expiresAt))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                if (folder.expiresAt != null) ExpiryCountdown(folder.expiresAt, folder.expireAction, timeFormat, timeZoneId)
             }
         }
         return
@@ -2200,7 +2322,7 @@ private fun FolderItemCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(folder.name + if (folder.isDraft) "  ·  DRAFT" else "", fontWeight = FontWeight.SemiBold, maxLines = 2)
                     Text((if (folder.encrypted) "Protected folder" else "Folder") + " · $noteCount notes · $draftCount drafts" + if (subfolderCount > 0) " · $subfolderCount subfolders" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (folder.expiresAt != null) Text("Timer: ${folder.expireAction?.lowercase(Locale.ROOT)} at ${SimpleDateFormat(if (timeFormat == "24") "EEE, dd MMM, HH:mm" else "EEE, dd MMM, hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(folder.expiresAt))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (folder.expiresAt != null) ExpiryCountdown(folder.expiresAt, folder.expireAction, timeFormat, timeZoneId)
                 }
                 if (folder.pinnedToTop) Icon(Icons.Default.LocationOn, "Pinned to top", tint = MaterialTheme.colorScheme.primary)
                 if (folder.encrypted) Icon(Icons.Default.Lock, "Encrypted", tint = MaterialTheme.colorScheme.secondary)
@@ -2274,7 +2396,7 @@ private fun FolderItemCard(
                     if (note.isProtected || note.encrypted) Icon(Icons.Default.Lock, "Protected note", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
                     if (note.expiresAt != null) Icon(Icons.Default.Timer, "${note.expireAction ?: "Timer"} timer", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp))
                 }
-                if (note.expiresAt != null) Text("${note.expireAction?.lowercase(Locale.ROOT) ?: "Timer"} · ${SimpleDateFormat(if (timeFormat == "24") "dd MMM HH:mm" else "dd MMM hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(note.expiresAt))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                if (note.expiresAt != null) ExpiryCountdown(note.expiresAt, note.expireAction, timeFormat, timeZoneId)
             }
         }
         return
@@ -2304,7 +2426,7 @@ private fun FolderItemCard(
                     Text(note.content, Modifier.padding(10.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 4)
                 }
             }
-            if (note.expiresAt != null) Text("Timer: ${note.expireAction?.lowercase(Locale.ROOT)} at ${SimpleDateFormat(if (timeFormat == "24") "EEE, dd MMM, HH:mm" else "EEE, dd MMM, hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(note.expiresAt))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            if (note.expiresAt != null) ExpiryCountdown(note.expiresAt, note.expireAction, timeFormat, timeZoneId)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TimestampChip("Created", note.createdAt, timeFormat, timeZoneId, Modifier.weight(1f))
                 TimestampChip("Updated", note.updatedAt, timeFormat, timeZoneId, Modifier.weight(1f))
@@ -2367,6 +2489,30 @@ private fun FolderItemCard(
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             Text(formatter.format(Date(epochMillis)), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
+    }
+}
+
+@Composable
+private fun ExpiryCountdown(expiresAt: Long, action: String?, timeFormat: String, timeZoneId: String) {
+    var now by remember(expiresAt) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(expiresAt) {
+        while (now < expiresAt) { kotlinx.coroutines.delay(1_000); now = System.currentTimeMillis() }
+    }
+    val remaining = (expiresAt - now).coerceAtLeast(0L)
+    val seconds = remaining / 1_000
+    val countdown = when {
+        remaining <= 0L -> "Expired · processing"
+        seconds < 60 -> "${seconds}s"
+        seconds < 3_600 -> "${seconds / 60}m ${seconds % 60}s"
+        seconds < 86_400 -> "${seconds / 3_600}h ${(seconds % 3_600) / 60}m"
+        else -> "${seconds / 86_400}d ${(seconds % 86_400) / 3_600}h"
+    }
+    val stamp = remember(expiresAt, timeFormat, timeZoneId) {
+        SimpleDateFormat(if (timeFormat == "24") "dd MMM yyyy · HH:mm" else "dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(expiresAt))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Default.Timer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+        Text("${action?.lowercase(Locale.ROOT)?.replaceFirstChar { it.uppercase() } ?: "Timer"} · $countdown · $stamp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 2)
     }
 }
 
@@ -2630,6 +2776,10 @@ private fun shareFolderTree(
     var protectionCredential by remember(note?.id) { mutableStateOf("") }
     var protectDialog by remember { mutableStateOf(false) }
     var biometricStatus by remember { mutableStateOf("") }
+    var editorLocked by remember(note?.id) { mutableStateOf(false) }
+    var showEditorUnlock by remember { mutableStateOf(false) }
+    var editorUnlockValue by remember { mutableStateOf("") }
+    var editorLockMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var autosaveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun persistDraftNow() {
@@ -2739,9 +2889,9 @@ private fun shareFolderTree(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    BackHandler { persistDraftNow(); onDismiss() }
+    BackHandler { if (editorLocked) showEditorUnlock = true else { persistDraftNow(); onDismiss() } }
     androidx.compose.ui.window.Dialog(
-        onDismissRequest = { persistDraftNow(); onDismiss() },
+        onDismissRequest = { if (editorLocked) showEditorUnlock = true else { persistDraftNow(); onDismiss() } },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
         Surface(
@@ -2752,9 +2902,24 @@ private fun shareFolderTree(
         ) {
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { persistDraftNow(); onDismiss() }) { Icon(Icons.Default.Close, "Close note") }
+                    IconButton(onClick = { if (editorLocked) showEditorUnlock = true else { persistDraftNow(); onDismiss() } }) { Icon(Icons.Default.Close, "Close note") }
                     Text(if (currentNote == null || currentNote?.id == 0L) "New Note" else if (currentNote?.isDraft == true) "Draft Note" else "Edit Note", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                    TextButton(enabled = title.isNotBlank() || content.isNotBlank(), onClick = {
+                    IconButton(onClick = {
+                        if (editorLocked) showEditorUnlock = true else {
+                            val lockPrefs = context.getSharedPreferences("unique_select_settings", android.content.Context.MODE_PRIVATE)
+                            val configured = lockPrefs.getString("App Lock_credential", null)
+                            val method = lockPrefs.getString("App Lock_method", "PIN")
+                            val available = lockPrefs.getBoolean("app_lock", false) && (method == "BIOMETRIC" || !configured.isNullOrBlank())
+                            if (!available) {
+                                editorLockMessage = "Enable App Lock in Settings before locking the editor."
+                                android.widget.Toast.makeText(context, editorLockMessage, android.widget.Toast.LENGTH_LONG).show()
+                            } else {
+                                editorLocked = true
+                                android.widget.Toast.makeText(context, "Editor locked. Unlock with your App Lock credential or biometrics.", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }) { Icon(if (editorLocked) Icons.Default.Lock else Icons.Default.LockOpen, if (editorLocked) "Editor locked" else "Lock editor") }
+                    TextButton(enabled = !editorLocked && (title.isNotBlank() || content.isNotBlank()), onClick = {
                         autosaveJob?.cancel()
                         val base = currentNote ?: Note(content = "")
                         onSave(base.copy(title = title, content = content, imagePath = imagePath, fileAttachmentPath = fileAttachmentPath, fileAttachmentName = fileAttachmentName, fileAttachmentMimeType = fileAttachmentMimeType, isDraft = false), protectionCredential.takeIf { isProtected && it.isNotBlank() })
@@ -2763,7 +2928,10 @@ private fun shareFolderTree(
                 currentNote?.expiresAt?.let { expiry ->
                     val timerStamp = remember(expiry, timeFormat, timeZoneId) { SimpleDateFormat(if (timeFormat == "24") "EEEE, dd MMM yyyy · HH:mm" else "EEEE, dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(expiry)) }
                     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Timer, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp)); Text("${currentNote?.expireAction?.lowercase(Locale.ROOT)} · $timerStamp", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Timer, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp))
+                            Column { Text("${currentNote?.expireAction?.lowercase(Locale.ROOT)} · $timerStamp", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer); ExpiryCountdown(expiry, currentNote?.expireAction, timeFormat, timeZoneId) }
+                        }
                     }
                 }
                 OutlinedTextField(title, { title = it; queueDraftSave() }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
@@ -2845,6 +3013,12 @@ private fun shareFolderTree(
         }
     }
     if (protectDialog) AlertDialog(
+        colors = androidx.compose.material3.AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        
         onDismissRequest = { protectDialog = false },
         title = { Text(if (isProtected) "Note protection" else "Protect note") },
         text = {
@@ -2880,5 +3054,40 @@ private fun shareFolderTree(
         },
         dismissButton = { TextButton(onClick = { protectDialog = false }) { Text("Cancel") } }
     )
+
+    if (showEditorUnlock) {
+        AlertDialog(
+            colors = androidx.compose.material3.AlertDialogDefaults.colors(containerColor = MaterialTheme.colorScheme.surface, titleContentColor = MaterialTheme.colorScheme.onSurface, textContentColor = MaterialTheme.colorScheme.onSurface),
+            onDismissRequest = { editorUnlockValue = "" },
+            title = { Text("Unlock editor") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter your App Lock PIN or password to unlock this note editor.")
+                    OutlinedTextField(value = editorUnlockValue, onValueChange = { editorUnlockValue = it }, singleLine = true, label = { Text("PIN or password") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    if (editorLockMessage.isNotBlank()) Text(editorLockMessage, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                val stored = context.getSharedPreferences("unique_select_settings", android.content.Context.MODE_PRIVATE).getString("App Lock_credential", null)
+                if (stored != null && com.unique.select.notes.security.CredentialHasher.verify(editorUnlockValue.toCharArray(), stored)) {
+                    editorLocked = false; showEditorUnlock = false; editorUnlockValue = ""; editorLockMessage = ""
+                } else editorLockMessage = "Incorrect PIN or password."
+            }) { Text("Unlock") } },
+            dismissButton = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = {
+                    val activity = context as? FragmentActivity
+                    if (activity == null) editorLockMessage = "Biometric unlock is unavailable on this screen."
+                    else {
+                        val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
+                            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { editorLocked = false; showEditorUnlock = false; editorUnlockValue = ""; editorLockMessage = "" }
+                            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { editorLockMessage = "Biometric unlock failed: $errString" }
+                        })
+                        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Unlock note editor").setSubtitle("Verify your identity to continue").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).setNegativeButtonText("Cancel").build())
+                    }
+                }) { Text("Biometrics") }
+                TextButton(onClick = { editorUnlockValue = "" }) { Text("Keep locked") }
+            } }
+        )
+    }
 
 }

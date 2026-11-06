@@ -1,26 +1,24 @@
-# Unique Select Notes 2.1 — Implementation Status
+# Unique Select Notes 2.2 — Implementation Status
 
 | Area | Status |
 |---|---|
-| Version metadata 2.1 / versionCode 11 | Updated in source |
-| Settings theme surface in dark mode | Updated in source; device verification pending |
-| Full-screen long-press selection actions | Updated; duplicate inline card actions removed |
-| Export format search/cards | Moved into BackupActivity; source updated |
-| Separate Notes-icon long-press imported-file browser | Implemented for attached note/folder files; not a persistent arbitrary-import history |
-| Fast-scroll digits/A–Z | Hidden by default; tap-to-open animated index in source |
-| Horizontal display | Reworked to full-width feed; device layout verification pending |
-| Icons display | Adaptive file-manager grid for notes/folders in source |
-| Folder pinning | Existing repository/DAO path retained; UI path retained; persistence/device regression test pending |
-| Timer visibility | Note/folder tiles show timer type/expiry; pinned note notification timer label already present |
-| Five-control bottom dock | Fixed-width equal slots, no horizontal scrolling in source |
-| Default display option | Added |
-| Numeric sorting | Improved leading-number parsing; device verification pending |
-| Ascending display order | Existing database normalization retained; regression tests pending |
-| About logo background/assets | Transparent WebP assets optimized; resource verification pending |
-| Full Blogger WYSIWYG editor | Not implemented; composer remains marker-based |
-| 7z header encryption | Not implemented |
-| 7z advanced solid/compression controls | Not implemented |
+| Version metadata 2.2 / versionCode 12 | Updated |
+| Dark-mode AlertDialog surfaces | Explicit app-theme colors applied to all AlertDialogs; device verification pending |
+| Folder cover Browse button | Equal-width controls; no vertical text wrapping |
+| Attachment key invalidation | Invalidated alias rotated for new attachments; old encrypted blobs may require reattachment if original key is irrecoverable |
+| 7z attachment bundles | Text/Markdown/HTML/PDF exports with attachments now produce standard LZMA2 7z bundles instead of ZIP |
+| CSV export option | Removed from export UI; bundle manifest is JSON |
+| Custom export filename | User can enter complete output filename, including extension |
+| Export format picker | Moved to bottom; search is beneath format cards |
+| Timer confirmation | Toast after scheduling |
+| On-screen timer countdown | Updates every second on note/folder cards and in editor |
+| Notification-bar timer countdown | Android chronometer notification for scheduled notes/folders; existing timers refreshed on app resume |
+| Editor lock | Blocks editor dismissal/back until App Lock PIN/password or strong biometrics succeeds; Android Home/Recents cannot be blocked by an ordinary app |
+| Assigned number sort explanation | Added to sort menu |
+| Full Blogger-grade WYSIWYG editor | Not implemented; composer remains marker-based |
+| 7z header encryption | Not implemented; encrypted payload exists, but archive header names are not encrypted |
+| Advanced 7z solid-block/compression-level controls | Not implemented |
 | Persistent imported-file history independent of note/folder attachments | Not implemented |
 | Localization beyond English | Not implemented |
-| ZIP/7z interoperability, migrations, image/folder-cover runtime tests | Pending device testing |
-| APK build/install verification | Not run: Gradle and Android SDK unavailable in this workspace |
+| Runtime database migration, image/cover and 7z interoperability tests | Device testing pending |
+| APK build/install verification | Not run: no Gradle installation/wrapper or Android SDK available here |

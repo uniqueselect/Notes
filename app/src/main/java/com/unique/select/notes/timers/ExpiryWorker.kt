@@ -63,6 +63,7 @@ class ExpiryWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
                 else -> return Result.failure()
             }
+            ExpiryScheduler.cancelTimerNotification(applicationContext, type, id)
             NoteNotifications.refreshPinned(applicationContext, repo)
             Result.success()
         } catch (error: Exception) {

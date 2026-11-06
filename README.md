@@ -89,6 +89,11 @@ The current 2.0 working source has not yet been compiled in this workspace becau
 GNU GPL v3.0. See `LICENSE`.
 
 
-## Version 2.1
+## Version 2.2
 
-See [RELEASE_NOTES_v2.1.md](RELEASE_NOTES_v2.1.md) and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the v2.1 changes and verification status.
+See [RELEASE_NOTES_v2.2.md](RELEASE_NOTES_v2.2.md) and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the v2.2 changes and verification status.
+
+
+## Version 2.2
+
+See `RELEASE_NOTES_v2.2.md`, `IMPLEMENTATION_STATUS.md`, and `V2.2_BUILD_LOG.md` for changes and remaining validation work.
