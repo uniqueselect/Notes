@@ -13,8 +13,8 @@ android {
         applicationId = "com.unique.select.notes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "2.2"
+        versionCode = 16
+        versionName = "2.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

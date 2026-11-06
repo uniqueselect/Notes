@@ -88,6 +88,9 @@ class BackupActivity : FragmentActivity() {
             var includeAttachments by remember { mutableStateOf(true) }
             LaunchedEffect(protected) { if (protected) exportFormat = "7Z" }
             var formatSearch by remember { mutableStateOf("") }
+            var compressionMethod by remember { mutableStateOf("LZMA2") }
+            var compressionLevel by remember { mutableStateOf(6f) }
+            var compressionMenu by remember { mutableStateOf(false) }
             var exportName by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
             var destination by remember { mutableStateOf(if (shareMode) "share" else "saved") }
@@ -104,7 +107,7 @@ class BackupActivity : FragmentActivity() {
             }
             fun saveTo(uri: Uri) {
                 scope.launch {
-                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat, includeAttachments) }
+                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat, includeAttachments, compressionMethod, compressionLevel.toInt()) }
                         .onSuccess { status = "Backup saved successfully." }.onFailure { status = "Backup failed: ${it.message}" }
                 }
             }
@@ -121,7 +124,7 @@ class BackupActivity : FragmentActivity() {
                     val output = File(cacheDir, "shared/${resolvedExportName()}").apply { parentFile?.mkdirs() }
                     runCatching {
                         val uri = FileProvider.getUriForFile(this@BackupActivity, "${packageName}.fileprovider", output)
-                        BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat, includeAttachments)
+                        BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat, includeAttachments, compressionMethod, compressionLevel.toInt())
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = mime
                             putExtra(Intent.EXTRA_STREAM, uri)
@@ -191,7 +194,7 @@ class BackupActivity : FragmentActivity() {
                             dialogWindow?.attributes = dialogWindow?.attributes?.apply { blurBehindRadius = if (dark) 34 else 26 } ?: return@SideEffect
                         }
                     }
-                    Card(Modifier.fillMaxWidth(0.94f).heightIn(max = 650.dp), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.92f), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }, style = MaterialTheme.typography.headlineSmall)
                             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -210,6 +213,26 @@ class BackupActivity : FragmentActivity() {
                                     Text("Standard password-protected 7z. Compatible archive managers request the password when extracting the encrypted payload.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("One generic JSON entry is visible in the header; note/folder names stay inside AES-256 encrypted data. Header encryption is not enabled.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("One LZMA2 payload stream · no split volumes. Advanced solid-block and compression-level controls are not exposed yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (exportFormat == "7Z" || (!protected && includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "PDF"))) {
+                                    HorizontalDivider()
+                                    Text("7z compression", fontWeight = FontWeight.SemiBold)
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Method", modifier = Modifier.weight(1f))
+                                        Box {
+                                            TextButton(onClick = { compressionMenu = true }) { Text(compressionMethod) }
+                                            DropdownMenu(expanded = compressionMenu, onDismissRequest = { compressionMenu = false }) {
+                                                listOf("LZMA2", "DEFLATE", "BZIP2", "COPY").forEach { method ->
+                                                    DropdownMenuItem(text = { Text(method) }, onClick = { compressionMethod = method; compressionMenu = false })
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (compressionMethod == "LZMA2") {
+                                        Text("LZMA2 preset: ${compressionLevel.toInt()} (0 = fastest, 9 = highest compression)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Slider(value = compressionLevel, onValueChange = { compressionLevel = it }, valueRange = 0f..9f, steps = 8)
+                                    }
+                                    Text("Higher LZMA2 presets use more memory and may take longer to create or extract.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (noteId == null && folderId == null && noteIds == null && folderIds == null) {
                                     Text("Full backup includes saved notes, drafts, folders, Hidden, Archive, Trash, covers and attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -238,7 +261,7 @@ class BackupActivity : FragmentActivity() {
                                     Triple("PDF", Icons.Default.PictureAsPdf, "Portable document"),
                                     Triple("7Z", Icons.Default.FolderZip, "7-Zip archive")
                                 ).filter { (!protected || it.first == "7Z") && (it.first.contains(formatSearch, true) || it.third.contains(formatSearch, true)) }
-                                LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 144.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp, max = 250.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     items(exportFormats, key = { it.first }) { (format, icon, description) ->
                                         Surface(Modifier.fillMaxWidth().clickable { exportFormat = format; status = "" }, shape = RoundedCornerShape(12.dp), color = if (exportFormat == format) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, border = BorderStroke(1.dp, if (exportFormat == format) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
                                             Column(Modifier.padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {

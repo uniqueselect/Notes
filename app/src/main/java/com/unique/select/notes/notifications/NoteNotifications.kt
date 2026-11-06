@@ -1,5 +1,7 @@
 package com.unique.select.notes.notifications
 
+import com.unique.select.notes.RichNoteContent
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -114,7 +116,7 @@ object NoteNotifications {
                 val timerStamp = SimpleDateFormat(if (timePrefs.getString("time_format", "12") == "24") "EEE, dd MMM yyyy · HH:mm" else "EEEE, dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timePrefs.getString("time_zone", java.util.TimeZone.getDefault().id)) }.format(Date(expiry))
                 "Timer: ${note.expireAction?.lowercase(Locale.ROOT)} · $timerStamp"
             }
-            val safeBody = if (protected) "Open Unique Select Notes and unlock this note or its folder." else note.content.ifBlank { "Pinned note" }
+            val safeBody = if (protected) "Open Unique Select Notes and unlock this note or its folder." else RichNoteContent.plainText(note.content).ifBlank { "Pinned note" }
             val notificationText = listOf(safeBody, timerLabel, "Updated: $stamp").filterNotNull().joinToString(" · ")
             val notification = NotificationCompat.Builder(context, PINNED_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_edit)

@@ -3,7 +3,7 @@ name: Build and Release APK
 on:
   workflow_dispatch:
   push:
-    branches: [ "2.2", main, master ]
+    branches: [ "2.6", main, master ]
     tags: [ "v*" ]
 
 permissions:
@@ -45,25 +45,25 @@ jobs:
         run: |
           mkdir -p dist
           SRC="app/build/outputs/apk/debug/app-debug.apk"
-          DEST="dist/Unique-Select-Notes-v2.2-debug.apk"
+          DEST="dist/Unique-Select-Notes-v2.6-debug.apk"
           test -s "$SRC"
           cp "$SRC" "$DEST"
-          git archive --format=zip --prefix="Unique Select Notes/" -o dist/Unique-Select-Notes-v2.2-source.zip HEAD
+          git archive --format=zip --prefix="Unique Select Notes/" -o dist/Unique-Select-Notes-v2.6-source.zip HEAD
           ls -lh dist
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Unique-Select-Notes-v2.2-debug-apk
-          path: dist/Unique-Select-Notes-v2.2-debug.apk
+          name: Unique-Select-Notes-v2.6-debug-apk
+          path: dist/Unique-Select-Notes-v2.6-debug.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload Source artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Unique-Select-Notes-v2.2-source
-          path: dist/Unique-Select-Notes-v2.2-source.zip
+          name: Unique-Select-Notes-v2.6-source
+          path: dist/Unique-Select-Notes-v2.6-source.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -88,14 +88,14 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk dist/Unique-Select-Notes-v2.2-release.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Unique-Select-Notes-v2.6-release.apk
 
       - name: Upload signed release APK
         if: steps.prepare-release-key.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Unique-Select-Notes-v2.2-release-apk
-          path: dist/Unique-Select-Notes-v2.2-release.apk
+          name: Unique-Select-Notes-v2.6-release-apk
+          path: dist/Unique-Select-Notes-v2.6-release.apk
           if-no-files-found: error
           retention-days: 90
 
@@ -108,11 +108,8 @@ jobs:
           body: |
             Unique Select Notes ${{ github.ref_name }} release.
 
-            - Branch: `2.2`
+            - Branch: `2.6`
             - Built with GitHub Actions from `${{ github.sha }}`
-          files: |
-            dist/Unique-Select-Notes-v2.2-debug.apk
-            dist/Unique-Select-Notes-v2.2-source.zip
-            dist/Unique-Select-Notes-v2.2-release.apk
+          files: dist/Unique-Select-Notes-v2.6-*
           fail_on_unmatched_files: false
           generate_release_notes: true
