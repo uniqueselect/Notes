@@ -441,6 +441,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
     var folderCoverPath by remember { mutableStateOf<String?>(null) }
     var folderDraftId by remember { mutableStateOf(0L) }
     var folderDraftSaveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var folderEncrypted by remember { mutableStateOf(false) }
+    var folderPassword by remember { mutableStateOf("") }
+    var folderAuthMethod by remember { mutableStateOf("PASSWORD") }
     val uiScope = rememberCoroutineScope()
     val folderFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val folderId = selectedFolder
@@ -528,9 +531,6 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
     }
-    var folderEncrypted by remember { mutableStateOf(false) }
-    var folderPassword by remember { mutableStateOf("") }
-    var folderAuthMethod by remember { mutableStateOf("PASSWORD") }
     var showDeleteAll by remember { mutableStateOf((context as? android.app.Activity)?.intent?.getBooleanExtra("confirm_delete_all", false) == true) }
     var bulkFolderDialog by remember { mutableStateOf(false) }
     var moveFolderTarget by remember { mutableStateOf<NoteFolder?>(null) }
