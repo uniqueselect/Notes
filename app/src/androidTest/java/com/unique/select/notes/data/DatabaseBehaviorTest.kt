@@ -276,4 +276,19 @@ class DatabaseBehaviorTest {
         assertEquals(0, attachmentDao.getForFolder(folderId).size)
     }
 
+    @Test fun folderPinToTopPersistsAndAppearsInPinnedOrder() = runBlocking {
+        val folderDao = database.folderDao()
+        val firstId = folderDao.insert(NoteFolder(name = "First", displayOrder = 1))
+        val secondId = folderDao.insert(NoteFolder(name = "Second", displayOrder = 2))
+        val repo = NoteRepository(database.noteDao(), folderDao, database)
+
+        repo.setFolderPin(requireNotNull(folderDao.getById(secondId)), true)
+        val pinned = folderDao.observeAll().first()
+        assertEquals(true, requireNotNull(folderDao.getById(secondId)).pinnedToTop)
+        assertEquals(secondId, pinned.first().id)
+        repo.setFolderPin(requireNotNull(folderDao.getById(secondId)), false)
+        assertEquals(false, requireNotNull(folderDao.getById(secondId)).pinnedToTop)
+        assertEquals(firstId, folderDao.observeAll().first().first().id)
+    }
+
 }

@@ -33,6 +33,15 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 
 class BackupActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,7 +87,7 @@ class BackupActivity : FragmentActivity() {
             var exportFormat by remember { mutableStateOf(intent.getStringExtra("export_format") ?: if (forcedProtectionFromIntent) "7Z" else "JSON") }
             var includeAttachments by remember { mutableStateOf(true) }
             LaunchedEffect(protected) { if (protected) exportFormat = "7Z" }
-            var formatMenu by remember { mutableStateOf(false) }
+            var formatSearch by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
             var destination by remember { mutableStateOf(if (shareMode) "share" else "saved") }
             var status by remember { mutableStateOf("") }
@@ -176,13 +185,26 @@ class BackupActivity : FragmentActivity() {
                     Card(Modifier.fillMaxWidth(0.94f).heightIn(max = 650.dp), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }, style = MaterialTheme.typography.headlineSmall)
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text("Export format")
-                                Box {
-                                    OutlinedButton(onClick = { formatMenu = true }) { Text(exportFormat) }
-                                    DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
-                                        (if (protected) listOf("7Z") else listOf("JSON", "TXT", "MARKDOWN", "HTML", "CSV", "PDF", "7Z")).forEach { format ->
-                                            DropdownMenuItem(text = { Text(format) }, onClick = { exportFormat = format; formatMenu = false; status = "" })
+                            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("Choose export format", fontWeight = FontWeight.SemiBold)
+                                OutlinedTextField(formatSearch, { formatSearch = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search formats") }, leadingIcon = { Icon(Icons.Default.Search, null) })
+                                val exportFormats = listOf(
+                                    Triple("JSON", Icons.Default.DataObject, "Structured data"),
+                                    Triple("TXT", Icons.Default.Description, "Plain text"),
+                                    Triple("MARKDOWN", Icons.Default.Code, "Markdown"),
+                                    Triple("HTML", Icons.Default.Language, "Web document"),
+                                    Triple("CSV", Icons.Default.TableChart, "Spreadsheet"),
+                                    Triple("PDF", Icons.Default.PictureAsPdf, "Portable document"),
+                                    Triple("7Z", Icons.Default.FolderZip, "AES-256 archive")
+                                ).filter { (!protected || it.first == "7Z") && (it.first.contains(formatSearch, true) || it.third.contains(formatSearch, true)) }
+                                LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp, max = 210.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    items(exportFormats, key = { it.first }) { (format, icon, description) ->
+                                        Surface(Modifier.fillMaxWidth().clickable { exportFormat = format; status = "" }, shape = RoundedCornerShape(12.dp), color = if (exportFormat == format) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, border = BorderStroke(1.dp, if (exportFormat == format) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                                            Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                                                Text(format, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                            }
                                         }
                                     }
                                 }

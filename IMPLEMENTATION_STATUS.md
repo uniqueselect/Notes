@@ -1,25 +1,26 @@
-# Unique Select Notes 2.0 — Implementation Status
+# Unique Select Notes 2.1 — Implementation Status
 
 | Area | Status |
 |---|---|
-| Appearance switch direction and active-state UI | Implemented in source; build/device verification pending |
-| About Us logo assets | Implemented in source |
-| Safe database filename migration | Implemented in source; migration test pending |
-| Note/folder image picker fallback | Implemented in source; device verification pending |
-| Attachment-only drafts | Fixed in source; instrumentation test added, not run |
-| Blogger-inspired note editor | Partially implemented; no full WYSIWYG engine |
-| Play Store-inspired Icons layout | Implemented in source; visual/device verification pending |
-| Google Keep-inspired Horizontal layout | Implemented in source as two-column staggered grid |
-| Filter placement and custom date/time | Implemented in source |
-| Long-press full-screen selection actions | Implemented for notes, folders and folder files |
-| Back-to-cancel selection | Implemented in source |
-| Multi-select visual state | Implemented in source |
-| Pin/unpin three-state controls | Implemented in source |
-| Pinned manager UI | Improved in source |
-| Standard protected 7z AES-256 | Implemented in source; archive interoperability test pending |
-| 7z header/file-name encryption | Not implemented; generic single entry is visible, internal names are encrypted in payload |
-| TXT/MD/HTML/CSV/PDF binary payload inclusion | Implemented in source as ZIP bundles by default; runtime test pending |
-| In-app browsable index of imported files by extension | Not implemented |
-| Full Blogger WYSIWYG editor | Not implemented |
-| APK build and emulator tests | Blocked: Android SDK/Gradle unavailable in this workspace |
-| In-place install/update test | Pending; requires the existing app signing key |
+| Version metadata 2.1 / versionCode 11 | Updated in source |
+| Settings theme surface in dark mode | Updated in source; device verification pending |
+| Full-screen long-press selection actions | Updated; duplicate inline card actions removed |
+| Export format search/cards | Moved into BackupActivity; source updated |
+| Separate Notes-icon long-press imported-file browser | Implemented for attached note/folder files; not a persistent arbitrary-import history |
+| Fast-scroll digits/A–Z | Hidden by default; tap-to-open animated index in source |
+| Horizontal display | Reworked to full-width feed; device layout verification pending |
+| Icons display | Adaptive file-manager grid for notes/folders in source |
+| Folder pinning | Existing repository/DAO path retained; UI path retained; persistence/device regression test pending |
+| Timer visibility | Note/folder tiles show timer type/expiry; pinned note notification timer label already present |
+| Five-control bottom dock | Fixed-width equal slots, no horizontal scrolling in source |
+| Default display option | Added |
+| Numeric sorting | Improved leading-number parsing; device verification pending |
+| Ascending display order | Existing database normalization retained; regression tests pending |
+| About logo background/assets | Transparent WebP assets optimized; resource verification pending |
+| Full Blogger WYSIWYG editor | Not implemented; composer remains marker-based |
+| 7z header encryption | Not implemented |
+| 7z advanced solid/compression controls | Not implemented |
+| Persistent imported-file history independent of note/folder attachments | Not implemented |
+| Localization beyond English | Not implemented |
+| ZIP/7z interoperability, migrations, image/folder-cover runtime tests | Pending device testing |
+| APK build/install verification | Not run: Gradle and Android SDK unavailable in this workspace |
