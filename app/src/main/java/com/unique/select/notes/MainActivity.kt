@@ -18,6 +18,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -978,11 +980,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                     dismissButton = { TextButton(onClick = { customFilterDialog = false }) { Text("Cancel") } }
                 )
                 if (page != Page.FOLDERS && page != Page.PROTECTED_FOLDERS && page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS && page != Page.ARCHIVE_FOLDERS && page != Page.PROTECTED_ARCHIVE_FOLDERS && page != Page.TRASH_FOLDERS && page != Page.PROTECTED_TRASH_FOLDERS && filtered.isEmpty() && childFolders.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    AnimatedVisibility(visible = true, enter = fadeIn() + scaleIn()) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (isProtectedSpace) Icon(Icons.Default.LockOpen, null, modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text("Nothing here yet.", style = MaterialTheme.typography.titleMedium)
-                        }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isProtectedSpace) Icon(Icons.Default.LockOpen, null, modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("Nothing here yet.", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 else if (page != Page.FOLDERS && page != Page.PROTECTED_FOLDERS && page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS && page != Page.ARCHIVE_FOLDERS && page != Page.PROTECTED_ARCHIVE_FOLDERS && page != Page.TRASH_FOLDERS && page != Page.PROTECTED_TRASH_FOLDERS && displayFormat == "ICONS") {
@@ -2324,7 +2324,7 @@ private fun FolderItemCard(
 
 @Composable private fun FastScrollRail(chars: List<Char>, onSelect: (Char) -> Unit) {
     Column(Modifier.width(20.dp).fillMaxHeight().pointerInput(chars) {
-        androidx.compose.foundation.gestures.detectVerticalDragGestures { change, _ ->
+        detectVerticalDragGestures { change, _ ->
             val index = ((change.position.y / size.height.coerceAtLeast(1)) * chars.size).toInt().coerceIn(chars.indices)
             onSelect(chars[index])
         }
