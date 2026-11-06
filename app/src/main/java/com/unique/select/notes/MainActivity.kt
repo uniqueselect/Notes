@@ -981,11 +981,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                     }
                 }
                 if (customFilterDialog) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
                     onDismissRequest = { customFilterDialog = false },
                     title = { Text("Filter by date and time") },
@@ -1316,11 +1314,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
         if (showExistingNotesDialog && selectedFolder != null) {
             val candidates = allActiveNotes.filter { !it.isDraft && it.folderId != selectedFolder && !it.hidden && !it.archived && it.deletedAt == null }
             AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = { showExistingNotesDialog = false; existingNoteIds = emptySet() },
                 title = { Text("Add existing notes") },
                 text = {
@@ -1372,11 +1368,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 }, onBiometric = { success -> if (success) { selectedFolder = null; page = if (goToProtectedFoldersAfterUnlock) Page.PROTECTED_HIDDEN_FOLDERS else if (goToHiddenFoldersAfterUnlock) Page.HIDDEN_FOLDERS else Page.HIDDEN; goToHiddenFoldersAfterUnlock = false; goToProtectedFoldersAfterUnlock = false; unlockTarget = null } }, onCancel = { unlockTarget = null; unlockInput = ""; goToHiddenFoldersAfterUnlock = false; goToProtectedFoldersAfterUnlock = false })
         }
         if (showAddInsideFolderDialog) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { showAddInsideFolderDialog = false },
             title = { Text("Add to folder") },
@@ -1406,11 +1400,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { showAddInsideFolderDialog = false }) { Text("Cancel") } }
         )
         if (folderDialog) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { folderDraftSaveJob?.cancel(); if (folderName.isNotBlank()) vm.saveFolderDraft(folderName, folderDraftId, folderCoverPath, folderParentId) {}; folderDialog = false; folderName = ""; folderPassword = ""; folderDraftId = 0L; folderEncrypted = false; folderAuthMethod = "PASSWORD"; folderCoverPath = null; folderParentId = null },
             title = { Text(if (folderParentId == null) "Create folder" else "Create subfolder") },
@@ -1451,11 +1443,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { folderDraftSaveJob?.cancel(); if (folderName.isNotBlank()) vm.saveFolderDraft(folderName, folderDraftId, folderCoverPath, folderParentId) {}; folderDialog = false; folderName = ""; folderPassword = ""; folderDraftId = 0L; folderEncrypted = false; folderAuthMethod = "PASSWORD"; folderCoverPath = null; folderParentId = null }) { Text("Cancel") } }
         )
         if (folderUnlockDialog && folderUnlockTarget != null) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { folderUnlockDialog = false; folderUnlockTarget = null; folderUnlockReturnPage = null; folderPassword = ""; pendingMoveNoteId = null }, title = { Text("Unlock folder") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1622,11 +1612,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (deleteFolderTarget != null) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { deleteFolderTarget = null }, title = { Text("Move folder to Trash") },
             text = { val target = deleteFolderTarget!!; Text("Move folder ${target.displayOrder}: ${target.name} and its contents to Trash? You can restore the folder later.") },
@@ -1697,11 +1685,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (pinnedNumberNoteTarget != null || pinnedNumberFolderTarget != null) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { pinnedNumberNoteTarget = null; pinnedNumberFolderTarget = null },
             title = { Text("Assign pinned position") },
@@ -1715,11 +1701,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { pinnedNumberNoteTarget = null; pinnedNumberFolderTarget = null }) { Text("Cancel") } }
         )
         if (noteUnlockDialog && noteUnlockTarget != null) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { noteUnlockDialog = false; noteUnlockTarget = null; noteUnlockPassword = ""; pendingMoveNoteId = null },
             title = { Text("Unlock protected note") },
@@ -1782,11 +1766,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             } }
         )
         if (bulkEncryptFoldersDialog) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { bulkEncryptFoldersDialog = false; bulkEncryptPassword = "" },
             title = { Text("Encrypt selected folders") },
@@ -1805,11 +1787,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { bulkEncryptFoldersDialog = false; bulkEncryptPassword = "" }) { Text("Cancel") } }
         )
         if (bulkDeleteFoldersDialog) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { bulkDeleteFoldersDialog = false; bulkFolderDeleteContents = false },
             title = { Text(if (selectedFolderIds.size > 1) "Move all selected folders to Trash?" else "Move selected folder to Trash?") },
@@ -1841,11 +1821,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 selectedFolderIds = emptySet(); pendingDeleteFolderIds = emptySet(); unlockTarget = null; bulkFolderDeleteContents = false
             } }, onCancel = { unlockTarget = null; unlockInput = ""; pendingDeleteFolderIds = emptySet() })
         if (showDeleteAll) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { showDeleteAll = false; dangerousAction = null },
             title = { Text(when (dangerousAction) { "SELECTED" -> if (pendingDeleteIds.size > 1) "Delete all selected notes?" else "Delete selected note?"; "PURGE" -> "Delete note permanently?"; else -> "Delete all notes and folders?" }) },
@@ -1895,11 +1873,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (numberTarget != null) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { numberTarget = null }, title = { Text("Assign note number") },
             text = { OutlinedTextField(numberInput, { numberInput = it.filter(Char::isDigit) }, label = { Text("Position") }, singleLine = true) },
@@ -1907,11 +1883,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             dismissButton = { TextButton(onClick = { numberTarget = null }) { Text("Cancel") } }
         )
         if (folderNumberTarget != null) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { folderNumberTarget = null }, title = { Text("Assign folder number") },
             text = { OutlinedTextField(numberInput, { numberInput = it.filter(Char::isDigit) }, label = { Text("Position") }, singleLine = true) },
@@ -2000,11 +1974,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 vm.stopDeleteTimers { unlockTarget = null; unlockInput = ""; backupMessage = "All scheduled delete timers have been stopped." }
             } }, onCancel = { unlockTarget = null; unlockInput = "" })
         if (appearance) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = { appearance = false }, title = { Text("Appearance", style = MaterialTheme.typography.headlineSmall) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Choose your interface", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2117,11 +2089,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (faqDialog) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
             onDismissRequest = { faqDialog = false }, title = { Text("Frequently asked questions") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2171,11 +2141,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
         if (authDialog) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = { /* Use Cancel to reset the selected lock safely. */ }, title = { Text("${securityTarget ?: "Security"} setup") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Choose an authentication method")
@@ -2208,22 +2176,18 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             authDialog = false; credential = ""
         }) { Text("Cancel") } })
         if (backupMessage != null) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = { backupMessage = null }, title = { Text("Unique Select Notes") }, text = { Text(backupMessage.orEmpty()) }, confirmButton = { TextButton(onClick = { backupMessage = null }) { Text("OK") } })
     }
 
 @Composable private fun AuthGateDialog(titleText: String, method: String, value: String, onValue: (String) -> Unit, onUnlock: (String) -> Unit, onBiometric: (Boolean) -> Unit, onCancel: () -> Unit = {}) {
     val activity = androidx.compose.ui.platform.LocalContext.current as? androidx.fragment.app.FragmentActivity
     AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = onCancel, title = { Text(titleText) }, text = {
         if (method != "BIOMETRIC") OutlinedTextField(value, onValue, label = { Text(if (method == "PIN") "PIN" else "Password") }, singleLine = true)
     }, confirmButton = {
@@ -3013,11 +2977,9 @@ private fun shareFolderTree(
         }
     }
     if (protectDialog) AlertDialog(
-        colors = androidx.compose.material3.AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         
         onDismissRequest = { protectDialog = false },
         title = { Text(if (isProtected) "Note protection" else "Protect note") },
@@ -3057,7 +3019,9 @@ private fun shareFolderTree(
 
     if (showEditorUnlock) {
         AlertDialog(
-            colors = androidx.compose.material3.AlertDialogDefaults.colors(containerColor = MaterialTheme.colorScheme.surface, titleContentColor = MaterialTheme.colorScheme.onSurface, textContentColor = MaterialTheme.colorScheme.onSurface),
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             onDismissRequest = { editorUnlockValue = "" },
             title = { Text("Unlock editor") },
             text = {
