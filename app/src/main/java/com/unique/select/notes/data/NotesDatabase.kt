@@ -1,6 +1,7 @@
 package com.unique.select.notes.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -145,11 +146,41 @@ abstract class NotesDatabase : RoomDatabase() {
             }
         }
 
+        private fun resolveDatabaseName(context: Context): String {
+            val oldFile = context.getDatabasePath("inotify.db")
+            val newFile = context.getDatabasePath("unique.select.notes.db")
+            if (newFile.exists() || !oldFile.exists()) return "unique.select.notes.db"
+
+            // Migrate the physical file only after SQLite has checkpointed its WAL.
+            // If the checkpoint or rename fails, keep using the original file rather
+            // than risk losing notes during an in-place update.
+            val migrated = runCatching {
+                SQLiteDatabase.openDatabase(oldFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { sqlite ->
+                    sqlite.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                        check(cursor.moveToFirst() && cursor.getInt(0) == 0) { "Database WAL checkpoint is busy." }
+                    }
+                }
+                val wal = java.io.File(oldFile.absolutePath + "-wal")
+                val shm = java.io.File(oldFile.absolutePath + "-shm")
+                val journal = java.io.File(oldFile.absolutePath + "-journal")
+                check(!wal.exists() || wal.length() == 0L) { "Database WAL is not empty after checkpoint." }
+                check(!journal.exists()) { "A rollback journal remains after database recovery." }
+                if (wal.exists()) check(wal.delete()) { "Could not remove the empty database WAL." }
+                if (shm.exists()) check(shm.delete()) { "Could not remove the database shared-memory file." }
+                check(oldFile.renameTo(newFile)) { "Could not rename the existing database." }
+                true
+            }.getOrElse { error ->
+                android.util.Log.e("UniqueSelectNotes", "Keeping legacy database filename to protect user data", error)
+                false
+            }
+            return if (migrated || newFile.exists()) "unique.select.notes.db" else "inotify.db"
+        }
+
         fun get(context: Context): NotesDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(
                 context.applicationContext,
                 NotesDatabase::class.java,
-                "inotify.db" // Keep this filename stable across all in-place app updates.
+                resolveDatabaseName(context)
             ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).build().also { INSTANCE = it }
         }
     }

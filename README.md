@@ -1,20 +1,34 @@
-# Unique Select Notes 1.8
+# Unique Select Notes 2.0
 
 A local-first Android notes and folder application. The launcher label is **Notes**; the in-app product name is **Unique Select Notes**.
 
 ## Release identity
 
-- Version: **1.8**
-- Version code: **8**
+- Version: **2.0**
+- Version code: **10**
 - Application ID: `com.unique.select.notes`
 - Room schema version: **17**
-- Database filename: `inotify.db` (unchanged)
+- Database filename: `unique.select.notes.db` (one-time guarded migration from `inotify.db`)
 - Repository: [uniqueselect/Notes](https://github.com/uniqueselect/Notes)
 - License: GNU General Public License v3.0
 
-The package ID and database filename are retained. An in-place Android update also requires the same signing certificate (or a valid Android signing-key rotation) and a higher version code. Source code cannot recover a signing key used for a previously installed APK.
+The package ID is retained. The database filename changes through a guarded one-time migration. An in-place Android update also requires the same signing certificate (or a valid Android signing-key rotation) and a higher version code. Source code cannot recover a signing key used for a previously installed APK.
 
-## v1.8 changes
+## v2.0 changes
+
+- Fixed the Light/Dark switch direction and active-mode appearance UI.
+- Added the supplied brand logo lockups to About Us.
+- Migrates the Room database file name to `unique.select.notes.db` after a guarded WAL checkpoint.
+- Added Android Photo Picker and Storage Access Framework image-selection paths for note images and folder covers; modern Android uses `ImageDecoder` for image decoding.
+- Fixed attachment-only draft persistence and expanded the Blogger-inspired note editor.
+- Icons mode uses Play Store-inspired full-width image rows; Horizontal mode uses a two-column Google Keep-inspired staggered grid.
+- Added searchable export-format cards to the full-screen long-press actions for notes/folders, selection/back handling, file selection/share/remove, and contextual three-way pin toggles.
+- Protected exports now use a standard AES-256 7z archive with a single generic JSON payload entry and LZMA2 compression.
+- TXT, Markdown, HTML, CSV and PDF exports are ZIP bundles by default, preserving note images, folder covers, note files and folder files alongside the chosen document.
+
+See `RELEASE_NOTES_v2.0.md` and `IMPLEMENTATION_STATUS.md` for remaining limitations and verification state.
+
+## Historical v1.8 changes
 
 - Single-selection actions now appear inside the selected list card, below its content. Multi-selection uses a confirmation check control and a full-screen, dimmed/blurred action surface.
 - Selected note/folder numbers are read from stored assigned positions, shown in ascending order, and included in delete confirmations. The selection surface can save the selected number list as TXT.
@@ -36,20 +50,23 @@ The package ID and database filename are retained. An in-place Android update al
 ## Backup format notes
 
 - Normal 7z is a standard 7z archive containing the app's JSON backup, including folder attachments.
-- Password-protected 7z uses an app-specific AES-GCM wrapper with the `.7z.enc` extension. It is not a native 7z AES-encrypted archive and must be restored inside Unique Select Notes.
-- Password-protected JSON uses the app's encrypted backup envelope.
-- JSON and 7z/7z.enc preserve binary folder attachments. TXT, Markdown, HTML, CSV and PDF are text/document exports and do not embed arbitrary binary files.
-- PDF/HTML/TXT/Markdown/CSV are export formats; they are not importable. Restore accepts JSON and the app's 7z/7z.enc backups.
+- Password-protected 7z is a standard 7z archive using native AES-256 content encryption and LZMA2 compression. The archive contains one generic JSON payload entry, so note and folder names remain inside the encrypted payload; the outer 7z header and generic entry name are not encrypted.
+- Legacy app-encrypted JSON and `.7z.enc` files remain accepted by the restore path for compatibility; new protected exports use standard AES-256 7z.
+- JSON and 7z preserve binary note and folder attachments. TXT, Markdown, HTML, CSV and PDF are packaged as standard ZIP bundles by default, containing the chosen document plus original note images, folder covers, note files and folder files. Users can explicitly turn off the attachment bundle to export a plain document.
+- PDF/HTML/TXT/Markdown/CSV are export formats; they are not importable. Restore accepts JSON, standard 7z and legacy app-encrypted backup envelopes.
 - A protected export's outer archive password is separate from individual note/folder PINs or passwords. Biometric Keystore keys cannot be transferred to another Android installation; re-enroll biometrics after restoring.
 
 ## Known limitations / not fully implemented
 
 - Each note currently supports one image and one general file attachment. Multiple arbitrary attachments are supported at folder level, not yet as a collection on an individual note.
-- Icon presentation remains a compact horizontal icon strip, not a multi-column file-manager grid. Icon-mode contextual actions are limited compared with List mode.
+- Icons mode uses Play Store-inspired full-width rows with a thumbnail, title, description and metadata. Horizontal mode uses a two-column staggered grid inspired by Google Keep.
 - Moving a folder into an encrypted destination folder is intentionally unavailable until folder key-layer transfer is implemented and tested. Root and nested unencrypted folder destinations are supported.
-- The A–Z / 0–9 rails are available in List mode; they are not shown in Horizontal or Icons display modes.
-- Filters provide predefined creation-date windows, pinned and timed states. Arbitrary custom date/time ranges are not yet provided; date/time/number/alphabet ordering is handled by Sort.
+- A–Z / 0–9 quick-navigation rails are available across List, Horizontal and Icons modes.
+- Custom date/time filtering is available with date and hour/minute selection.
 - Only English UI strings are currently translated.
+- The Blogger-inspired editor uses stored Markdown/HTML markers; it is not a complete visual rich-text/WYSIWYG engine.
+- The full-screen export chooser searches export formats and launches the selected export for notes/folders. A searchable in-app index of every previously imported file by extension is not yet implemented; folder-file long-press currently offers Share and Remove.
+- The 7z writer does not encrypt the archive header. It uses one generic JSON entry name, while actual note/folder names and data remain inside the AES-encrypted payload. Advanced compression/solid-block configuration is not yet user-selectable.
 - Timer execution and notification visibility remain subject to Android Doze and OEM background restrictions.
 
 ## Build and verification
@@ -65,7 +82,7 @@ For stable in-place updates, configure the same signing keystore used for the in
 
 The workflow uses the configured key for both debug and release builds. Without the secrets, the ephemeral GitHub runner's debug keystore is not stable between runs and the resulting APK may not update an APK installed from a previous workflow run.
 
-This source package has not been compiled in the current workspace because no usable Android SDK/Gradle installation is available. GitHub Actions must pass before calling the APK build verified.
+The current 2.0 working source has not yet been compiled in this workspace because no Android SDK/Gradle installation is available. GitHub Actions must pass before calling the APK build verified.
 
 ## License
 

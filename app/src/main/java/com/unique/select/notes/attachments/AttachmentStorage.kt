@@ -149,29 +149,30 @@ object AttachmentStorage {
     }
 
     fun saveNormalizedImage(context: Context, uri: Uri, prefix: String): String {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: error("Could not read the selected image.")
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "The selected file is not a supported image." }
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) > 2560 || bounds.outHeight / (sample * 2) > 1440) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: error("Could not decode the selected image.")
-        val targetRatio = 1280f / 720f
-        val sourceRatio = source.width.toFloat() / source.height.toFloat()
-        val crop = if (sourceRatio > targetRatio) {
-            val width = (source.height * targetRatio).toInt().coerceAtMost(source.width)
-            Bitmap.createBitmap(source, (source.width - width) / 2, 0, width, source.height)
+        val source = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val imageSource = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+            android.graphics.ImageDecoder.decodeBitmap(imageSource) { decoder, info, _ ->
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                val width = info.size.width.coerceAtLeast(1)
+                val height = info.size.height.coerceAtLeast(1)
+                val scale = minOf(1f, 2560f / width, 1440f / height)
+                if (scale < 1f) decoder.setTargetSize((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
+            }
         } else {
-            val height = (source.width / targetRatio).toInt().coerceAtMost(source.height)
-            Bitmap.createBitmap(source, 0, (source.height - height) / 2, source.width, height)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                ?: error("Could not read the selected image.")
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "The selected file is not a supported image." }
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) > 2560 || bounds.outHeight / (sample * 2) > 1440) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                ?: error("Could not decode the selected image.")
         }
-        val normalized = Bitmap.createScaledBitmap(crop, 1280, 720, true)
         val buffer = ByteArrayOutputStream()
-        check(normalized.compress(Bitmap.CompressFormat.JPEG, 88, buffer)) { "Could not encode the selected image." }
-        if (normalized !== crop) normalized.recycle()
-        if (crop !== source) crop.recycle()
+        val format = if (source.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val quality = if (format == Bitmap.CompressFormat.PNG) 100 else 90
+        check(source.compress(format, quality, buffer)) { "Could not encode the selected image." }
         source.recycle()
         return saveEncryptedBytes(context, buffer.toByteArray(), prefix)
     }

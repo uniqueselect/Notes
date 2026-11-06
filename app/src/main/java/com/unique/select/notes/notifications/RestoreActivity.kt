@@ -43,9 +43,8 @@ class RestoreActivity : FragmentActivity() {
                             contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { output -> input.copyTo(output) } } ?: error("Cannot read selected file")
                             val signature = ByteArray(6).also { bytes -> file.inputStream().use { it.read(bytes) } }
                             if (SevenZFile.matches(signature, signature.size)) {
-                                archivePath = file.absolutePath; encrypted7z = false; raw = null; needsPassword = false
-                                BackupManager.extract7zPayload(file)
-                                "Ready to restore 7z archive."
+                                archivePath = file.absolutePath; encrypted7z = true; raw = null; needsPassword = true
+                                "7z archive selected. Enter its password if protected; leave it blank for a normal archive."
                             } else {
                                 val text = file.readText(Charsets.UTF_8)
                                 val format = runCatching { JSONObject(text).optString("format") }.getOrDefault("")
@@ -69,14 +68,15 @@ class RestoreActivity : FragmentActivity() {
                             if (needsPassword) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password") }, singleLine = true)
                             TextButton(onClick = { picker.launch(arrayOf("application/json", "application/octet-stream", "text/*", "application/x-7z-compressed")) }) { Text("Choose backup file") }
                         }
-                    }, confirmButton = { TextButton(enabled = (raw != null || archivePath != null) && (!needsPassword || password.isNotEmpty()), onClick = {
+                    }, confirmButton = { TextButton(enabled = (raw != null || archivePath != null) && (!needsPassword || password.isNotEmpty() || archivePath != null), onClick = {
                         scope.launch {
                             runCatching {
                                 val json = withContext(Dispatchers.IO) {
                                     when {
-                                        encrypted7z -> {
+                                        encrypted7z && archivePath != null -> BackupManager.extract7zPayload(File(archivePath!!), password.takeIf { it.isNotBlank() }?.toCharArray())
+                                        encrypted7z && raw != null -> {
                                             val bytes = BackupManager.decrypt7zContainer(raw!!, password.toCharArray())
-                                            val temp = File(cacheDir, "restore-decrypted-${System.currentTimeMillis()}.7z")
+                                            val temp = File(cacheDir, "restore-legacy-${System.currentTimeMillis()}.7z")
                                             temp.writeBytes(bytes)
                                             try { BackupManager.extract7zPayload(temp) } finally { temp.delete() }
                                         }

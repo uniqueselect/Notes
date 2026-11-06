@@ -66,7 +66,7 @@ class BackupActivity : FragmentActivity() {
                                     changed = false
                                     allFolders.filter { it.parentFolderId != null && it.parentFolderId in tree && it.id !in tree }.forEach { if (tree.add(it.id)) changed = true }
                                 }
-                                allFolders.any { it.id in tree && it.encrypted } || allNotes.any { it.folderId != null && it.folderId in tree && it.isProtected }
+                                allFolders.any { it.id in tree && it.encrypted } || allNotes.any { it.folderId != null && it.folderId in tree && (it.isProtected || it.encrypted) }
                             }
                             else -> repo.allForBackup().any { it.isProtected || it.encrypted } || repo.allFolders().any { it.encrypted }
                         }
@@ -75,7 +75,9 @@ class BackupActivity : FragmentActivity() {
                 }
                 protectionCheckComplete = true
             }
-            var exportFormat by remember { mutableStateOf("JSON") }
+            var exportFormat by remember { mutableStateOf(intent.getStringExtra("export_format") ?: if (forcedProtectionFromIntent) "7Z" else "JSON") }
+            var includeAttachments by remember { mutableStateOf(true) }
+            LaunchedEffect(protected) { if (protected) exportFormat = "7Z" }
             var formatMenu by remember { mutableStateOf(false) }
             var password by remember { mutableStateOf("") }
             var destination by remember { mutableStateOf(if (shareMode) "share" else "saved") }
@@ -84,20 +86,24 @@ class BackupActivity : FragmentActivity() {
             var rememberPickedFolder by remember { mutableStateOf(false) }
             fun saveTo(uri: Uri) {
                 scope.launch {
-                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat) }
+                    runCatching { BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat, includeAttachments) }
                         .onSuccess { status = "Backup saved successfully." }.onFailure { status = "Backup failed: ${it.message}" }
                 }
             }
             fun shareToCache() {
                 scope.launch {
-                    val extension = if (protected && exportFormat == "7Z") "7z.enc" else if (protected) "usn" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }
-                    val mime = if (protected) "application/octet-stream" else when (exportFormat) {
-                        "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "CSV" -> "text/csv"; "PDF" -> "application/pdf"; "7Z" -> "application/x-7z-compressed"; else -> "application/json"
+                    val textBundle = includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "CSV", "PDF") && !protected
+                    val extension = if (protected && exportFormat == "7Z") "7z" else if (protected) "usn" else if (textBundle) "zip" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }
+                    val mime = when {
+                        textBundle -> "application/zip"
+                        protected && exportFormat == "7Z" -> "application/x-7z-compressed"
+                        protected -> "application/octet-stream"
+                        else -> when (exportFormat) { "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "CSV" -> "text/csv"; "PDF" -> "application/pdf"; "7Z" -> "application/x-7z-compressed"; else -> "application/json" }
                     }
                     val output = File(cacheDir, "shared/Unique-Select-Share-${System.currentTimeMillis()}.$extension").apply { parentFile?.mkdirs() }
                     runCatching {
                         val uri = FileProvider.getUriForFile(this@BackupActivity, "${packageName}.fileprovider", output)
-                        BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat)
+                        BackupManager.writeToUri(this@BackupActivity, uri, repo, if (protected) password.toCharArray() else null, noteId, folderId, noteIds, folderIds, exportFormat, includeAttachments)
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = mime
                             putExtra(Intent.EXTRA_STREAM, uri)
@@ -113,10 +119,14 @@ class BackupActivity : FragmentActivity() {
 
             fun saveInFolder(treeUri: Uri) {
                 val folder = DocumentFile.fromTreeUri(this@BackupActivity, treeUri)
-                val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; noteIds != null -> "Unique-Select-Selected-Notes"; folderIds != null -> "Unique-Select-Selected-Folders"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.${if (protected && exportFormat == "7Z") "7z.enc" else if (protected) "usn" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }}"
+                val textBundle = includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "CSV", "PDF") && !protected
+                val extension = if (protected && exportFormat == "7Z") "7z" else if (protected) "usn" else if (textBundle) "zip" else when (exportFormat) { "MARKDOWN" -> "md"; else -> exportFormat.lowercase() }
+                val filename = "${when { noteId != null -> "Unique-Select-Note-$noteId"; folderId != null -> "Unique-Select-Folder-$folderId"; noteIds != null -> "Unique-Select-Selected-Notes"; folderIds != null -> "Unique-Select-Selected-Folders"; else -> "Unique-Select-Notes" }}-${System.currentTimeMillis()}.$extension"
                 if (folder == null || !folder.canWrite()) { status = "The selected backup location is unavailable or read-only."; return }
-                val mime = if (protected) "application/octet-stream" else when (exportFormat) {
-                    "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "CSV" -> "text/csv"; "PDF" -> "application/pdf"; "7Z" -> if (protected) "application/json" else "application/x-7z-compressed"; else -> "application/json"
+                val mime = when {
+                    textBundle -> "application/zip"
+                    protected && exportFormat != "7Z" -> "application/octet-stream"
+                    else -> when (exportFormat) { "TXT" -> "text/plain"; "MARKDOWN" -> "text/markdown"; "HTML" -> "text/html"; "CSV" -> "text/csv"; "PDF" -> "application/pdf"; "7Z" -> "application/x-7z-compressed"; else -> "application/json" }
                 }
                 val file = folder.createFile(mime, filename)
                 if (file == null) { status = "Could not create a backup file in that folder."; return }
@@ -171,22 +181,33 @@ class BackupActivity : FragmentActivity() {
                                 Box {
                                     OutlinedButton(onClick = { formatMenu = true }) { Text(exportFormat) }
                                     DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
-                                        (if (protected) listOf("JSON", "7Z") else listOf("JSON", "TXT", "MARKDOWN", "HTML", "CSV", "PDF", "7Z")).forEach { format ->
+                                        (if (protected) listOf("7Z") else listOf("JSON", "TXT", "MARKDOWN", "HTML", "CSV", "PDF", "7Z")).forEach { format ->
                                             DropdownMenuItem(text = { Text(format) }, onClick = { exportFormat = format; formatMenu = false; status = "" })
                                         }
                                     }
                                 }
+                                if (!protected && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "CSV", "PDF")) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("Include original attachments", style = MaterialTheme.typography.labelLarge)
+                                            Text("Packages the chosen document, note images, folder covers and files into a standard ZIP.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Switch(checked = includeAttachments, onCheckedChange = { includeAttachments = it })
+                                    }
+                                    if (includeAttachments) Text("Output: .zip · extract it with any file manager to access the selected TXT/MD/HTML/CSV/PDF and its original attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
                                 if (protected) {
-                                    Text("AES-256-GCM · PBKDF2-HMAC-SHA256 · 310,000 iterations", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    Text("App-encrypted container. Restore it in Unique Select Notes; ordinary file managers cannot decrypt it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (exportFormat == "7Z") Text("The compressed 7z archive is encrypted as a whole-file envelope; this is not a standard 7z AES password archive.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("7z AES-256 · LZMA2 · one payload stream", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text("Standard password-protected 7z. Compatible archive managers request the password when extracting the encrypted payload.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("One generic JSON entry is visible in the header; note/folder names stay inside AES-256 encrypted data. Header encryption is not enabled.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("One LZMA2 payload stream · no split volumes. Advanced solid-block and compression-level controls are not exposed yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (noteId == null && folderId == null && noteIds == null && folderIds == null) {
                                     Text("Full backup includes saved notes, drafts, folders, Hidden, Archive, Trash, covers and attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text("Backup type")
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { if (!mustProtect && protectionCheckComplete) { protected = false; status = "" } }, enabled = !mustProtect && protectionCheckComplete); Text("Normal backup", Modifier.clickable(enabled = !mustProtect && protectionCheckComplete) { protected = false; status = "" }) }
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; status = ""; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }); Text("Password-protected backup", Modifier.clickable { protected = true; status = ""; if (exportFormat !in setOf("JSON", "7Z")) exportFormat = "JSON" }) }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; status = ""; exportFormat = "7Z" }); Text("Password-protected backup", Modifier.clickable { protected = true; status = ""; exportFormat = "7Z" }) }
                                 if (protected) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password (minimum 8 characters)") }, singleLine = true)
                                 if (!shareMode) {
                                     HorizontalDivider()

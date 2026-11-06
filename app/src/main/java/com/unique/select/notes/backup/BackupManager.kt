@@ -11,6 +11,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -64,7 +67,7 @@ object BackupManager {
         File(dir, "Unique-Select-Notes-${System.currentTimeMillis()}.json").apply { writeText(json) }
     }
 
-    suspend fun writeToUri(context: Context, uri: Uri, repository: NoteRepository, password: CharArray? = null, noteId: Long? = null, folderId: Long? = null, noteIds: Set<Long>? = null, folderIds: Set<Long>? = null, exportFormat: String = "JSON") = withContext(Dispatchers.IO) {
+    suspend fun writeToUri(context: Context, uri: Uri, repository: NoteRepository, password: CharArray? = null, noteId: Long? = null, folderId: Long? = null, noteIds: Set<Long>? = null, folderIds: Set<Long>? = null, exportFormat: String = "JSON", includeAttachments: Boolean = true) = withContext(Dispatchers.IO) {
         val allFolders = repository.allFolders()
         val folderRoots = (folderIds.orEmpty() + listOfNotNull(folderId)).toSet()
         val expandedFolderIds = folderRoots.toMutableSet()
@@ -95,34 +98,43 @@ object BackupManager {
             val archiveFile = File(context.cacheDir, "unique-select-export-${System.currentTimeMillis()}.7z")
             try {
                 val json = notesJson(context, notes, folders, folderAttachments).toByteArray(Charsets.UTF_8)
-                SevenZOutputFile(archiveFile).use { archive ->
-                    archive.setContentCompression(SevenZMethod.DEFLATE)
-                    val entry = SevenZArchiveEntry().apply { name = "unique-select-notes.json"; size = json.size.toLong(); lastModifiedDate = java.util.Date() }
-                    archive.putArchiveEntry(entry)
-                    archive.write(json)
-                    archive.closeArchiveEntry()
-                }
-                val archiveBytes = archiveFile.readBytes()
-                if (password != null) {
-                    val envelope = encrypt7zContainer(archiveBytes, password)
-                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(envelope) }
-                        ?: error("Could not open the selected encrypted archive destination.")
-                } else {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(archiveBytes) }
-                        ?: error("Could not open the selected 7z destination.")
-                }
+                // A real 7z archive is emitted. Protected exports use native 7z AES-256
+                // rather than wrapping an ordinary archive in an app-specific JSON envelope.
+                // One generic payload entry keeps note/folder names inside the encrypted data.
+                val archivePassword = password?.clone()
+                try {
+                    val archiveWriter = if (archivePassword == null) SevenZOutputFile(archiveFile) else SevenZOutputFile(archiveFile, archivePassword)
+                    archiveWriter.use { archive ->
+                        archive.setContentCompression(SevenZMethod.LZMA2)
+                        val entry = SevenZArchiveEntry().apply {
+                            name = "Unique-Select-Backup.json"
+                            size = json.size.toLong()
+                            lastModifiedDate = java.util.Date()
+                        }
+                        archive.putArchiveEntry(entry)
+                        archive.write(json)
+                        archive.closeArchiveEntry()
+                    }
+                } finally { archivePassword?.fill('\u0000') }
+                context.contentResolver.openOutputStream(uri)?.use { output -> archiveFile.inputStream().buffered().use { it.copyTo(output) } }
+                    ?: error("Could not open the selected 7z destination.")
             } finally { archiveFile.delete() }
             return@withContext
         }
         if (exportFormat == "PDF") {
-            require(password == null) { "Password-protected PDF export is not supported. Use protected JSON or 7z." }
+            require(password == null) { "Protected exports use password-protected 7z archives." }
             val pdfText = exportContent(context, notes, folders, folderAttachments, "TXT")
             val bytes = createPdf(pdfText)
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                ?: error("Could not open the selected PDF destination.")
+            if (includeAttachments) writeTextExportBundle(context, uri, "PDF", bytes, notes, folders, folderAttachments)
+            else context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Could not open the selected PDF destination.")
             return@withContext
         }
         val plain = if (exportFormat == "JSON") notesJson(context, notes, folders, folderAttachments) else exportContent(context, notes, folders, folderAttachments, exportFormat)
+        if (includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "CSV")) {
+            require(password == null) { "Protected exports use password-protected 7z archives." }
+            writeTextExportBundle(context, uri, exportFormat, plain.toByteArray(Charsets.UTF_8), notes, folders, folderAttachments)
+            return@withContext
+        }
         if (password != null) {
             val output = encrypt(plain, password)
             context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(output) }
@@ -131,6 +143,91 @@ object BackupManager {
             context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(plain) }
                 ?: error("Could not open the selected export destination.")
         }
+    }
+
+    private fun writeTextExportBundle(
+        context: Context,
+        uri: Uri,
+        format: String,
+        documentBytes: ByteArray,
+        notes: List<Note>,
+        folders: List<NoteFolder>,
+        folderAttachments: List<FolderAttachment>
+    ) {
+        val extension = when (format) { "MARKDOWN" -> "md"; else -> format.lowercase() }
+        val zipFile = File(context.cacheDir, "unique-select-text-bundle-${System.currentTimeMillis()}.zip")
+        val manifestRows = StringBuilder("kind,owner_id,owner_name,file_name,mime_type,archive_path\r\n")
+        fun csv(value: String) = "\"" + value.replace("\"", "\"\"") + "\""
+        fun safeSegment(value: String): String {
+            val safe = value.substringAfterLast('/').substringAfterLast('\\')
+                .map { if (it.isLetterOrDigit() || it in "._ -()") it else '_' }
+                .joinToString("").trim().trim('.').take(100)
+            return safe.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "attachment"
+        }
+        fun imageType(file: File): Pair<String, String> {
+            val header = ByteArray(8)
+            val count = file.inputStream().use { it.read(header) }
+            val png = count >= 8 && header.contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))
+            return if (png) "image/png" to "png" else "image/jpeg" to "jpg"
+        }
+        try {
+            ZipOutputStream(FileOutputStream(zipFile).buffered()).use { zip ->
+                fun addBytes(entryName: String, bytes: ByteArray) {
+                    zip.putNextEntry(ZipEntry(entryName))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+                fun addStored(path: String?, entryName: String, kind: String, ownerId: Long, ownerName: String, fileName: String, mimeType: String) {
+                    val temporary = File(context.cacheDir, "bundle-attachment-${System.nanoTime()}.tmp")
+                    try {
+                        com.unique.select.notes.attachments.AttachmentStorage.copyPlainTo(path, temporary)
+                        zip.putNextEntry(ZipEntry(entryName))
+                        temporary.inputStream().buffered().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                        manifestRows.append(listOf(kind, ownerId.toString(), ownerName, fileName, mimeType, entryName).joinToString(",") { csv(it) }).append("\r\n")
+                    } finally { temporary.delete() }
+                }
+                addBytes("notes.$extension", documentBytes)
+                notes.forEach { note ->
+                    if (!note.imagePath.isNullOrBlank()) {
+                        val temporary = File(context.cacheDir, "bundle-image-${System.nanoTime()}.tmp")
+                        try {
+                            com.unique.select.notes.attachments.AttachmentStorage.copyPlainTo(note.imagePath, temporary)
+                            val (mime, ext) = imageType(temporary)
+                            val entry = "attachments/notes/${note.id}/image.$ext"
+                            zip.putNextEntry(ZipEntry(entry)); temporary.inputStream().buffered().use { it.copyTo(zip) }; zip.closeEntry()
+                            manifestRows.append(listOf("note_image", note.id.toString(), note.title, "image.$ext", mime, entry).joinToString(",") { csv(it) }).append("\r\n")
+                        } finally { temporary.delete() }
+                    }
+                    if (!note.fileAttachmentPath.isNullOrBlank()) {
+                        val name = safeSegment(note.fileAttachmentName ?: "attachment")
+                        val entry = "attachments/notes/${note.id}/$name"
+                        addStored(note.fileAttachmentPath, entry, "note_file", note.id, note.title, name, note.fileAttachmentMimeType ?: "application/octet-stream")
+                    }
+                }
+                folders.forEach { folder ->
+                    if (!folder.coverImagePath.isNullOrBlank()) {
+                        val temporary = File(context.cacheDir, "bundle-cover-${System.nanoTime()}.tmp")
+                        try {
+                            com.unique.select.notes.attachments.AttachmentStorage.copyPlainTo(folder.coverImagePath, temporary)
+                            val (mime, ext) = imageType(temporary)
+                            val entry = "attachments/folders/${folder.id}/cover.$ext"
+                            zip.putNextEntry(ZipEntry(entry)); temporary.inputStream().buffered().use { it.copyTo(zip) }; zip.closeEntry()
+                            manifestRows.append(listOf("folder_cover", folder.id.toString(), folder.name, "cover.$ext", mime, entry).joinToString(",") { csv(it) }).append("\r\n")
+                        } finally { temporary.delete() }
+                    }
+                }
+                folderAttachments.forEach { attachment ->
+                    val name = safeSegment(attachment.name)
+                    val entry = "attachments/folders/${attachment.folderId}/${attachment.id}-$name"
+                    val folderName = folders.firstOrNull { it.id == attachment.folderId }?.name ?: "Folder"
+                    addStored(attachment.path, entry, "folder_file", attachment.folderId, folderName, name, attachment.mimeType)
+                }
+                addBytes("attachments/manifest.csv", manifestRows.toString().toByteArray(Charsets.UTF_8))
+            }
+            context.contentResolver.openOutputStream(uri)?.use { output -> zipFile.inputStream().buffered().use { it.copyTo(output) } }
+                ?: error("Could not open the selected ZIP bundle destination.")
+        } finally { zipFile.delete() }
     }
 
     private fun exportContent(context: Context, notes: List<Note>, folders: List<NoteFolder>, folderAttachments: List<FolderAttachment>, format: String): String {
@@ -146,7 +243,7 @@ object BackupManager {
                 notes.forEach { n ->
                     append("TITLE: ").append(n.title).append('\n').append(n.content).append("\n")
                     n.fileAttachmentName?.let { append("FILE ATTACHMENT: ").append(it).append('\n') }
-                    if (!n.imagePath.isNullOrBlank()) append("IMAGE ATTACHMENT: included in full backup\n")
+                    if (!n.imagePath.isNullOrBlank()) append("IMAGE ATTACHMENT: included in attachments/ in this ZIP bundle\n")
                     append('\n')
                 }
                 folderAttachments.forEach { a -> append("FOLDER FILE: ").append(folders.firstOrNull { f -> f.id == a.folderId }?.name ?: "Folder").append(" / ").append(a.name).append(" (").append(a.mimeType).append(")\n") }
@@ -156,7 +253,7 @@ object BackupManager {
                 notes.forEach { n ->
                     append("# ").append(n.title.ifBlank { "Untitled note" }).append("\n\n").append(n.content).append("\n\n")
                     n.fileAttachmentName?.let { append("- File attachment: ").append(it).append("\n") }
-                    if (!n.imagePath.isNullOrBlank()) append("- Image attachment: included in full backup\n")
+                    if (!n.imagePath.isNullOrBlank()) append("- Image attachment: included under attachments/\n")
                     append("\n---\n\n")
                 }
                 folderAttachments.forEach { a -> append("- Folder file: ").append(folders.firstOrNull { f -> f.id == a.folderId }?.name ?: "Folder").append(" / ").append(a.name).append(" (").append(a.mimeType).append(")\n") }
@@ -167,7 +264,7 @@ object BackupManager {
                 notes.forEach { n ->
                     append("<article><h1>").append(esc(n.title)).append("</h1><pre>").append(esc(n.content)).append("</pre>")
                     n.fileAttachmentName?.let { append("<p>File attachment: ").append(esc(it)).append("</p>") }
-                    if (!n.imagePath.isNullOrBlank()) append("<p>Image attachment: included in full JSON/7z backup</p>")
+                    if (!n.imagePath.isNullOrBlank()) append("<p>Image attachment: included under attachments/</p>")
                     append("</article>")
                 }
                 folderAttachments.forEach { append("<p>Folder file: ").append(esc(folders.firstOrNull { folder -> folder.id == it.folderId }?.name ?: "Folder")).append(" / ").append(esc(it.name)).append(" (").append(esc(it.mimeType)).append(")</p>") }
@@ -278,8 +375,10 @@ object BackupManager {
         return cipher.doFinal(encrypted)
     }
 
-    fun extract7zPayload(archiveFile: File): String {
-        SevenZFile.builder().setFile(archiveFile).setMaxMemoryLimitKiB(262144).get().use { archive ->
+    fun extract7zPayload(archiveFile: File, password: CharArray? = null): String {
+        val builder = SevenZFile.builder().setFile(archiveFile).setMaxMemoryLimitKiB(262144)
+        if (password != null) builder.setPassword(password)
+        builder.get().use { archive ->
             var entry = archive.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory && entry.name.endsWith(".json", ignoreCase = true)) {

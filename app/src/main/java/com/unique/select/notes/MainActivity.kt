@@ -34,10 +34,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed as staggeredItemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -378,26 +378,25 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 val value = calendar.timeInMillis
                 val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).apply { timeZone = zone }
                 if (isStart) { customFilterStartMillis = value; customFilterStart = formatter.format(Date(value)) }
-                else { customFilterEndMillis = value; customFilterEnd = formatter.format(Date(value)) }
+                else { customFilterEndMillis = value + 59_999L; customFilterEnd = formatter.format(Date(value)) }
                 customFilterError = ""
             }, calendar.get(java.util.Calendar.HOUR_OF_DAY), calendar.get(java.util.Calendar.MINUTE), timeFormat == "24").show()
         }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH)).show()
     }
     var showSelectionActions by remember { mutableStateOf(false) }
+    var exportFormatSearch by remember { mutableStateOf("") }
     val noteListState = rememberLazyListState()
     val folderListState = rememberLazyListState()
-    val noteHorizontalState = rememberLazyListState()
-    val folderHorizontalState = rememberLazyListState()
-    val noteGridState = rememberLazyGridState()
-    val folderGridState = rememberLazyGridState()
+    val noteMasonryState = rememberLazyStaggeredGridState()
+    val folderMasonryState = rememberLazyStaggeredGridState()
     var folderDialog by remember { mutableStateOf(false) }
     var showAddInsideFolderDialog by remember { mutableStateOf(false) }
     var showExistingNotesDialog by remember { mutableStateOf(false) }
     var existingNoteIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var folderName by remember { mutableStateOf("") }
+    var folderParentId by remember { mutableStateOf<Long?>(null) }
     var folderCoverPath by remember { mutableStateOf<String?>(null) }
     var folderDraftId by remember { mutableStateOf(0L) }
-    var folderParentId by remember { mutableStateOf<Long?>(null) }
     var folderDraftSaveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val uiScope = rememberCoroutineScope()
     val folderFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -432,6 +431,26 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }
         }
     }
+    val folderImageDocumentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val selectedName = folderName
+            val selectedDraftId = folderDraftId
+            val selectedParentId = folderParentId
+            uiScope.launch(Dispatchers.IO) {
+                runCatching {
+                    runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    com.unique.select.notes.attachments.AttachmentStorage.saveNormalizedImage(context, uri, "folder-cover")
+                }.onSuccess { path -> kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    folderCoverPath?.takeIf { it != path }?.let { java.io.File(it).delete() }
+                    folderCoverPath = path
+                    backupMessage = "Folder cover image attached."
+                    if (selectedName.isNotBlank()) vm.saveFolderDraft(selectedName, selectedDraftId, path, selectedParentId) { folderDraftId = it }
+                } }.onFailure { error -> kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    backupMessage = "Folder cover failed: ${error.message ?: "Could not read image"}"
+                } }
+            }
+        }
+    }
     var folderEncrypted by remember { mutableStateOf(false) }
     var folderPassword by remember { mutableStateOf("") }
     var folderAuthMethod by remember { mutableStateOf("PASSWORD") }
@@ -447,6 +466,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
     var deleteFolderTarget by remember { mutableStateOf<NoteFolder?>(null) }
     var deleteFolderContents by remember { mutableStateOf(false) }
     var selectedFolderIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var selectedAttachmentIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingDeleteFolderIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var bulkDeleteFoldersDialog by remember { mutableStateOf(false) }
     var bulkMoveFoldersDialog by remember { mutableStateOf(false) }
@@ -530,12 +550,14 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
     val savedNoteCountsByFolder = remember(notes) { notes.filterNot { it.isDraft }.groupingBy { it.folderId }.eachCount() }
     val draftNoteCountsByFolder = remember(notes) { notes.filter { it.isDraft }.groupingBy { it.folderId }.eachCount() }
     val subfolderCountsByParent = remember(folders, hiddenFolders, archivedFolders, trashFolders) { (folders + hiddenFolders + archivedFolders + trashFolders).distinctBy { it.id }.groupingBy { it.parentFolderId }.eachCount() }
-    BackHandler(enabled = unlockTarget == "Hidden Lock" || unlockTarget == "Delete Notes" || unlockTarget == "Delete Folders" || unlockTarget == "Stop Timers" || showEditor || settings || appearance || aboutDialog || faqDialog || languageDialog || folderUnlockDialog || noteUnlockDialog || managePinnedDialog || showAddInsideFolderDialog || folderDialog || selectedFolder != null) {
+    BackHandler(enabled = unlockTarget == "Hidden Lock" || unlockTarget == "Delete Notes" || unlockTarget == "Delete Folders" || unlockTarget == "Stop Timers" || showEditor || settings || appearance || aboutDialog || faqDialog || languageDialog || folderUnlockDialog || noteUnlockDialog || managePinnedDialog || showAddInsideFolderDialog || folderDialog || showSelectionActions || vm.selectedIds.isNotEmpty() || selectedFolderIds.isNotEmpty() || selectedAttachmentIds.isNotEmpty() || selectedFolder != null) {
         when {
             unlockTarget == "Hidden Lock" -> { unlockTarget = null; unlockInput = ""; goToHiddenFoldersAfterUnlock = false; goToProtectedFoldersAfterUnlock = false }
             unlockTarget == "Delete Notes" -> { unlockTarget = null; unlockInput = ""; pendingDeleteIds = emptySet(); dangerousAction = null }
             unlockTarget == "Delete Folders" -> { unlockTarget = null; unlockInput = ""; pendingDeleteFolderIds = emptySet() }
             unlockTarget == "Stop Timers" -> { unlockTarget = null; unlockInput = "" }
+            showSelectionActions -> { showSelectionActions = false; vm.selectedIds = emptySet(); selectedFolderIds = emptySet(); selectedAttachmentIds = emptySet() }
+            vm.selectedIds.isNotEmpty() || selectedFolderIds.isNotEmpty() || selectedAttachmentIds.isNotEmpty() -> { vm.selectedIds = emptySet(); selectedFolderIds = emptySet(); selectedAttachmentIds = emptySet() }
             folderUnlockDialog -> { folderUnlockDialog = false; folderUnlockTarget = null; folderUnlockReturnPage = null; folderPassword = "" }
             noteUnlockDialog -> { noteUnlockDialog = false; noteUnlockTarget = null; noteUnlockPassword = "" }
             managePinnedDialog -> managePinnedDialog = false
@@ -576,14 +598,14 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             floatingActionButton = {
                 if (page == Page.NOTES || page == Page.PROTECTED_NOTES || page == Page.FOLDERS || page == Page.PROTECTED_FOLDERS || page == Page.FOLDER_CONTENT || page == Page.HIDDEN || page == Page.HIDDEN_FOLDERS || page == Page.PROTECTED_HIDDEN_FOLDERS || page == Page.ARCHIVE || page == Page.ARCHIVE_FOLDERS || page == Page.PROTECTED_ARCHIVE_FOLDERS || page == Page.TRASH || page == Page.TRASH_FOLDERS || page == Page.PROTECTED_TRASH_FOLDERS) {
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (vm.selectedIds.isNotEmpty() || selectedFolderIds.isNotEmpty()) {
-                        SmallFloatingActionButton(onClick = { showSelectionActions = true }, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Icon(Icons.Default.Check, "Confirm selection") }
+                    if (vm.selectedIds.size > 1 || selectedFolderIds.size > 1 || selectedAttachmentIds.size > 1) {
+                        SmallFloatingActionButton(onClick = { exportFormatSearch = ""; showSelectionActions = true }, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Icon(Icons.Default.Check, "Confirm selection", modifier = Modifier.size(26.dp)) }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box {
-                            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
-                                Row(Modifier.clickable { filterMenu = true }.padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.FilterList, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(6.dp)); Text("Filter", style = MaterialTheme.typography.labelLarge)
+                            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
+                                Column(Modifier.clickable { filterMenu = true }.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(Icons.Default.FilterList, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp)); Text("Filter", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
@@ -597,15 +619,15 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                         }
                         VerticalDivider(Modifier.height(28.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
-                            Row(Modifier.clickable { pinnedManagerMode = if (page in setOf(Page.FOLDERS, Page.PROTECTED_FOLDERS, Page.FOLDER_CONTENT, Page.HIDDEN_FOLDERS, Page.PROTECTED_HIDDEN_FOLDERS, Page.ARCHIVE_FOLDERS, Page.PROTECTED_ARCHIVE_FOLDERS, Page.TRASH_FOLDERS, Page.PROTECTED_TRASH_FOLDERS)) "FOLDERS" else "NOTES"; settings = false; managePinnedDialog = true }.padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.PushPin, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(6.dp)); Text("Pinned", style = MaterialTheme.typography.labelLarge)
+                            Column(Modifier.clickable { pinnedManagerMode = if (page in setOf(Page.FOLDERS, Page.PROTECTED_FOLDERS, Page.FOLDER_CONTENT, Page.HIDDEN_FOLDERS, Page.PROTECTED_HIDDEN_FOLDERS, Page.ARCHIVE_FOLDERS, Page.PROTECTED_ARCHIVE_FOLDERS, Page.TRASH_FOLDERS, Page.PROTECTED_TRASH_FOLDERS)) "FOLDERS" else "NOTES"; settings = false; managePinnedDialog = true }.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Icon(Icons.Default.PushPin, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp)); Text("Pinned", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                         VerticalDivider(Modifier.height(28.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Box {
                             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
-                                Row(Modifier.clickable { displayMenu = true }.padding(horizontal = 10.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.GridView, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(5.dp)); Text("Display", style = MaterialTheme.typography.labelLarge)
+                                Column(Modifier.clickable { displayMenu = true }.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(Icons.Default.GridView, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp)); Text("Display", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             DropdownMenu(expanded = displayMenu, onDismissRequest = { displayMenu = false }) {
@@ -615,14 +637,14 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             }
                         }
                         VerticalDivider(Modifier.height(28.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
-                            Row(Modifier.clickable { dangerousAction = "ALL"; if (deleteRequiresAuth) beginDestructiveAuthentication("Delete Notes") else showDeleteAll = true }.padding(horizontal = 9.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.DeleteForever, null, tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(4.dp)); Text("Delete all", style = MaterialTheme.typography.labelLarge)
+                        if (vm.selectedIds.isEmpty() && selectedFolderIds.isEmpty() && selectedAttachmentIds.isEmpty()) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
+                            Column(Modifier.clickable { dangerousAction = "ALL"; if (deleteRequiresAuth) beginDestructiveAuthentication("Delete Notes") else showDeleteAll = true }.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Icon(Icons.Default.DeleteForever, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(25.dp)); Text("Delete all", style = MaterialTheme.typography.labelMedium)
                             }
                         }
-                        if (page == Page.NOTES || page == Page.PROTECTED_NOTES || page == Page.FOLDERS || page == Page.PROTECTED_FOLDERS || page == Page.FOLDER_CONTENT) {
+                        if (vm.selectedIds.isEmpty() && selectedFolderIds.isEmpty() && selectedAttachmentIds.isEmpty() && (page == Page.NOTES || page == Page.PROTECTED_NOTES || page == Page.FOLDERS || page == Page.PROTECTED_FOLDERS || page == Page.FOLDER_CONTENT)) {
                             FloatingActionButton(onClick = { if (selectedFolder != null && page == Page.FOLDER_CONTENT) showAddInsideFolderDialog = true else if (page == Page.FOLDERS || page == Page.PROTECTED_FOLDERS) { folderDraftId = 0L; folderName = ""; folderParentId = null; folderCoverPath = null; folderEncrypted = page == Page.PROTECTED_FOLDERS; folderDialog = true } else { editor = null; showEditor = true } }) {
-                                Icon(Icons.Default.Add, if (selectedFolder != null && page == Page.FOLDER_CONTENT) "Add note or subfolder" else if (page == Page.FOLDERS || page == Page.PROTECTED_FOLDERS) "Add folder" else "Add note")
+                                Icon(Icons.Default.Add, if (selectedFolder != null && page == Page.FOLDER_CONTENT) "Add note or subfolder" else if (page == Page.FOLDERS || page == Page.PROTECTED_FOLDERS) "Add folder" else "Add note", modifier = Modifier.size(30.dp))
                             }
                         }
                     }
@@ -758,9 +780,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                     }).sortedByDescending { it.pinnedToTop }
                     if (visibleFolders.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No folders yet.") }
                     else if (displayFormat == "HORIZONTAL") Box(Modifier.fillMaxSize()) {
-                        LazyRow(state = folderHorizontalState, contentPadding = PaddingValues(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(visibleFolders, key = { _, folder -> folder.id }) { folderIndex, folder ->
-                            FolderItemCard(folder, folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1), folder.id in selectedFolderIds, page, timeFormat, timeZoneId, horizontal = true, selectionCount = selectedFolderIds.size, iconMode = false,
+                        LazyVerticalStaggeredGrid(state = folderMasonryState, columns = StaggeredGridCells.Fixed(2), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalItemSpacing = 10.dp) {
+                        staggeredItemsIndexed(visibleFolders, key = { _, folder -> folder.id }) { folderIndex, folder ->
+                            FolderItemCard(folder, folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1), folder.id in selectedFolderIds, page, timeFormat, timeZoneId, horizontal = false, selectionCount = selectedFolderIds.size, iconMode = false,
                                 noteCount = savedNoteCountsByFolder[folder.id] ?: 0, draftCount = draftNoteCountsByFolder[folder.id] ?: 0, subfolderCount = subfolderCountsByParent[folder.id] ?: 0, showProtectedCover = unlockedFolderPasswords.containsKey(folder.id) || unlockedFolderKeys.containsKey(folder.id),
                                 onOpen = {
                                     if (selectedFolderIds.isNotEmpty()) selectedFolderIds = if (folder.id in selectedFolderIds) selectedFolderIds - folder.id else selectedFolderIds + folder.id
@@ -777,7 +799,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                             else { selectedFolder = folder.id; folderContentReturnPage = page; page = Page.FOLDER_CONTENT }
                                     }
                                 },
-                                onLongPress = { selectedFolderIds = selectedFolderIds + folder.id },
+                                onLongPress = { selectedFolderIds = selectedFolderIds + folder.id; exportFormatSearch = ""; showSelectionActions = true },
                                 onNumber = { folderNumberTarget = folder; numberInput = (folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1)).toString() },
                                 onPin = { vm.toggleFolderPin(folder); backupMessage = "Folder ${folder.name} pin state updated." }, onNotificationPin = { vm.setFolderNotificationPin(folder, !folder.pinnedNotification); backupMessage = if (folder.pinnedNotification) "Folder ${folder.name} unpinned from notification bar." else "Folder ${folder.name} pinned to notification bar." }, onHide = { val hide = page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS; vm.hideFolder(folder, hide); backupMessage = if (hide) "Folder ${folder.name} hidden." else "Folder ${folder.name} restored from Hidden." }, onArchive = { vm.archiveFolder(folder); backupMessage = "Folder ${folder.name} archived." },
                                 onTrash = { if (deleteRequiresAuth) { pendingDeleteFolderIds = setOf(folder.id); beginDestructiveAuthentication("Delete Folders") } else deleteFolderTarget = folder }, onRestore = { vm.restoreFolder(folder); backupMessage = "Folder ${folder.name} restored." },
@@ -788,14 +810,14 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                         }
                         }
                         FastScrollRails(
-                            onNumber = { digit -> val index = visibleFolders.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.name.firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { folderHorizontalState.animateScrollToItem(index) } },
-                            onLetter = { letter -> val index = visibleFolders.indexOfFirst { it.name.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { folderHorizontalState.animateScrollToItem(index) } }
+                            onNumber = { digit -> val index = visibleFolders.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.name.firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { folderMasonryState.animateScrollToItem(index) } },
+                            onLetter = { letter -> val index = visibleFolders.indexOfFirst { it.name.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { folderMasonryState.animateScrollToItem(index) } }
                         )
                     } else if (displayFormat == "ICONS") Box(Modifier.fillMaxSize()) {
-                        LazyVerticalGrid(
-                        state = folderGridState, columns = GridCells.Fixed(2), modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+                        LazyColumn(
+                        state = folderListState, modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         itemsIndexed(visibleFolders, key = { _, folder -> folder.id }) { folderIndex, folder ->
                             FolderItemCard(folder, folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1), folder.id in selectedFolderIds,
@@ -809,7 +831,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                     else if (folder.encrypted && !unlockedFolderPasswords.containsKey(folder.id) && !unlockedFolderKeys.containsKey(folder.id)) { folderUnlockTarget = folder; folderUnlockReturnPage = page; folderPassword = ""; folderUnlockDialog = true }
                                     else { selectedFolder = folder.id; folderContentReturnPage = page; page = Page.FOLDER_CONTENT }
                                 },
-                                onLongPress = { selectedFolderIds = selectedFolderIds + folder.id },
+                                onLongPress = { selectedFolderIds = selectedFolderIds + folder.id; exportFormatSearch = ""; showSelectionActions = true },
                                 onNumber = { folderNumberTarget = folder; numberInput = folder.displayOrder.toString() },
                                 onPin = { vm.toggleFolderPin(folder) }, onNotificationPin = { vm.setFolderNotificationPin(folder, !folder.pinnedNotification) },
                                 onHide = { vm.hideFolder(folder, page != Page.HIDDEN_FOLDERS) }, onArchive = { vm.archiveFolder(folder) },
@@ -821,8 +843,8 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                         }
                         }
                         FastScrollRails(
-                            onNumber = { digit -> val index = visibleFolders.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.name.firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { folderGridState.animateScrollToItem(index) } },
-                            onLetter = { letter -> val index = visibleFolders.indexOfFirst { it.name.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { folderGridState.animateScrollToItem(index) } }
+                            onNumber = { digit -> val index = visibleFolders.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.name.firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { folderListState.animateScrollToItem(index) } },
+                            onLetter = { letter -> val index = visibleFolders.indexOfFirst { it.name.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { folderListState.animateScrollToItem(index) } }
                         )
                     } else Box(Modifier.fillMaxSize()) {
                         LazyColumn(state = folderListState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -844,7 +866,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                             else { selectedFolder = folder.id; folderContentReturnPage = page; page = Page.FOLDER_CONTENT }
                                     }
                                 },
-                                onLongPress = { selectedFolderIds = selectedFolderIds + folder.id },
+                                onLongPress = { selectedFolderIds = selectedFolderIds + folder.id; exportFormatSearch = ""; showSelectionActions = true },
                                 onNumber = { folderNumberTarget = folder; numberInput = (folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1)).toString() },
                                 onPin = { vm.toggleFolderPin(folder); backupMessage = "Folder ${folder.name} pin state updated." }, onNotificationPin = { vm.setFolderNotificationPin(folder, !folder.pinnedNotification); backupMessage = if (folder.pinnedNotification) "Folder ${folder.name} unpinned from notification bar." else "Folder ${folder.name} pinned to notification bar." }, onHide = { val hide = page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS; vm.hideFolder(folder, hide); backupMessage = if (hide) "Folder ${folder.name} hidden." else "Folder ${folder.name} restored from Hidden." }, onArchive = { vm.archiveFolder(folder); backupMessage = "Folder ${folder.name} archived." },
                                 onTrash = { if (deleteRequiresAuth) { pendingDeleteFolderIds = setOf(folder.id); beginDestructiveAuthentication("Delete Folders") } else deleteFolderTarget = folder }, onRestore = { vm.restoreFolder(folder); backupMessage = "Folder ${folder.name} restored." },
@@ -853,12 +875,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                 onBackup = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection), shareMode = false) },
                                 onShare = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection)) }, onMove = { moveFolderTarget = folder; moveFolderParentId = null; moveFolderDialog = true })
                         }
+                        }
+                        FastScrollRails(
+                            onNumber = { digit -> val index = visibleFolders.indexOfFirst { it.displayOrder.toString().startsWith(digit) || (it.name.firstOrNull()?.isDigit() == true && it.name.first() == digit) }; if (index >= 0) uiScope.launch { folderListState.animateScrollToItem(index) } },
+                            onLetter = { letter -> val index = visibleFolders.indexOfFirst { it.name.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { folderListState.animateScrollToItem(index) } }
+                        )
                     }
-                    FastScrollRails(
-                        onNumber = { digit -> val index = visibleFolders.indexOfFirst { it.displayOrder.toString().startsWith(digit) || (it.name.firstOrNull()?.isDigit() == true && it.name.first() == digit) }; if (index >= 0) uiScope.launch { folderListState.animateScrollToItem(index) } },
-                        onLetter = { letter -> val index = visibleFolders.indexOfFirst { it.name.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { folderListState.animateScrollToItem(index) } }
-                    )
-                }
                 }
                 val folderKeys = (folders + hiddenFolders + archivedFolders + trashFolders).mapNotNull { folder ->
                     val password = unlockedFolderPasswords[folder.id]
@@ -949,17 +971,18 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                 val start = formatter.parse(customFilterStart)?.time ?: error("Invalid start date/time.")
                                 val end = formatter.parse(customFilterEnd)?.time ?: error("Invalid end date/time.")
                                 require(start <= end) { "Start must be before or equal to end." }
-                                customFilterStartMillis = start; customFilterEndMillis = end; filterMode = "CUSTOM"; customFilterDialog = false
+                                customFilterStartMillis = start; customFilterEndMillis = end + 59_999L; filterMode = "CUSTOM"; customFilterDialog = false
                             }.onFailure { customFilterError = it.message ?: "Enter valid dates and times." }
                         }) { Text("Apply") }
                     },
                     dismissButton = { TextButton(onClick = { customFilterDialog = false }) { Text("Cancel") } }
                 )
                 if (page != Page.FOLDERS && page != Page.PROTECTED_FOLDERS && page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS && page != Page.ARCHIVE_FOLDERS && page != Page.PROTECTED_ARCHIVE_FOLDERS && page != Page.TRASH_FOLDERS && page != Page.PROTECTED_TRASH_FOLDERS && filtered.isEmpty() && childFolders.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (isProtectedSpace) Icon(Icons.Default.LockOpen, null, modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(if (isProtectedSpace) "You made it behind the lock." else "Nothing here yet.", style = MaterialTheme.typography.titleMedium)
-                        if (isProtectedSpace) Text("Your protected space is open. Add something when you're ready.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AnimatedVisibility(visible = true, enter = fadeIn() + scaleIn()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (isProtectedSpace) Icon(Icons.Default.LockOpen, null, modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text("Nothing here yet.", style = MaterialTheme.typography.titleMedium)
+                        }
                     }
                 }
                 else if (page != Page.FOLDERS && page != Page.PROTECTED_FOLDERS && page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS && page != Page.ARCHIVE_FOLDERS && page != Page.PROTECTED_ARCHIVE_FOLDERS && page != Page.TRASH_FOLDERS && page != Page.PROTECTED_TRASH_FOLDERS && displayFormat == "ICONS") {
@@ -969,15 +992,19 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             if (attachedFiles.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Files in this folder", style = MaterialTheme.typography.titleSmall)
                                 attachedFiles.forEach { file ->
-                                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                    val fileSelected = file.id in selectedAttachmentIds
+                                    Surface(Modifier.fillMaxWidth().combinedClickable(
+                                        onClick = { if (selectedAttachmentIds.isNotEmpty()) selectedAttachmentIds = if (fileSelected) selectedAttachmentIds - file.id else selectedAttachmentIds + file.id else openNoteAttachment(context, file.path, file.name, file.mimeType) },
+                                        onLongClick = { selectedAttachmentIds = selectedAttachmentIds + file.id; exportFormatSearch = ""; showSelectionActions = true }
+                                    ), shape = RoundedCornerShape(12.dp), color = if (fileSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
                                         Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
+                                            Icon(if (fileSelected && selectedAttachmentIds.size > 1) Icons.Default.CheckCircle else Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
                                             Spacer(Modifier.width(8.dp))
-                                            Column(Modifier.weight(1f).clickable { openNoteAttachment(context, file.path, file.name, file.mimeType) }) {
+                                            Column(Modifier.weight(1f)) {
                                                 Text(file.name, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
                                                 Text("${file.mimeType} · ${android.text.format.Formatter.formatShortFileSize(context, file.sizeBytes)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
-                                            IconButton(onClick = { vm.removeFolderAttachment(file) }) { Icon(Icons.Default.Delete, "Remove file") }
+                                            if (!fileSelected) IconButton(onClick = { vm.removeFolderAttachment(file) }) { Icon(Icons.Default.Delete, "Remove file") }
                                         }
                                     }
                                 }
@@ -989,7 +1016,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                     horizontal = true, selectionCount = selectedFolderIds.size, iconMode = false,
                                     noteCount = savedNoteCountsByFolder[folder.id] ?: 0, draftCount = draftNoteCountsByFolder[folder.id] ?: 0,
                                     onOpen = { selectedFolder = folder.id; folderContentReturnPage = page; page = Page.FOLDER_CONTENT },
-                                    onLongPress = { selectedFolderIds = selectedFolderIds + folder.id },
+                                    onLongPress = { selectedFolderIds = selectedFolderIds + folder.id; exportFormatSearch = ""; showSelectionActions = true },
                                     onNumber = { folderNumberTarget = folder; numberInput = folder.displayOrder.toString() },
                                     onPin = { vm.toggleFolderPin(folder) }, onNotificationPin = { vm.setFolderNotificationPin(folder, !folder.pinnedNotification) },
                                     onHide = { vm.hideFolder(folder, true) }, onArchive = { vm.archiveFolder(folder) }, onTrash = { deleteFolderTarget = folder },
@@ -1000,10 +1027,10 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             }
                         }
                         Box(Modifier.weight(1f)) {
-                        LazyVerticalGrid(state = noteGridState, columns = GridCells.Fixed(2), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyColumn(state = noteListState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         itemsIndexed(filtered, key = { _, note -> "icon-note-${note.id}" }) { noteIndex, note ->
                             NoteCard(note, page, timeFormat, timeZoneId, number = note.displayOrder.takeIf { it > 0 } ?: (noteIndex + 1), onNumberClick = { numberTarget = note; numberInput = (note.displayOrder.takeIf { it > 0 } ?: (noteIndex + 1)).toString() },
-                                selected = note.id in vm.selectedIds, selectionCount = vm.selectedIds.size, onLongPress = { vm.selectedIds = vm.selectedIds + note.id },
+                                selected = note.id in vm.selectedIds, selectionCount = vm.selectedIds.size, onLongPress = { vm.selectedIds = vm.selectedIds + note.id; exportFormatSearch = ""; showSelectionActions = true },
                                 onEdit = { if (vm.selectedIds.isNotEmpty()) vm.selectedIds = if (note.id in vm.selectedIds) vm.selectedIds - note.id else vm.selectedIds + note.id else if (note.isProtected && !unlockedNoteKeys.containsKey(note.id)) { noteUnlockTarget = note; noteUnlockPassword = ""; noteUnlockDialog = true } else { editor = note; showEditor = true } },
                                 onPin = { pinTarget = note }, onShare = { if (note.id > 0L) launchExportActivity(context, noteId = note.id, protectedDefault = note.isProtected || note.encrypted) }, onTimer = { timerNoteTarget = note },
                                 onHide = { vm.hide(note); backupMessage = "Note ${note.displayOrder} moved to Hidden." }, onArchive = { vm.archive(note); backupMessage = "Note ${note.displayOrder} archived." }, onMove = { requestMoveNote(note) },
@@ -1011,8 +1038,8 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                         }
                     }
                     FastScrollRails(
-                        onNumber = { digit -> val index = filtered.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.title.trim().firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { noteGridState.animateScrollToItem(index) } },
-                        onLetter = { letter -> val index = filtered.indexOfFirst { it.title.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { noteGridState.animateScrollToItem(index) } }
+                        onNumber = { digit -> val index = filtered.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.title.trim().firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { noteListState.animateScrollToItem(index) } },
+                        onLetter = { letter -> val index = filtered.indexOfFirst { it.title.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { noteListState.animateScrollToItem(index) } }
                     )
                     }
                     }
@@ -1023,7 +1050,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             itemsIndexed(childFolders, key = { _, folder -> "folder-${folder.id}" }) { folderIndex, folder ->
                                 FolderItemCard(folder, folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1), folder.id in selectedFolderIds, Page.FOLDER_CONTENT, timeFormat, timeZoneId, horizontal = true, selectionCount = selectedFolderIds.size, iconMode = false,
                                     noteCount = savedNoteCountsByFolder[folder.id] ?: 0, draftCount = draftNoteCountsByFolder[folder.id] ?: 0,
-                                    onOpen = { selectedFolder = folder.id; folderContentReturnPage = page; page = Page.FOLDER_CONTENT }, onLongPress = { selectedFolderIds = selectedFolderIds + folder.id },
+                                    onOpen = { selectedFolder = folder.id; folderContentReturnPage = page; page = Page.FOLDER_CONTENT }, onLongPress = { selectedFolderIds = selectedFolderIds + folder.id; exportFormatSearch = ""; showSelectionActions = true },
                                     onNumber = { folderNumberTarget = folder; numberInput = (folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1)).toString() }, onPin = { vm.toggleFolderPin(folder) }, onNotificationPin = { vm.setFolderNotificationPin(folder, !folder.pinnedNotification) },
                                     onHide = { vm.hideFolder(folder, true) }, onArchive = { vm.archiveFolder(folder) }, onTrash = { deleteFolderTarget = folder }, onRestore = { vm.restoreFolder(folder) }, onPurge = { vm.purgeFolder(folder) },
                                     onTimer = { timerFolderTarget = folder }, onBackup = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection), shareMode = false) }, onShare = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection)) }, onMove = { moveFolderTarget = folder; moveFolderParentId = null; moveFolderDialog = true })
@@ -1034,63 +1061,67 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             if (attachedFiles.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Files in this folder", style = MaterialTheme.typography.titleSmall)
                                 attachedFiles.forEach { file ->
-                                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                    val fileSelected = file.id in selectedAttachmentIds
+                                    Surface(Modifier.fillMaxWidth().combinedClickable(
+                                        onClick = { if (selectedAttachmentIds.isNotEmpty()) selectedAttachmentIds = if (fileSelected) selectedAttachmentIds - file.id else selectedAttachmentIds + file.id else openNoteAttachment(context, file.path, file.name, file.mimeType) },
+                                        onLongClick = { selectedAttachmentIds = selectedAttachmentIds + file.id; exportFormatSearch = ""; showSelectionActions = true }
+                                    ), shape = RoundedCornerShape(12.dp), color = if (fileSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
                                         Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
+                                            Icon(if (fileSelected && selectedAttachmentIds.size > 1) Icons.Default.CheckCircle else Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
                                             Spacer(Modifier.width(8.dp))
-                                            Column(Modifier.weight(1f).clickable { openNoteAttachment(context, file.path, file.name, file.mimeType) }) {
+                                            Column(Modifier.weight(1f)) {
                                                 Text(file.name, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
                                                 Text("${file.mimeType} · ${android.text.format.Formatter.formatShortFileSize(context, file.sizeBytes)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
-                                            IconButton(onClick = { vm.removeFolderAttachment(file) }) { Icon(Icons.Default.Delete, "Remove file") }
+                                            if (!fileSelected) IconButton(onClick = { vm.removeFolderAttachment(file) }) { Icon(Icons.Default.Delete, "Remove file") }
                                         }
                                     }
                                 }
                             }
                         }
                         Box(Modifier.weight(1f)) {
-                        LazyRow(state = noteHorizontalState, contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            itemsIndexed(filtered, key = { _, note -> "note-${note.id}" }) { noteIndex, note ->
+                        LazyVerticalStaggeredGrid(state = noteMasonryState, columns = StaggeredGridCells.Fixed(2), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalItemSpacing = 10.dp) {
+                            staggeredItemsIndexed(filtered, key = { _, note -> "note-${note.id}" }) { noteIndex, note ->
                                 NoteCard(note, page, timeFormat, timeZoneId, number = note.displayOrder.takeIf { it > 0 } ?: (noteIndex + 1), onNumberClick = { numberTarget = note; numberInput = (note.displayOrder.takeIf { it > 0 } ?: (noteIndex + 1)).toString() },
-                                    selected = note.id in vm.selectedIds, selectionCount = vm.selectedIds.size, onLongPress = { vm.selectedIds = vm.selectedIds + note.id },
+                                    selected = note.id in vm.selectedIds, selectionCount = vm.selectedIds.size, onLongPress = { vm.selectedIds = vm.selectedIds + note.id; exportFormatSearch = ""; showSelectionActions = true },
                                     onEdit = { if (vm.selectedIds.isNotEmpty()) vm.selectedIds = if (note.id in vm.selectedIds) vm.selectedIds - note.id else vm.selectedIds + note.id else if (note.isProtected && !unlockedNoteKeys.containsKey(note.id)) { noteUnlockTarget = note; noteUnlockPassword = ""; noteUnlockDialog = true } else { editor = note; showEditor = true } },
                                     onPin = { pinTarget = note }, onShare = { if (note.id > 0L) launchExportActivity(context, noteId = note.id, protectedDefault = note.isProtected || note.encrypted) }, onTimer = { timerNoteTarget = note }, onHide = { vm.hide(note); backupMessage = "Note ${note.displayOrder} moved to Hidden." }, onArchive = { vm.archive(note); backupMessage = "Note ${note.displayOrder} archived." }, onMove = { requestMoveNote(note) },
-                                    onDelete = { vm.delete(note); backupMessage = "Note ${note.displayOrder} moved to Trash." }, onRestore = { vm.restore(note); backupMessage = "Note ${note.displayOrder} restored." }, onPurge = { vm.purge(note); backupMessage = "Note ${note.displayOrder} permanently deleted." }, iconMode = displayFormat == "ICONS", horizontalMode = displayFormat == "HORIZONTAL")
+                                    onDelete = { vm.delete(note); backupMessage = "Note ${note.displayOrder} moved to Trash." }, onRestore = { vm.restore(note); backupMessage = "Note ${note.displayOrder} restored." }, onPurge = { vm.purge(note); backupMessage = "Note ${note.displayOrder} permanently deleted." }, iconMode = false, horizontalMode = false)
                             }
                         }
                         FastScrollRails(
-                            onNumber = { digit -> val index = filtered.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.title.trim().firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { noteHorizontalState.animateScrollToItem(index) } },
-                            onLetter = { letter -> val index = filtered.indexOfFirst { it.title.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { noteHorizontalState.animateScrollToItem(index) } }
+                            onNumber = { digit -> val index = filtered.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.title.trim().firstOrNull()?.let { ch -> ch.isDigit() && ch == digit } == true }; if (index >= 0) uiScope.launch { noteMasonryState.animateScrollToItem(index) } },
+                            onLetter = { letter -> val index = filtered.indexOfFirst { it.title.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { noteMasonryState.animateScrollToItem(index) } }
                         )
                         }
                         }
                     }
                 else if (page != Page.FOLDERS && page != Page.PROTECTED_FOLDERS && page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS && page != Page.ARCHIVE_FOLDERS && page != Page.PROTECTED_ARCHIVE_FOLDERS && page != Page.TRASH_FOLDERS && page != Page.PROTECTED_TRASH_FOLDERS) Box(Modifier.fillMaxSize()) {
                     LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        itemsIndexed(childFolders, key = { _, folder -> "folder-${folder.id}" }) { folderIndex, folder ->
-                            FolderItemCard(folder, folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1), folder.id in selectedFolderIds, when (page) { Page.HIDDEN -> Page.HIDDEN_FOLDERS; Page.ARCHIVE -> Page.ARCHIVE_FOLDERS; Page.TRASH -> Page.TRASH_FOLDERS; else -> Page.FOLDERS }, timeFormat, timeZoneId, horizontal = false, selectionCount = selectedFolderIds.size,
-                                noteCount = savedNoteCountsByFolder[folder.id] ?: 0, draftCount = draftNoteCountsByFolder[folder.id] ?: 0, subfolderCount = subfolderCountsByParent[folder.id] ?: 0, showProtectedCover = unlockedFolderPasswords.containsKey(folder.id) || unlockedFolderKeys.containsKey(folder.id),
-                                onOpen = {
-                                    if (folder.isDraft) { folderDraftId = folder.id; folderName = folder.name; folderParentId = folder.parentFolderId; folderEncrypted = folder.encrypted; folderAuthMethod = folder.authMethod; folderCoverPath = folder.coverImagePath; folderDialog = true }
-                                    else if (folder.encrypted && !unlockedFolderPasswords.containsKey(folder.id) && !unlockedFolderKeys.containsKey(folder.id)) { folderUnlockTarget = folder; folderUnlockReturnPage = page; folderPassword = ""; folderUnlockDialog = true }
-                                    else { selectedFolder = folder.id; folderContentReturnPage = page; page = Page.FOLDER_CONTENT }
-                                },
-                                onLongPress = { selectedFolderIds = selectedFolderIds + folder.id },
-                                onNumber = { folderNumberTarget = folder; numberInput = (folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1)).toString() },
-                                onPin = { vm.toggleFolderPin(folder) }, onNotificationPin = { vm.setFolderNotificationPin(folder, !folder.pinnedNotification) },
-                                onHide = { vm.hideFolder(folder, page != Page.HIDDEN) }, onArchive = { vm.archiveFolder(folder) }, onTrash = { if (deleteRequiresAuth) { pendingDeleteFolderIds = setOf(folder.id); beginDestructiveAuthentication("Delete Folders") } else deleteFolderTarget = folder },
-                                onRestore = { vm.restoreFolder(folder) }, onPurge = { if (deleteRequiresAuth) { pendingDeleteFolderIds = setOf(folder.id); beginDestructiveAuthentication("Delete Folders") } else vm.purgeFolder(folder) },
-                                onTimer = { timerFolderTarget = folder }, onBackup = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection), shareMode = false) },
-                                onShare = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection)) }, onMove = { moveFolderTarget = folder; moveFolderParentId = null; moveFolderDialog = true }
-                            )
-                        }
-                        itemsIndexed(filtered, key = { _, note -> "note-${note.id}" }) { noteIndex, note -> NoteCard(note, page, timeFormat, timeZoneId, number = note.displayOrder.takeIf { it > 0 } ?: (noteIndex + 1), onNumberClick = { numberTarget = note; numberInput = (note.displayOrder.takeIf { it > 0 } ?: (noteIndex + 1)).toString() },
-                            selected = note.id in vm.selectedIds, selectionCount = vm.selectedIds.size,
-                            onLongPress = { vm.selectedIds = vm.selectedIds + note.id },
-                            onEdit = { if (vm.selectedIds.isNotEmpty()) vm.selectedIds = if (note.id in vm.selectedIds) vm.selectedIds - note.id else vm.selectedIds + note.id else if (note.isProtected && !unlockedNoteKeys.containsKey(note.id)) { noteUnlockTarget = note; noteUnlockPassword = ""; noteUnlockDialog = true } else { editor = note; showEditor = true } },
-                            onPin = { pinTarget = note }, onShare = { if (note.id > 0L) launchExportActivity(context, noteId = note.id, protectedDefault = note.isProtected || note.encrypted) }, onTimer = { timerNoteTarget = note }, onHide = { if (page == Page.HIDDEN) { vm.restore(note); backupMessage = "Note ${note.displayOrder} restored from Hidden." } else { vm.hide(note); backupMessage = "Note ${note.displayOrder} moved to Hidden." } },
-                            onArchive = { if (page == Page.TRASH) { vm.restoreToArchive(note); backupMessage = "Note ${note.displayOrder} moved to Archive." } else { vm.archive(note); backupMessage = "Note ${note.displayOrder} archived." } }, onMove = { requestMoveNote(note) }, onDelete = { if (deleteRequiresAuth) { pendingDeleteIds = setOf(note.id); dangerousAction = "SELECTED"; beginDestructiveAuthentication("Delete Notes") } else { vm.delete(note); backupMessage = "Note ${note.displayOrder} moved to Trash." } }, onRestore = { vm.restore(note); backupMessage = "Note ${note.displayOrder} restored." }, onPurge = { if (deleteRequiresAuth) { pendingDeleteIds = setOf(note.id); dangerousAction = "PURGE"; beginDestructiveAuthentication("Delete Notes") } else { vm.purge(note); backupMessage = "Note ${note.displayOrder} permanently deleted." } }) }
-                        }
+                    itemsIndexed(childFolders, key = { _, folder -> "folder-${folder.id}" }) { folderIndex, folder ->
+                        FolderItemCard(folder, folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1), folder.id in selectedFolderIds, when (page) { Page.HIDDEN -> Page.HIDDEN_FOLDERS; Page.ARCHIVE -> Page.ARCHIVE_FOLDERS; Page.TRASH -> Page.TRASH_FOLDERS; else -> Page.FOLDERS }, timeFormat, timeZoneId, horizontal = false, selectionCount = selectedFolderIds.size,
+                            noteCount = savedNoteCountsByFolder[folder.id] ?: 0, draftCount = draftNoteCountsByFolder[folder.id] ?: 0, subfolderCount = subfolderCountsByParent[folder.id] ?: 0, showProtectedCover = unlockedFolderPasswords.containsKey(folder.id) || unlockedFolderKeys.containsKey(folder.id),
+                            onOpen = {
+                                if (folder.isDraft) { folderDraftId = folder.id; folderName = folder.name; folderParentId = folder.parentFolderId; folderEncrypted = folder.encrypted; folderAuthMethod = folder.authMethod; folderCoverPath = folder.coverImagePath; folderDialog = true }
+                                else if (folder.encrypted && !unlockedFolderPasswords.containsKey(folder.id) && !unlockedFolderKeys.containsKey(folder.id)) { folderUnlockTarget = folder; folderUnlockReturnPage = page; folderPassword = ""; folderUnlockDialog = true }
+                                else { selectedFolder = folder.id; folderContentReturnPage = page; page = Page.FOLDER_CONTENT }
+                            },
+                            onLongPress = { selectedFolderIds = selectedFolderIds + folder.id; exportFormatSearch = ""; showSelectionActions = true },
+                            onNumber = { folderNumberTarget = folder; numberInput = (folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1)).toString() },
+                            onPin = { vm.toggleFolderPin(folder) }, onNotificationPin = { vm.setFolderNotificationPin(folder, !folder.pinnedNotification) },
+                            onHide = { vm.hideFolder(folder, page != Page.HIDDEN) }, onArchive = { vm.archiveFolder(folder) }, onTrash = { if (deleteRequiresAuth) { pendingDeleteFolderIds = setOf(folder.id); beginDestructiveAuthentication("Delete Folders") } else deleteFolderTarget = folder },
+                            onRestore = { vm.restoreFolder(folder) }, onPurge = { if (deleteRequiresAuth) { pendingDeleteFolderIds = setOf(folder.id); beginDestructiveAuthentication("Delete Folders") } else vm.purgeFolder(folder) },
+                            onTimer = { timerFolderTarget = folder }, onBackup = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection), shareMode = false) },
+                            onShare = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection)) }, onMove = { moveFolderTarget = folder; moveFolderParentId = null; moveFolderDialog = true }
+                        )
+                    }
+                    itemsIndexed(filtered, key = { _, note -> "note-${note.id}" }) { noteIndex, note -> NoteCard(note, page, timeFormat, timeZoneId, number = note.displayOrder.takeIf { it > 0 } ?: (noteIndex + 1), onNumberClick = { numberTarget = note; numberInput = (note.displayOrder.takeIf { it > 0 } ?: (noteIndex + 1)).toString() },
+                        selected = note.id in vm.selectedIds, selectionCount = vm.selectedIds.size,
+                        onLongPress = { vm.selectedIds = vm.selectedIds + note.id; exportFormatSearch = ""; showSelectionActions = true },
+                        onEdit = { if (vm.selectedIds.isNotEmpty()) vm.selectedIds = if (note.id in vm.selectedIds) vm.selectedIds - note.id else vm.selectedIds + note.id else if (note.isProtected && !unlockedNoteKeys.containsKey(note.id)) { noteUnlockTarget = note; noteUnlockPassword = ""; noteUnlockDialog = true } else { editor = note; showEditor = true } },
+                        onPin = { pinTarget = note }, onShare = { if (note.id > 0L) launchExportActivity(context, noteId = note.id, protectedDefault = note.isProtected || note.encrypted) }, onTimer = { timerNoteTarget = note }, onHide = { if (page == Page.HIDDEN) { vm.restore(note); backupMessage = "Note ${note.displayOrder} restored from Hidden." } else { vm.hide(note); backupMessage = "Note ${note.displayOrder} moved to Hidden." } },
+                        onArchive = { if (page == Page.TRASH) { vm.restoreToArchive(note); backupMessage = "Note ${note.displayOrder} moved to Archive." } else { vm.archive(note); backupMessage = "Note ${note.displayOrder} archived." } }, onMove = { requestMoveNote(note) }, onDelete = { if (deleteRequiresAuth) { pendingDeleteIds = setOf(note.id); dangerousAction = "SELECTED"; beginDestructiveAuthentication("Delete Notes") } else { vm.delete(note); backupMessage = "Note ${note.displayOrder} moved to Trash." } }, onRestore = { vm.restore(note); backupMessage = "Note ${note.displayOrder} restored." }, onPurge = { if (deleteRequiresAuth) { pendingDeleteIds = setOf(note.id); dangerousAction = "PURGE"; beginDestructiveAuthentication("Delete Notes") } else { vm.purge(note); backupMessage = "Note ${note.displayOrder} permanently deleted." } }) }
+                    }
                     }
                     FastScrollRails(
                         onNumber = { digit -> val index = filtered.indexOfFirst { it.displayOrder.toString().startsWith(digit) || it.title.trim().firstOrNull()?.isDigit() == true && it.title.trim().first() == digit }; if (index >= 0) uiScope.launch { noteListState.animateScrollToItem(childFolders.size + index) } },
@@ -1102,10 +1133,12 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
         if (showSelectionActions) {
             val selectedNoteRecords = (notes + allActiveNotes).distinctBy { it.id }.filter { it.id in vm.selectedIds }
             val selectedFolderRecords = (folders + hiddenFolders + archivedFolders + trashFolders).distinctBy { it.id }.filter { it.id in selectedFolderIds }
+            val selectedAttachmentRecords = folderAttachments.filter { it.id in selectedAttachmentIds }
+            val selectingAttachments = selectedAttachmentIds.isNotEmpty()
             val noteNumbers = selectedNoteRecords.map { it.displayOrder }.filter { it > 0 }.sorted()
             val folderNumbers = selectedFolderRecords.map { it.displayOrder }.filter { it > 0 }.sorted()
             val selectingFolders = selectedFolderIds.isNotEmpty()
-            androidx.compose.ui.window.Dialog(onDismissRequest = { showSelectionActions = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { showSelectionActions = false; vm.selectedIds = emptySet(); selectedFolderIds = emptySet(); selectedAttachmentIds = emptySet() }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
                 val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
                 SideEffect {
                     dialogWindow?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
@@ -1115,25 +1148,37 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 }
                 Surface(Modifier.fillMaxSize().padding(10.dp), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)) {
                     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(if (selectingFolders) "Selected folders" else "Selected notes", style = MaterialTheme.typography.headlineSmall)
-                        Text(if (selectingFolders) { if (folderNumbers.size == 1) "${folderNumbers.first()} folder selected" else "${folderNumbers.size} folders selected · ${folderNumbers.joinToString(", ")}" } else { if (noteNumbers.size == 1) "${noteNumbers.first()} note selected" else "${noteNumbers.size} notes selected · ${noteNumbers.joinToString(", ")}" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(when { selectingAttachments -> "Selected files"; selectingFolders -> "Selected folders"; else -> "Selected notes" }, style = MaterialTheme.typography.headlineSmall)
+                        Text(when {
+                            selectingAttachments -> "${selectedAttachmentRecords.size} file(s) selected"
+                            selectingFolders -> if (folderNumbers.size == 1) "${folderNumbers.first()} folder selected" else "${folderNumbers.size} folders selected · ${folderNumbers.joinToString(", ")}"
+                            else -> if (noteNumbers.size == 1) "${noteNumbers.first()} note selected" else "${noteNumbers.size} notes selected · ${noteNumbers.joinToString(", ")}"
+                        }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (selectingFolders) selectedFolderRecords.sortedBy { it.displayOrder }.forEach { Text("${it.displayOrder}. ${it.name}", style = MaterialTheme.typography.bodyMedium) }
-                                else selectedNoteRecords.sortedBy { it.displayOrder }.forEach { Text("${it.displayOrder}. ${it.title.ifBlank { "Untitled" }}", style = MaterialTheme.typography.bodyMedium) }
+                                when {
+                                    selectingAttachments -> selectedAttachmentRecords.forEach { Text("${it.name} · ${android.text.format.Formatter.formatShortFileSize(context, it.sizeBytes)}", style = MaterialTheme.typography.bodyMedium) }
+                                    selectingFolders -> selectedFolderRecords.sortedBy { it.displayOrder }.forEach { Text("${it.displayOrder}. ${it.name}", style = MaterialTheme.typography.bodyMedium) }
+                                    else -> selectedNoteRecords.sortedBy { it.displayOrder }.forEach { Text("${it.displayOrder}. ${it.title.ifBlank { "Untitled" }}", style = MaterialTheme.typography.bodyMedium) }
+                                }
                             }
                         }
-                        OutlinedButton(onClick = {
+                        if (!selectingAttachments) OutlinedButton(onClick = {
                             pendingNumberExport = if (selectingFolders) folderNumbers.joinToString("\n", postfix = if (folderNumbers.isNotEmpty()) "\n" else "") else noteNumbers.joinToString("\n", postfix = if (noteNumbers.isNotEmpty()) "\n" else "")
                             numberListSaver.launch(if (selectingFolders) "selected-folder-numbers.txt" else "selected-note-numbers.txt")
                         }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.SaveAlt, null); Spacer(Modifier.width(8.dp)); Text("Save assigned numbers as TXT") }
-                        val actionRows: List<Triple<String, ImageVector, () -> Unit>> = if (selectingFolders) listOf(
-                            Triple("Pin top", Icons.Default.PushPin) { selectedFolderRecords.forEach { vm.setFolderPin(it, true) }; showSelectionActions = false },
-                            Triple("Unpin top", Icons.Default.PushPin) { selectedFolderRecords.forEach { vm.setFolderPin(it, false) }; showSelectionActions = false },
-                            Triple("Pin notification", Icons.Default.NotificationsActive) { selectedFolderRecords.forEach { vm.setFolderNotificationPin(it, true) }; showSelectionActions = false },
-                            Triple("Unpin notification", Icons.Default.NotificationsOff) { selectedFolderRecords.forEach { vm.setFolderNotificationPin(it, false) }; showSelectionActions = false },
-                            Triple("Pin both", Icons.Default.PushPin) { selectedFolderRecords.forEach { vm.setFolderPin(it, true); vm.setFolderNotificationPin(it, true) }; showSelectionActions = false },
-                            Triple("Unpin both", Icons.Default.PushPin) { selectedFolderRecords.forEach { vm.setFolderPin(it, false); vm.setFolderNotificationPin(it, false) }; showSelectionActions = false },
+                        val folderTopAction = selectedFolderRecords.any { !it.pinnedToTop }
+                        val folderNotificationAction = selectedFolderRecords.any { !it.pinnedNotification }
+                        val folderBothAction = selectedFolderRecords.any { !it.pinnedToTop || !it.pinnedNotification }
+                        val actionRows: List<Triple<String, ImageVector, () -> Unit>> = when {
+                            selectingAttachments -> listOf(
+                                Triple("Share files", Icons.Default.Share) { shareFolderAttachments(context, selectedAttachmentRecords); showSelectionActions = false },
+                                Triple("Remove files", Icons.Default.Delete) { selectedAttachmentRecords.forEach { vm.removeFolderAttachment(it) }; selectedAttachmentIds = emptySet(); showSelectionActions = false }
+                            )
+                            selectingFolders -> listOf(
+                            Triple(if (folderTopAction) "Pin top" else "Unpin top", Icons.Default.PushPin) { selectedFolderRecords.forEach { vm.setFolderPin(it, folderTopAction) }; showSelectionActions = false },
+                            Triple(if (folderNotificationAction) "Pin notification" else "Unpin notification", if (folderNotificationAction) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff) { selectedFolderRecords.forEach { vm.setFolderNotificationPin(it, folderNotificationAction) }; showSelectionActions = false },
+                            Triple(if (folderBothAction) "Pin both" else "Unpin both", Icons.Default.PushPin) { selectedFolderRecords.forEach { vm.setFolderPin(it, folderBothAction); vm.setFolderNotificationPin(it, folderBothAction) }; showSelectionActions = false },
                             Triple("Timer", Icons.Default.Timer) { bulkTimerFolderIds = selectedFolderIds; showSelectionActions = false },
                             Triple("Export", Icons.Default.Backup) { launchExportActivity(context, folderIds = selectedFolderIds, protectedDefault = folderTreeRequiresProtection(selectedFolderIds, folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection), shareMode = false); showSelectionActions = false },
                             Triple("Share", Icons.Default.Share) { launchExportActivity(context, folderIds = selectedFolderIds, protectedDefault = folderTreeRequiresProtection(selectedFolderIds, folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection)); showSelectionActions = false },
@@ -1151,13 +1196,14 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                 showSelectionActions = false
                             },
                             Triple(if (selectedFolderIds.size > 1) "Delete all" else "Delete", Icons.Default.Delete) { pendingDeleteFolderIds = selectedFolderIds; bulkDeleteFoldersDialog = true; showSelectionActions = false }
-                        ) else buildList {
-                            add(Triple("Pin top", Icons.Default.PushPin) { selectedNoteRecords.forEach { vm.pinToTop(it, true) }; showSelectionActions = false })
-                            add(Triple("Unpin top", Icons.Default.PushPin) { selectedNoteRecords.forEach { vm.pinToTop(it, false) }; showSelectionActions = false })
-                            add(Triple("Pin notification", Icons.Default.NotificationsActive) { selectedNoteRecords.forEach { vm.setNotificationPin(it, true) }; showSelectionActions = false })
-                            add(Triple("Unpin notification", Icons.Default.NotificationsOff) { selectedNoteRecords.forEach { vm.setNotificationPin(it, false) }; showSelectionActions = false })
-                            add(Triple("Pin both", Icons.Default.PushPin) { selectedNoteRecords.forEach { vm.pinToTop(it, true); vm.setNotificationPin(it, true) }; showSelectionActions = false })
-                            add(Triple("Unpin both", Icons.Default.PushPin) { selectedNoteRecords.forEach { vm.pinToTop(it, false); vm.setNotificationPin(it, false) }; showSelectionActions = false })
+                        )
+                            else -> buildList {
+                            val noteTopAction = selectedNoteRecords.any { !it.pinnedToTop }
+                            val noteNotificationAction = selectedNoteRecords.any { !it.pinned }
+                            val noteBothAction = selectedNoteRecords.any { !it.pinnedToTop || !it.pinned }
+                            add(Triple(if (noteTopAction) "Pin top" else "Unpin top", Icons.Default.PushPin) { selectedNoteRecords.forEach { vm.pinToTop(it, noteTopAction) }; showSelectionActions = false })
+                            add(Triple(if (noteNotificationAction) "Pin notification" else "Unpin notification", if (noteNotificationAction) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff) { selectedNoteRecords.forEach { vm.setNotificationPin(it, noteNotificationAction) }; showSelectionActions = false })
+                            add(Triple(if (noteBothAction) "Pin both" else "Unpin both", Icons.Default.PushPin) { selectedNoteRecords.forEach { vm.pinToTop(it, noteBothAction); vm.setNotificationPin(it, noteBothAction) }; showSelectionActions = false })
                             add(Triple("Timer", Icons.Default.Timer) { bulkTimerNoteIds = vm.selectedIds; showSelectionActions = false })
                             add(Triple("Export", Icons.Default.Backup) { launchExportActivity(context, noteIds = vm.selectedIds, protectedDefault = selectedNoteRecords.any { it.isProtected || it.encrypted }, shareMode = false); showSelectionActions = false })
                             add(Triple("Share", Icons.Default.Share) { launchExportActivity(context, noteIds = vm.selectedIds, protectedDefault = selectedNoteRecords.any { it.isProtected || it.encrypted }); showSelectionActions = false })
@@ -1177,12 +1223,41 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                 add(Triple(if (vm.selectedIds.size > 1) "Delete all" else "Delete", Icons.Default.Delete) { pendingDeleteIds = vm.selectedIds; dangerousAction = "SELECTED"; if (deleteRequiresAuth) beginDestructiveAuthentication("Delete Notes") else { selectedNoteRecords.forEach { vm.delete(it) }; vm.selectedIds = emptySet() }; showSelectionActions = false })
                             }
                         }
+                        }
                         actionRows.chunked(4).forEach { rowItems -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { (label, icon, action) -> SelectionActionTile(label, icon, Modifier.weight(1f), onClick = action) }
                             repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         } }
+                        if (!selectingAttachments) Text("Export selected items", style = MaterialTheme.typography.titleSmall)
+                        val protectedSelection = if (selectingFolders) folderTreeRequiresProtection(selectedFolderIds, folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection) else selectedNoteRecords.any { it.isProtected || it.encrypted }
+                        val allFormatOptions = listOf(
+                            Triple("JSON", Icons.Default.DataObject, "Structured backup"),
+                            Triple("TXT", Icons.Default.Description, "Plain text"),
+                            Triple("MARKDOWN", Icons.Default.Code, "Markdown"),
+                            Triple("HTML", Icons.Default.Language, "HTML page"),
+                            Triple("CSV", Icons.Default.TableChart, "Spreadsheet data"),
+                            Triple("PDF", Icons.Default.PictureAsPdf, "PDF document"),
+                            Triple("7Z", Icons.Default.FolderZip, "7z archive")
+                        )
+                        val formatOptions = (if (protectedSelection) allFormatOptions.filter { it.first == "7Z" } else allFormatOptions).filter { it.first.contains(exportFormatSearch, ignoreCase = true) || it.third.contains(exportFormatSearch, ignoreCase = true) }
+                        if (!selectingAttachments) LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                            items(formatOptions, key = { it.first }) { (format, icon, description) ->
+                                Surface(Modifier.width(104.dp).clickable {
+                                    if (selectingFolders) launchExportActivity(context, folderIds = selectedFolderIds, protectedDefault = protectedSelection, shareMode = false, preferredFormat = format)
+                                    else launchExportActivity(context, noteIds = vm.selectedIds, protectedDefault = protectedSelection, shareMode = false, preferredFormat = format)
+                                    showSelectionActions = false
+                                }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                    Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                                        Text(format, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                        Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                    }
+                                }
+                            }
+                        }
+                        if (!selectingAttachments) OutlinedTextField(exportFormatSearch, { exportFormatSearch = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search export formats") }, leadingIcon = { Icon(Icons.Default.Search, null) })
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { vm.selectedIds = emptySet(); selectedFolderIds = emptySet(); showSelectionActions = false }) { Text("Cancel selection") }
+                            TextButton(onClick = { vm.selectedIds = emptySet(); selectedFolderIds = emptySet(); selectedAttachmentIds = emptySet(); showSelectionActions = false }) { Text("Cancel selection") }
                             TextButton(onClick = { showSelectionActions = false }) { Text("Done") }
                         }
                     }
@@ -1283,6 +1358,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 }, label = { Text("Folder name") }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { folderImagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Icons.Default.Image, null); Spacer(Modifier.width(6.dp)); Text("Choose cover image") }
+                    OutlinedButton(onClick = { folderImageDocumentPicker.launch(arrayOf("image/*")) }) { Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(6.dp)); Text("Browse") }
                     if (folderCoverPath != null) Text("Cover selected", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 folderCoverPath?.let { path -> remember(path) { com.unique.select.notes.attachments.AttachmentStorage.loadBitmap(path) }?.let { bitmap -> Image(bitmap.asImageBitmap(), null, Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop) } }
@@ -1490,11 +1566,11 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             val pinnedFolders = folders.filter { it.pinnedToTop && !it.isDraft }.sortedWith(compareBy<NoteFolder> { it.pinnedOrder.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }.thenBy { it.displayOrder })
             val notePositions = remember { androidx.compose.runtime.mutableStateMapOf<Long, Float>() }
             val folderPositions = remember { androidx.compose.runtime.mutableStateMapOf<Long, Float>() }
-            androidx.compose.ui.window.Dialog(onDismissRequest = { managePinnedDialog = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { managePinnedDialog = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 Surface(Modifier.fillMaxWidth(0.94f).heightIn(max = 650.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(if (pinnedManagerMode == "NOTES") "Manage pinned notes" else "Manage pinned folders", style = MaterialTheme.typography.headlineSmall)
-                        Text("Drag to reorder. Tap a number to assign a position.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${if (pinnedManagerMode == "NOTES") pinnedNotes.size else pinnedFolders.size} pinned · Drag to reorder or tap a number to assign a position.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (pinnedManagerMode == "NOTES") {
                         Text("PINNED NOTES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         if (pinnedNotes.isEmpty()) Text("No notes pinned to top.", style = MaterialTheme.typography.bodySmall)
@@ -1697,12 +1773,10 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(12.dp)); Column { Text(label, fontWeight = FontWeight.SemiBold); Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                         }
                     }
-                    PinChoice("Pin", "Keep this note at the top of its list", Icons.Default.PushPin) { vm.pinToTop(target, true); pinTarget = null }
-                    PinChoice("Pin to notification", "Show a persistent notification", Icons.Default.NotificationsActive) { vm.setNotificationPin(target, true); pinTarget = null }
-                    PinChoice("Pin in both places", "Pin at the top and in the notification bar", Icons.Default.PushPin) { vm.pinToTop(target, true); vm.setNotificationPin(target, true); pinTarget = null }
-                    PinChoice("Unpin from top", "Keep its notification pin unchanged", Icons.Default.PushPin) { vm.pinToTop(target, false); pinTarget = null }
-                    PinChoice("Unpin from notification", "Keep its top pin unchanged", Icons.Default.NotificationsOff) { vm.setNotificationPin(target, false); pinTarget = null }
-                    PinChoice("Unpin in both places", "Remove both pins", Icons.Default.PushPin) { vm.pinToTop(target, false); vm.setNotificationPin(target, false); pinTarget = null }
+                    PinChoice(if (target.pinnedToTop) "Unpin top" else "Pin top", if (target.pinnedToTop) "Remove the note from the top of its list" else "Keep this note at the top of its list", Icons.Default.PushPin) { vm.pinToTop(target, !target.pinnedToTop); pinTarget = null }
+                    PinChoice(if (target.pinned) "Unpin notification" else "Pin notification", if (target.pinned) "Remove its persistent notification" else "Show a persistent notification", if (target.pinned) Icons.Default.NotificationsOff else Icons.Default.NotificationsActive) { vm.setNotificationPin(target, !target.pinned); pinTarget = null }
+                    val bothPinned = target.pinnedToTop && target.pinned
+                    PinChoice(if (bothPinned) "Unpin both" else "Pin both", if (bothPinned) "Remove both pin locations" else "Pin at the top and in the notification bar", Icons.Default.PushPin) { vm.pinToTop(target, !bothPinned); vm.setNotificationPin(target, !bothPinned); pinTarget = null }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = { pinTarget = null }) { Text("Cancel") } }
                 }
             }
@@ -1798,25 +1872,39 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
             }, onBiometric = { success -> if (success) {
                 vm.stopDeleteTimers { unlockTarget = null; unlockInput = ""; backupMessage = "All scheduled delete timers have been stopped." }
             } }, onCancel = { unlockTarget = null; unlockInput = "" })
-        if (appearance) AlertDialog(onDismissRequest = { appearance = false }, title = { Text("Appearance") }, text = {
+        if (appearance) AlertDialog(onDismissRequest = { appearance = false }, title = { Text("Appearance", style = MaterialTheme.typography.headlineSmall) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Choose your interface", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.LightMode, "Light mode", tint = MaterialTheme.colorScheme.primary)
-                            Text("Light", style = MaterialTheme.typography.labelMedium)
-                        }
-                        Switch(checked = theme == ThemeMode.LIGHT, onCheckedChange = { enabled ->
-                            theme = if (enabled) ThemeMode.LIGHT else ThemeMode.DARK
+                val darkActive = theme == ThemeMode.DARK
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(Modifier.weight(1f).clickable {
+                            theme = ThemeMode.LIGHT
                             prefs.edit().putString("theme", theme.name).apply()
+                        }, shape = RoundedCornerShape(16.dp), color = if (!darkActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
+                            Row(Modifier.padding(horizontal = 10.dp, vertical = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.LightMode, "Light mode", tint = if (!darkActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(7.dp)); Text("Light", fontWeight = if (!darkActive) FontWeight.Bold else FontWeight.Medium, color = if (!darkActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        Switch(checked = darkActive, onCheckedChange = { enabled ->
+                            theme = if (enabled) ThemeMode.DARK else ThemeMode.LIGHT
+                            prefs.edit().putString("theme", theme.name).apply()
+                        }, thumbContent = {
+                            Icon(if (darkActive) Icons.Default.DarkMode else Icons.Default.LightMode, null, modifier = Modifier.size(15.dp))
                         })
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.DarkMode, "Dark mode", tint = MaterialTheme.colorScheme.primary)
-                            Text("Dark", style = MaterialTheme.typography.labelMedium)
+                        Surface(Modifier.weight(1f).clickable {
+                            theme = ThemeMode.DARK
+                            prefs.edit().putString("theme", theme.name).apply()
+                        }, shape = RoundedCornerShape(16.dp), color = if (darkActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
+                            Row(Modifier.padding(horizontal = 10.dp, vertical = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.DarkMode, "Dark mode", tint = if (darkActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(7.dp)); Text("Dark", fontWeight = if (darkActive) FontWeight.Bold else FontWeight.Medium, color = if (darkActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                            }
                         }
                     }
                 }
+                Text(if (darkActive) "Dark mode is active" else "Light mode is active", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
         }, confirmButton = { TextButton(onClick = { appearance = false }) { Text("Done") } })
         if (settings) androidx.compose.ui.window.Dialog(onDismissRequest = { settings = false }) {
@@ -1928,8 +2016,13 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
         }
         if (aboutDialog) androidx.compose.ui.window.Dialog(onDismissRequest = { aboutDialog = false }) {
             Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("UNIQUE SELECT NOTES", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        painter = androidx.compose.ui.res.painterResource(if (theme == ThemeMode.DARK) com.unique.select.notes.R.drawable.c_w else com.unique.select.notes.R.drawable.w_b),
+                        contentDescription = "Unique Select brand identity",
+                        modifier = Modifier.fillMaxWidth(0.78f).heightIn(max = 190.dp),
+                        contentScale = ContentScale.Fit
+                    )
                     HorizontalDivider()
                     AboutDataBlock("DEVELOPER", "Unique Select")
                     AboutDataBlock("REPOSITORY", "github.com/uniqueselect/Notes", onClick = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/uniqueselect/Notes"))) })
@@ -2037,22 +2130,23 @@ private fun FolderItemCard(
     onMove: () -> Unit = {}
 ) {
     if (iconMode) {
-        Card(Modifier.fillMaxWidth().heightIn(min = 210.dp).animateContentSize().combinedClickable(onClick = onOpen, onLongClick = onLongPress), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Surface(Modifier.clickable(onClick = onNumber), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))) { Text(fallbackNumber.toString(), Modifier.padding(horizontal = 8.dp, vertical = 3.dp), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
-                    if (folder.pinnedToTop || folder.pinnedNotification) Icon(Icons.Default.PushPin, "Pinned folder", tint = MaterialTheme.colorScheme.primary)
-                }
+        Card(Modifier.fillMaxWidth().heightIn(min = 112.dp).animateContentSize().combinedClickable(onClick = onOpen, onLongClick = onLongPress), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NumberBadge(folder.displayOrder.takeIf { it > 0 } ?: fallbackNumber, onNumber)
                 val cover = remember(folder.coverImagePath, folder.encrypted, showProtectedCover) { if (folder.encrypted && !showProtectedCover) null else com.unique.select.notes.attachments.AttachmentStorage.loadBitmap(folder.coverImagePath) }
-                if (cover != null) Image(cover.asImageBitmap(), "Folder cover", Modifier.fillMaxWidth().height(108.dp), contentScale = ContentScale.Crop)
-                else Icon(if (folder.encrypted) Icons.Default.Lock else Icons.Default.Folder, null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(folder.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                Text("$noteCount notes · $draftCount drafts · $subfolderCount folders", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                if (selected && selectionCount == 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onPin, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.PushPin, "Pin", modifier = Modifier.size(18.dp)) }
-                    IconButton(onClick = onShare, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Share, "Share", modifier = Modifier.size(18.dp)) }
-                    IconButton(onClick = onTimer, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Timer, "Timer", modifier = Modifier.size(18.dp)) }
-                    IconButton(onClick = onMove, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Folder, "Move", modifier = Modifier.size(18.dp)) }
+                if (cover != null) Image(cover.asImageBitmap(), "Folder cover", Modifier.size(76.dp), contentScale = ContentScale.Crop)
+                else Surface(Modifier.size(76.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Box(contentAlignment = Alignment.Center) { Icon(if (folder.encrypted) Icons.Default.Lock else Icons.Default.Folder, null, modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(folder.name + if (folder.isDraft) " · DRAFT" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                    Text("$noteCount notes · $draftCount drafts · $subfolderCount folders", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    Text("Updated ${SimpleDateFormat(if (timeFormat == "24") "dd MMM · HH:mm" else "dd MMM · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(folder.updatedAt))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (folder.pinnedToTop || folder.pinnedNotification) Icon(Icons.Default.PushPin, "Pinned folder", tint = MaterialTheme.colorScheme.primary)
+                    if (folder.encrypted) Icon(Icons.Default.Lock, "Encrypted", tint = MaterialTheme.colorScheme.secondary)
+                    if (selected && selectionCount > 1) Icon(Icons.Default.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
                 }
             }
         }
@@ -2078,6 +2172,7 @@ private fun FolderItemCard(
                 }
                 if (folder.pinnedToTop) Icon(Icons.Default.LocationOn, "Pinned to top", tint = MaterialTheme.colorScheme.primary)
                 if (folder.encrypted) Icon(Icons.Default.Lock, "Encrypted", tint = MaterialTheme.colorScheme.secondary)
+                if (selected && selectionCount > 1) Icon(Icons.Default.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TimestampChip("Created", folder.createdAt, timeFormat, timeZoneId, Modifier.weight(1f))
@@ -2103,23 +2198,6 @@ private fun FolderItemCard(
                     IconButton(onClick = onBackup) { Icon(Icons.Default.Backup, "Backup folder") }
                     IconButton(onClick = onShare) { Icon(Icons.Default.Share, "Share folder") }
                 }
-            } else if (selectionCount == 1) {
-                Text("${folder.displayOrder.takeIf { it > 0 } ?: fallbackNumber} folder selected", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        IconButton(onClick = onPin) { Icon(Icons.Default.PushPin, "Pin folder") }
-                        IconButton(onClick = onNotificationPin) { Icon(Icons.Default.NotificationsActive, "Pin folder notification") }
-                        IconButton(onClick = onTimer) { Icon(Icons.Default.Timer, "Folder timer") }
-                        IconButton(onClick = onHide) { Icon(Icons.Default.VisibilityOff, "Hide folder") }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        IconButton(onClick = onMove) { Icon(Icons.Default.Folder, "Move folder") }
-                        IconButton(onClick = onShare) { Icon(Icons.Default.Share, "Share folder") }
-                        IconButton(onClick = onBackup) { Icon(Icons.Default.Backup, "Backup folder") }
-                        IconButton(onClick = onTrash) { Icon(Icons.Default.Delete, "Move folder to Trash") }
-                    }
-                }
             }
         }
     }
@@ -2129,22 +2207,25 @@ private fun FolderItemCard(
 @Composable private fun NoteCard(note: Note, page: Page, timeFormat: String, timeZoneId: String, number: Int, onNumberClick: () -> Unit, selected: Boolean, selectionCount: Int = 0, onLongPress: () -> Unit, onEdit: () -> Unit, onPin: () -> Unit, onShare: () -> Unit, onTimer: () -> Unit, onHide: () -> Unit, onArchive: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit, onRestore: () -> Unit, onPurge: () -> Unit, iconMode: Boolean = false, horizontalMode: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
     if (iconMode) {
-        Card(Modifier.fillMaxWidth().heightIn(min = 210.dp).animateContentSize().combinedClickable(onClick = { if (page != Page.TRASH) onEdit() }, onLongClick = onLongPress), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Surface(Modifier.clickable(onClick = onNumberClick), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))) { Text(number.toString(), Modifier.padding(horizontal = 8.dp, vertical = 3.dp), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
-                    if (note.isProtected || note.encrypted) Icon(Icons.Default.Lock, "Protected note", tint = MaterialTheme.colorScheme.primary)
-                }
+        Card(Modifier.fillMaxWidth().heightIn(min = 112.dp).animateContentSize().combinedClickable(onClick = { if (page != Page.TRASH) onEdit() }, onLongClick = onLongPress), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NumberBadge(number, onNumberClick)
                 val preview = remember(note.imagePath) { com.unique.select.notes.attachments.AttachmentStorage.loadBitmap(note.imagePath) }
-                if (preview != null) Image(preview.asImageBitmap(), "Note image", Modifier.fillMaxWidth().height(108.dp), contentScale = ContentScale.Crop)
-                else Icon(Icons.Default.Description, null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(note.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                if (note.content.isNotBlank()) Text(note.content, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
-                if (note.expiresAt != null) Text("Timed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                if (selected && selectionCount == 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onPin, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.PushPin, "Pin", modifier = Modifier.size(18.dp)) }
-                    IconButton(onClick = onTimer, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Timer, "Timer", modifier = Modifier.size(18.dp)) }
-                    IconButton(onClick = onMove, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Folder, "Move", modifier = Modifier.size(18.dp)) }
+                if (preview != null) Image(preview.asImageBitmap(), "Note image", Modifier.size(76.dp), contentScale = ContentScale.Crop)
+                else Surface(Modifier.size(76.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Description, null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(note.title.ifBlank { "Untitled" } + if (note.isDraft) " · DRAFT" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                    if (note.content.isNotBlank()) Text(note.content, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                    Text("Updated ${SimpleDateFormat(if (timeFormat == "24") "dd MMM · HH:mm" else "dd MMM · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(note.updatedAt))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!note.fileAttachmentName.isNullOrBlank()) Text("📎 ${note.fileAttachmentName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (note.pinnedToTop || note.pinned) Icon(Icons.Default.PushPin, "Pinned", tint = MaterialTheme.colorScheme.primary)
+                    if (note.isProtected || note.encrypted) Icon(Icons.Default.Lock, "Protected note", tint = MaterialTheme.colorScheme.primary)
+                    if (note.expiresAt != null) Icon(Icons.Default.Timer, "Timed note", tint = MaterialTheme.colorScheme.secondary)
+                    if (selected && selectionCount > 1) Icon(Icons.Default.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
                 }
             }
         }
@@ -2159,6 +2240,7 @@ private fun FolderItemCard(
                 if (note.pinnedToTop) Icon(Icons.Default.LocationOn, "Pinned to top", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
                 if (note.pinned) Icon(Icons.Default.NotificationsActive, "Pinned in notification bar", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(19.dp))
                 if (note.isProtected) Icon(Icons.Default.Lock, "Protected note", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                if (selected && selectionCount > 1) Icon(Icons.Default.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
             }
             remember(note.imagePath) { com.unique.select.notes.attachments.AttachmentStorage.loadBitmap(note.imagePath) }?.let { bitmap ->
                 Image(bitmap.asImageBitmap(), contentDescription = "Note attachment", modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop)
@@ -2242,7 +2324,7 @@ private fun FolderItemCard(
 
 @Composable private fun FastScrollRail(chars: List<Char>, onSelect: (Char) -> Unit) {
     Column(Modifier.width(20.dp).fillMaxHeight().pointerInput(chars) {
-        detectVerticalDragGestures { change, _ ->
+        androidx.compose.foundation.gestures.detectVerticalDragGestures { change, _ ->
             val index = ((change.position.y / size.height.coerceAtLeast(1)) * chars.size).toInt().coerceIn(chars.indices)
             onSelect(chars[index])
         }
@@ -2297,7 +2379,7 @@ private fun folderTreeRequiresProtection(rootIds: Set<Long>, allFolders: List<No
         changed = false
         allFolders.filter { it.parentFolderId != null && it.parentFolderId in ids && it.id !in ids }.forEach { if (ids.add(it.id)) changed = true }
     }
-    return allFolders.any { it.id in ids && it.encrypted } || allNotes.any { it.folderId != null && it.folderId in ids && it.isProtected }
+    return allFolders.any { it.id in ids && it.encrypted } || allNotes.any { it.folderId != null && it.folderId in ids && (it.isProtected || it.encrypted) }
 }
 
 private fun openNoteAttachment(context: Context, path: String?, name: String?, mimeType: String?) {
@@ -2315,6 +2397,29 @@ private fun openNoteAttachment(context: Context, path: String?, name: String?, m
     }.onFailure { android.util.Log.e("UniqueSelectNotes", "Could not open note attachment", it) }
 }
 
+private fun shareFolderAttachments(context: Context, attachments: List<FolderAttachment>) {
+    runCatching {
+        require(attachments.isNotEmpty()) { "No files are selected." }
+        val uris = ArrayList<android.net.Uri>()
+        attachments.forEachIndexed { index, attachment ->
+            val safeName = attachment.name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment-$index" }
+            val directory = File(context.cacheDir, "shared-attachments").apply { mkdirs() }
+            val output = File(directory, "${System.currentTimeMillis()}-$safeName")
+            com.unique.select.notes.attachments.AttachmentStorage.copyPlainTo(attachment.path, output)
+            uris += FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", output)
+        }
+        val clip = android.content.ClipData.newUri(context.contentResolver, attachments.first().name, uris.first())
+        uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+            clipData = clip
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(android.content.Intent.createChooser(send, "Share selected files"))
+    }.onFailure { android.util.Log.e("UniqueSelectNotes", "Could not share selected folder files", it) }
+}
+
 private fun launchExportActivity(
     context: Context,
     noteId: Long? = null,
@@ -2322,11 +2427,13 @@ private fun launchExportActivity(
     noteIds: Set<Long>? = null,
     folderIds: Set<Long>? = null,
     protectedDefault: Boolean = false,
-    shareMode: Boolean = true
+    shareMode: Boolean = true,
+    preferredFormat: String? = null
 ) {
     val intent = android.content.Intent(context, BackupActivity::class.java)
         .putExtra("share_mode", shareMode)
         .putExtra("protected_default", protectedDefault)
+    preferredFormat?.let { intent.putExtra("export_format", it) }
     noteId?.let { intent.putExtra(NoteNotifications.EXTRA_NOTE_ID, it) }
     folderId?.let { intent.putExtra("folder_id", it) }
     noteIds?.let { intent.putExtra("note_ids", it.toLongArray()) }
@@ -2579,7 +2686,7 @@ private fun shareFolderTree(
         val selected = source.substring(start, end)
         val insertion = prefix + selected + suffix
         val updated = source.replaceRange(start, end, insertion)
-        val cursor = start + insertion.length
+        val cursor = start + prefix.length + selected.length
         bodyValue = TextFieldValue(updated, TextRange(cursor))
         queueDraftSave()
     }
@@ -2590,6 +2697,21 @@ private fun shareFolderTree(
                 com.unique.select.notes.attachments.AttachmentStorage.saveNormalizedImage(context, uri, "note-image")
             }.onSuccess { path -> kotlinx.coroutines.withContext(Dispatchers.Main) { imagePath?.takeIf { it != path }?.let { java.io.File(it).delete() }; imagePath = path; imageAttachmentStatus = "Image attached and saved."; queueDraftSave() } }
                 .onFailure { error -> kotlinx.coroutines.withContext(Dispatchers.Main) { imageAttachmentStatus = "Image attachment failed: ${error.message ?: "Unsupported image"}" }; android.util.Log.e("UniqueSelectNotes", "Note image attachment failed", error) }
+        }
+    }
+    val imageDocumentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch(Dispatchers.IO) {
+            runCatching {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                com.unique.select.notes.attachments.AttachmentStorage.saveNormalizedImage(context, uri, "note-image")
+            }.onSuccess { path -> kotlinx.coroutines.withContext(Dispatchers.Main) {
+                imagePath?.takeIf { it != path }?.let { java.io.File(it).delete() }
+                imagePath = path
+                imageAttachmentStatus = "Image attached and saved."
+                queueDraftSave()
+            } }.onFailure { error -> kotlinx.coroutines.withContext(Dispatchers.Main) {
+                imageAttachmentStatus = "Image attachment failed: ${error.message ?: "Unsupported image"}"
+            } }
         }
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -2615,7 +2737,7 @@ private fun shareFolderTree(
             color = MaterialTheme.colorScheme.background,
             tonalElevation = 8.dp
         ) {
-            Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { persistDraftNow(); onDismiss() }) { Icon(Icons.Default.Close, "Close note") }
                     Text(if (currentNote == null || currentNote?.id == 0L) "New Note" else if (currentNote?.isDraft == true) "Draft Note" else "Edit Note", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
@@ -2623,7 +2745,7 @@ private fun shareFolderTree(
                         autosaveJob?.cancel()
                         val base = currentNote ?: Note(content = "")
                         onSave(base.copy(title = title, content = content, imagePath = imagePath, fileAttachmentPath = fileAttachmentPath, fileAttachmentName = fileAttachmentName, fileAttachmentMimeType = fileAttachmentMimeType, isDraft = false), protectionCredential.takeIf { isProtected && it.isNotBlank() })
-                    }) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(4.dp)); Text("Save") }
+                    }) { Icon(Icons.Default.Check, null, modifier = Modifier.size(26.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
                 }
                 currentNote?.expiresAt?.let { expiry ->
                     val timerStamp = remember(expiry, timeFormat, timeZoneId) { SimpleDateFormat(if (timeFormat == "24") "EEEE, dd MMM yyyy · HH:mm" else "EEEE, dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(expiry)) }
@@ -2644,14 +2766,21 @@ private fun shareFolderTree(
                         TextButton(onClick = { applyInlineFormat("<u>", "</u>") }) { Text("U", textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
                         TextButton(onClick = { applyInlineFormat("\n## ") }) { Text("H") }
                         TextButton(onClick = { applyInlineFormat("\n• ") }) { Text("• List") }
+                        TextButton(onClick = { applyInlineFormat("\n1. ") }) { Text("1. List") }
+                        TextButton(onClick = { applyInlineFormat("\n> ") }) { Text("Quote") }
+                        TextButton(onClick = { applyInlineFormat("~~", "~~") }) { Text("S", textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough) }
+                        TextButton(onClick = { applyInlineFormat("\n- [ ] ") }) { Text("☐ Task") }
                         TextButton(onClick = { applyInlineFormat("[", "](https://)") }) { Icon(Icons.Default.Link, "Insert link") }
                         IconButton(onClick = { imageAttachmentStatus = ""; imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Icons.Default.Image, "Insert image") }
                         IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }) { Icon(Icons.Default.AttachFile, "Attach file") }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Start) {
                     OutlinedButton(onClick = { imageAttachmentStatus = ""; imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                         Icon(Icons.Default.Image, null); Spacer(Modifier.width(8.dp)); Text(if (imagePath == null) "Attach image" else "Change image")
+                    }
+                    OutlinedButton(onClick = { imageDocumentPicker.launch(arrayOf("image/*")) }) {
+                        Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(6.dp)); Text("Browse image")
                     }
                     OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
                         Icon(Icons.Default.AttachFile, null); Spacer(Modifier.width(6.dp)); Text("Attach file")
@@ -2668,15 +2797,15 @@ private fun shareFolderTree(
                 }
                 OutlinedTextField(
                     bodyValue, { bodyValue = it; queueDraftSave() },
-                    Modifier.fillMaxWidth().weight(1f).defaultMinSize(minHeight = 160.dp),
-                    label = { Text("Note description") },
+                    Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 460.dp),
+                    label = { Text("Note") },
                     placeholder = { Text("Write your note…") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
                         autoCorrect = true
                     ),
                     shape = RoundedCornerShape(18.dp),
-                    minLines = 3
+                    minLines = 6
                 )
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -219,7 +219,7 @@ class NoteRepository(
     }
 
     suspend fun saveDraft(note: Note, suppliedPassword: CharArray? = null, noteCredential: CharArray? = null): Long {
-        if (note.title.isBlank() && note.content.isBlank()) return note.id
+        if (note.title.isBlank() && note.content.isBlank() && note.imagePath.isNullOrBlank() && note.fileAttachmentPath.isNullOrBlank()) return note.id
         val now = System.currentTimeMillis()
         var title = note.title
         var content = note.content

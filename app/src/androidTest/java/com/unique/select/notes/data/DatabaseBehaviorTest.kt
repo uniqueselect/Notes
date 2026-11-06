@@ -43,6 +43,15 @@ class DatabaseBehaviorTest {
         assertEquals(setOf(false, true), activeFolders.map { it.isDraft }.toSet())
     }
 
+    @Test fun attachmentOnlyNotesArePersistedAsDrafts() = runBlocking {
+        val noteDao = database.noteDao()
+        val repo = NoteRepository(noteDao, database.folderDao(), database)
+        val imageDraftId = repo.saveDraft(Note(content = "", imagePath = "/private/attachments/image.usnimg"))
+        val fileDraftId = repo.saveDraft(Note(content = "", fileAttachmentPath = "/private/attachments/file.usnfile", fileAttachmentName = "document.pdf"))
+        assertEquals(true, requireNotNull(noteDao.getById(imageDraftId)).isDraft)
+        assertEquals(true, requireNotNull(noteDao.getById(fileDraftId)).isDraft)
+    }
+
     @Test fun duplicateOrderNumbersAreNormalizedWithoutClampingCustomValues() = runBlocking {
         val noteDao = database.noteDao()
         noteDao.insert(Note(title = "Newest", content = "", displayOrder = 1, createdAt = 300L, updatedAt = 300L))
