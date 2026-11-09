@@ -44,136 +44,104 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Configure KVM & Android SDK
+      - name: Enable KVM Hardware Acceleration
         run: |
-          echo "=== Configuring KVM Hardware Acceleration ==="
+          echo "=== KVM Availability Check ==="
           if [ -e /dev/kvm ]; then
             sudo chmod 777 /dev/kvm || true
-            echo "KVM acceleration enabled on runner."
+            ls -la /dev/kvm
+            echo "KVM acceleration is available."
           else
-            echo "WARNING: /dev/kvm not found. Emulator may run slower."
+            echo "WARNING: /dev/kvm not found."
           fi
 
-          export PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/cmdline-tools/16.0/bin:${ANDROID_HOME}/tools/bin:${ANDROID_HOME}/platform-tools:${ANDROID_HOME}/emulator:${PATH}"
-          echo "PATH=${PATH}" >> "$GITHUB_ENV"
-          yes | sdkmanager --licenses >/dev/null || true
-
-          echo "Installing Android emulator, build tools, and system image..."
-          sdkmanager --install "emulator" "platform-tools" "build-tools;36.0.0" "platforms;android-34" "system-images;android-34;google_apis;x86_64"
-
-      - name: Launch Android Emulator
-        run: |
-          echo "Creating AVD dev_emulator..."
-          echo no | avdmanager create avd -n dev_emulator -k "system-images;android-34;google_apis;x86_64" --force --device "pixel_6"
-
-          echo "Starting hardware-accelerated emulator in background..."
-          $ANDROID_HOME/emulator/emulator -avd dev_emulator -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none -camera-front none -timezone UTC -no-snapshot-save &
-          EMU_PID=$!
-          echo "EMULATOR_PID=$EMU_PID" >> "$GITHUB_ENV"
-
-          echo "Waiting for ADB device to initialize..."
-          adb wait-for-device
-
-          echo "Waiting for Android OS boot to complete..."
-          START_TIME=$(date +%s)
-          while [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; do
-            ELAPSED=$(( $(date +%s) - START_TIME ))
-            if [ $ELAPSED -gt 360 ]; then
-              echo "Timeout waiting for emulator boot!"
-              adb logcat -d | tail -n 60 || true
-              exit 1
-            fi
-            sleep 3
-          done
-          echo "Emulator booted successfully in $(( $(date +%s) - START_TIME ))s!"
-
-          # Disable animations for instant UI responsiveness and unlock screen
-          adb shell settings put global window_animation_scale 0 || true
-          adb shell settings put global transition_animation_scale 0 || true
-          adb shell settings put global animator_duration_scale 0 || true
-          adb shell input keyevent 82 || true
-
-      - name: Build and Install Initial Debug APK
-        run: |
-          echo "Building debug APK with Gradle..."
-          gradle --no-daemon :app:assembleDebug
-
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          if [ -f "$APK" ]; then
-            echo "Installing APK onto emulator..."
-            adb install -r "$APK"
-            echo "Launching Unique Select Notes..."
-            adb shell monkey -p com.unique.select.notes -c android.intent.category.LAUNCHER 1
-          else
-            echo "ERROR: Debug APK not generated at $APK"
-            exit 1
-          fi
-
-      - name: Start Interactive Web Streamer & Cloudflare Tunnel
+      - name: Run Emulator, App, and Web Streamer
+        uses: reactivecircus/android-emulator-runner@v2
         env:
           USN_SESSION_TOKEN: ${{ secrets.USN_SESSION_TOKEN || 'usn-dev-secret' }}
-        run: |
-          echo "Installing Cloudflared tunnel client..."
-          curl -sL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
-          sudo install -m 755 /tmp/cloudflared /usr/local/bin/cloudflared
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none -camera-front none -timezone UTC
+          disable-animations: true
+          script: |
+            set -e
+            echo "=== Emulator is BOOTED and READY! ==="
+            adb devices
+            adb shell getprop ro.build.version.release
 
-          echo "Starting Web Streamer on port 8080..."
-          python3 dev-environment/server.py --port 8080 &
-          SERVER_PID=$!
+            echo "=== Building debug APK with Gradle ==="
+            gradle --no-daemon :app:assembleDebug
 
-          echo "Starting Cloudflare quick tunnel..."
-          cloudflared tunnel --url http://127.0.0.1:8080 --no-autoupdate > /tmp/tunnel.log 2>&1 &
+            APK="app/build/outputs/apk/debug/app-debug.apk"
+            echo "=== Installing APK onto emulator ==="
+            adb install -r "$APK"
 
-          echo "Resolving public HTTPS streaming URL..."
-          TUNNEL_URL=""
-          for i in {1..30}; do
-            sleep 2
-            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9.-]*\.trycloudflare\.com' /tmp/tunnel.log | head -n 1 || true)
-            if [ -n "$TUNNEL_URL" ]; then
-              break
+            echo "=== Launching Unique Select Notes ==="
+            adb shell monkey -p com.unique.select.notes -c android.intent.category.LAUNCHER 1
+            adb shell input keyevent 82 || true
+
+            echo "=== Installing Cloudflared tunnel client ==="
+            curl -sL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
+            sudo install -m 755 /tmp/cloudflared /usr/local/bin/cloudflared
+
+            echo "=== Starting Web Streamer on port 8080 ==="
+            python3 dev-environment/server.py --port 8080 &
+            SERVER_PID=$!
+
+            echo "=== Starting Cloudflare quick tunnel ==="
+            cloudflared tunnel --url http://127.0.0.1:8080 --no-autoupdate > /tmp/tunnel.log 2>&1 &
+
+            echo "=== Resolving public HTTPS streaming URL ==="
+            TUNNEL_URL=""
+            for i in {1..35}; do
+              sleep 2
+              TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9.-]*\.trycloudflare\.com' /tmp/tunnel.log | head -n 1 || true)
+              if [ -n "$TUNNEL_URL" ]; then
+                break
+              fi
+            done
+
+            if [ -z "$TUNNEL_URL" ]; then
+              echo "Failed to retrieve Cloudflare tunnel URL. Tunnel log:"
+              cat /tmp/tunnel.log
+              exit 1
             fi
-          done
 
-          if [ -z "$TUNNEL_URL" ]; then
-            echo "Failed to retrieve Cloudflare tunnel URL. Log:"
-            cat /tmp/tunnel.log
-            exit 1
-          fi
+            TOKEN="${USN_SESSION_TOKEN}"
+            FULL_URL="${TUNNEL_URL}/?token=${TOKEN}"
 
-          TOKEN="${USN_SESSION_TOKEN}"
-          FULL_URL="${TUNNEL_URL}/?token=${TOKEN}"
+            echo "================================================================="
+            echo "🎉 INTERACTIVE ANDROID EMULATOR ONLINE!"
+            echo "👉 PHONE BROWSER URL: ${FULL_URL}"
+            echo "USN_SESSION_TOKEN=${TOKEN}"
+            echo "================================================================="
 
-          echo "================================================================="
-          echo "🎉 INTERACTIVE ANDROID EMULATOR ONLINE!"
-          echo "👉 PHONE BROWSER URL: ${FULL_URL}"
-          echo "USN_SESSION_TOKEN=${TOKEN}"
-          echo "================================================================="
+            cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+            # 📱 Live Android Development Preview
 
-          # Output to GitHub Actions Step Summary for easy one-click access
-          cat <<EOF >> "$GITHUB_STEP_SUMMARY"
-          # 📱 Live Android Development Preview
+            The cloud Android emulator is running and streaming live!
 
-          The cloud Android emulator is running and streaming live!
+            - **Phone Browser Preview URL**: [Open Live Android Stream](${FULL_URL})
+            - **Direct HTTPS Address**: \`${FULL_URL}\`
+            - **Session Token**: \`${TOKEN}\`
+            - **Package**: \`com.unique.select.notes\`
+            - **In-Place Hot-Reload**: Supported (tap **🚀 Rebuild & Deploy** in browser or run \`tools/usn-session.sh rebuild\`)
+            EOF
 
-          - **Phone Browser Preview URL**: [Open Live Android Stream](${FULL_URL})
-          - **Direct HTTPS Address**: \`${FULL_URL}\`
-          - **Session Token**: \`${TOKEN}\`
-          - **Package**: \`com.unique.select.notes\`
-          - **In-Place Hot-Reload**: Supported (tap **🚀 Rebuild & Deploy** in browser or run \`tools/usn-session.sh rebuild\`)
-          EOF
+            echo "Session running. Active up to ${{ github.event.inputs.session_duration_minutes || '360' }} minutes."
 
-          echo "Session running. Active up to ${{ github.event.inputs.session_duration_minutes || '360' }} minutes."
-          
-          # Maintain session loop checking server process
-          MAX_SECONDS=$(( ${{ github.event.inputs.session_duration_minutes || '360' }} * 60 ))
-          START=$(date +%s)
-          while [ $(( $(date +%s) - START )) -lt $MAX_SECONDS ]; do
-            if ! kill -0 $SERVER_PID 2>/dev/null; then
-              echo "Server process exited."
-              break
-            fi
-            sleep 10
-          done
+            MAX_SECONDS=$(( ${{ github.event.inputs.session_duration_minutes || '360' }} * 60 ))
+            START=$(date +%s)
+            while [ $(( $(date +%s) - START )) -lt $MAX_SECONDS ]; do
+              if ! kill -0 $SERVER_PID 2>/dev/null; then
+                echo "Server process exited."
+                break
+              fi
+              sleep 10
+            done
 
       - name: Cleanup and Shutdown
         if: always()
