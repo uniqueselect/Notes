@@ -5,6 +5,13 @@ on:
   push:
     branches: [ "2.6", main, master ]
     tags: [ "v*" ]
+    paths-ignore:
+      - ".github/workflows/interactive-android.yml"
+      - ".github/workflows/android-emulator-probe.yml"
+      - "dev-environment/**"
+      - "tools/**"
+      - "docs/**"
+      - "*.md"
 
 permissions:
   contents: write
