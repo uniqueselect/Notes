@@ -10,12 +10,11 @@ function get_workflow_run() {
 }
 
 function get_session_info() {
-    # Check if we have a cached URL and token
+    # 1. Check local cached session
     if [ -f "$SESSION_FILE" ]; then
         TUNNEL_URL=$(jq -r '.url // empty' "$SESSION_FILE" 2>/dev/null || true)
         TOKEN=$(jq -r '.token // empty' "$SESSION_FILE" 2>/dev/null || true)
         if [ -n "$TUNNEL_URL" ] && [ -n "$TOKEN" ]; then
-            # Verify if still reachable
             if curl -s -f -m 3 "${TUNNEL_URL}/api/status?token=${TOKEN}" >/dev/null 2>&1; then
                 echo "$TUNNEL_URL $TOKEN"
                 return 0
@@ -23,18 +22,26 @@ function get_session_info() {
         fi
     fi
 
-    # Try extracting tunnel URL from latest run logs
-    RUN_ID=$(gh run list --repo "$REPO" --workflow "interactive-android.yml" --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
-    if [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; then
-        LOGS=$(gh run view "$RUN_ID" --repo "$REPO" --log 2>/dev/null || true)
-        TUNNEL_URL=$(echo "$LOGS" | grep -o 'https://[a-zA-Z0-9.-]*\.trycloudflare\.com' | tail -n 1 || true)
-        TOKEN=$(echo "$LOGS" | grep -o 'USN_SESSION_TOKEN=[a-zA-Z0-9_-]*' | tail -n 1 | cut -d= -f2 || echo "usn-dev-secret")
-        if [ -n "$TUNNEL_URL" ]; then
-            echo "{\"url\": \"$TUNNEL_URL\", \"token\": \"$TOKEN\", \"run_id\": \"$RUN_ID\"}" > "$SESSION_FILE"
-            echo "$TUNNEL_URL $TOKEN"
-            return 0
-        fi
+    # 2. Query GitHub Commit Statuses on branch 2.6
+    STATUS_URL=$(gh api "repos/${REPO}/commits/${BRANCH}/statuses" --jq '.[] | select(.context=="usn/live-preview") | .target_url' 2>/dev/null | head -n 1 || true)
+    if [ -n "$STATUS_URL" ]; then
+        BASE_URL=$(echo "$STATUS_URL" | cut -d'?' -f1 | sed 's:/*$::')
+        TOKEN=$(echo "$STATUS_URL" | grep -o 'token=[a-zA-Z0-9_-]*' | cut -d= -f2 || echo "usn-dev-secret")
+        echo "{\"url\": \"$BASE_URL\", \"token\": \"$TOKEN\"}" > "$SESSION_FILE"
+        echo "$BASE_URL $TOKEN"
+        return 0
     fi
+
+    # 3. Query GitHub Commit Comments on branch 2.6
+    COMMENT_URL=$(gh api "repos/${REPO}/commits/${BRANCH}/comments" --jq '.[-1].body' 2>/dev/null | grep -o 'https://[a-zA-Z0-9.-]*\.trycloudflare\.com[^ "]*' | head -n 1 || true)
+    if [ -n "$COMMENT_URL" ]; then
+        BASE_URL=$(echo "$COMMENT_URL" | cut -d'?' -f1 | sed 's:/*$::')
+        TOKEN=$(echo "$COMMENT_URL" | grep -o 'token=[a-zA-Z0-9_-]*' | cut -d= -f2 || echo "usn-dev-secret")
+        echo "{\"url\": \"$BASE_URL\", \"token\": \"$TOKEN\"}" > "$SESSION_FILE"
+        echo "$BASE_URL $TOKEN"
+        return 0
+    fi
+
     return 1
 }
 
