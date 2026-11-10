@@ -1611,26 +1611,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                 }
                             }
                         }
-                        Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            var aIdx = 0
-                            while (aIdx < actionItems.size) {
-                                val item = actionItems[aIdx]
-                                if (item.isWide) {
-                                    SelectionBlockTile(item, Modifier.fillMaxWidth())
-                                    aIdx++
-                                } else {
-                                    val next = actionItems.getOrNull(aIdx + 1)
-                                    if (next != null && !next.isWide) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            SelectionBlockTile(item, Modifier.weight(1f))
-                                            SelectionBlockTile(next, Modifier.weight(1f))
-                                        }
-                                        aIdx += 2
-                                    } else {
-                                        SelectionBlockTile(item, Modifier.fillMaxWidth())
-                                        aIdx++
-                                    }
-                                }
+                        Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            actionItems.forEach { item ->
+                                SelectionBlockTile(item, Modifier.fillMaxWidth())
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -3647,24 +3630,26 @@ data class SelectionActionItem(
 private fun SelectionBlockTile(item: SelectionActionItem, modifier: Modifier = Modifier) {
     val tint = if (item.isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Surface(
-        modifier = modifier.heightIn(min = 46.dp).clickable(onClick = item.onClick),
-        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.heightIn(min = 48.dp).clickable(onClick = item.onClick),
+        shape = RoundedCornerShape(12.dp),
         color = if (item.isDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
         border = androidx.compose.foundation.BorderStroke(1.dp, if (item.isDestructive) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
-                if (item.icon2 != null) {
-                    Spacer(Modifier.width(3.dp))
-                    Icon(item.icon2, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+            Box(modifier = Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                    if (item.icon2 != null) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(item.icon2, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = item.label,
                 style = MaterialTheme.typography.bodyMedium,
