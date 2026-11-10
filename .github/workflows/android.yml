@@ -51,10 +51,10 @@ jobs:
       - name: Stage release artifacts
         run: |
           mkdir -p dist
-          RAW_VER="${GITHUB_REF_NAME:-2.6.1}"
+          RAW_VER="${GITHUB_REF_NAME:-2.6.2}"
           VER="${RAW_VER#v}"
           if [ -z "$VER" ] || [ "$VER" = "main" ] || [ "$VER" = "master" ]; then
-            VER="2.6.1"
+            VER="2.6.2"
           fi
           echo "RESOLVED_VER=$VER" >> "$GITHUB_ENV"
           SRC="app/build/outputs/apk/debug/app-debug.apk"
@@ -121,7 +121,7 @@ jobs:
           body: |
             Unique Select Notes ${{ github.ref_name }} release.
 
-            - Branch: `2.6.1`
+            - Branch: `2.6.2`
             - Built with GitHub Actions from `${{ github.sha }}`
           files: dist/Unique-Select-Notes-*
           fail_on_unmatched_files: false
