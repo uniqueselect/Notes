@@ -934,9 +934,13 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                 val childFolderDraftCount = if (selectedFolder != null && !isFolderPage) childFolderSource.count { it.parentFolderId == selectedFolder && it.isDraft } else 0
                 val draftCount = if (isFolderPage) folderCountSource.count { it.isDraft } else notes.count { it.isDraft && (selectedFolder == null || it.folderId == selectedFolder) && (when (page) { Page.NOTES -> !it.isProtected; Page.PROTECTED_NOTES -> it.isProtected; else -> true }) } + childFolderDraftCount
                 var sortMenu by remember { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(0.58f)) {
-                        FilledTonalButton(onClick = { sortMenu = true }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) { Icon(Icons.Default.Sort, null); Spacer(Modifier.width(4.dp)); Text("Sort") }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        FilledTonalButton(onClick = { sortMenu = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                            Icon(Icons.Default.Sort, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Sort", maxLines = 1, softWrap = false)
+                        }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                             Text("Assigned number sorts by the number badge on each note or folder. Tap a badge to change its position.", Modifier.widthIn(max = 280.dp).padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             listOf("ORDER_ASC" to "Assigned number ↑", "NEWEST" to "Newest first", "OLDEST" to "Oldest first", "NAME_ASC" to "Name A–Z", "NAME_DESC" to "Name Z–A", "NUMERIC_ASC" to "Numeric ascending", "NUMERIC_DESC" to "Numeric descending", "UPDATED_ASC" to "Updated oldest first", "UPDATED_DESC" to "Updated newest first", "FOLDER_ASC" to "Folder A–Z").forEach { (key, label) ->
@@ -944,11 +948,11 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             }
                         }
                     }
-                    Surface(Modifier.weight(0.82f).clickable { if (!isFolderPage && draftCount > 0) showDrafts = false }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
-                        Text(if (isFolderPage) "$itemCount ${if (itemCount == 1) "folder" else "folders"}" else if (selectedFolder != null) "$itemCount notes · ${childFolders.size} folders" else "$itemCount ${if (itemCount == 1) "note" else "notes"}", Modifier.padding(horizontal = 9.dp, vertical = 13.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Surface(Modifier.weight(1f).clickable { if (!isFolderPage && draftCount > 0) showDrafts = false }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
+                        Text(if (isFolderPage) "$itemCount ${if (itemCount == 1) "folder" else "folders"}" else if (selectedFolder != null) "$itemCount notes · ${childFolders.size} folders" else "$itemCount ${if (itemCount == 1) "note" else "notes"}", Modifier.padding(horizontal = 8.dp, vertical = 11.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
-                    Surface(Modifier.weight(0.72f).clickable { showDrafts = !showDrafts }, shape = RoundedCornerShape(12.dp), color = if (showDrafts) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
-                        Text("$draftCount drafts", Modifier.padding(horizontal = 8.dp, vertical = 13.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, color = if (showDrafts) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer)
+                    Surface(Modifier.weight(0.9f).clickable { showDrafts = !showDrafts }, shape = RoundedCornerShape(12.dp), color = if (showDrafts) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
+                        Text("$draftCount drafts", Modifier.padding(horizontal = 8.dp, vertical = 11.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, color = if (showDrafts) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                     IconButton(onClick = { beginDestructiveAuthentication("Stop Timers") }) { Icon(Icons.Default.TimerOff, "Stop delete timers") }
                 }
@@ -1375,7 +1379,6 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                     )
                 }
             }
-        }
         if (showImportedFileBrowser) {
             val persistentImportHistory = com.unique.select.notes.attachments.ImportedFileHistory.list(context)
             val historySourcePaths = persistentImportHistory.mapNotNull { it.sourcePath }.toSet()
@@ -2795,6 +2798,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
         textContentColor = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = { backupMessage = null }, title = { Text("Unique Select Notes") }, text = { Text(backupMessage.orEmpty()) }, confirmButton = { TextButton(onClick = { backupMessage = null }) { Text("OK") } })
     }
+}
 
 @Composable private fun AuthGateDialog(titleText: String, method: String, value: String, onValue: (String) -> Unit, onUnlock: (String) -> Unit, onBiometric: (Boolean) -> Unit, onCancel: () -> Unit = {}) {
     val activity = androidx.compose.ui.platform.LocalContext.current as? androidx.fragment.app.FragmentActivity
@@ -3554,10 +3558,12 @@ private fun shareFolderTree(
         onDispose { if (!editorLocked) window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
     BackHandler { if (editorLocked) showEditorUnlock = true else captureEditorHtml { persistDraftNow(it); onDismiss() } }
+    UniqueNotesTheme(dark = isDark) {
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { if (editorLocked) showEditorUnlock = true else captureEditorHtml { persistDraftNow(it); onDismiss() } },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
+        UniqueNotesTheme(dark = isDark) {
         val editorBg = if (isDark) Color(0xFF151219) else Color.White
         val editorFg = if (isDark) Color(0xFFE7E0E8) else Color(0xFF263238)
         Surface(
@@ -3571,9 +3577,15 @@ private fun shareFolderTree(
                 var showEditorOptions by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     IconButton(onClick = { if (editorLocked) showEditorUnlock = true else captureEditorHtml { persistDraftNow(it); onDismiss() } }) { Icon(Icons.Default.Close, "Close note", tint = editorFg) }
-                    Text(if (currentNote == null || currentNote?.id == 0L) "New Note" else if (currentNote?.isDraft == true) "Draft Note" else "Edit Note", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = editorFg)
-                    FilterChip(
-                        selected = plainMode,
+                    Text(
+                        if (currentNote == null || currentNote?.id == 0L) "New Note" else if (currentNote?.isDraft == true) "Draft Note" else "Edit Note",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        color = editorFg
+                    )
+                    IconButton(
                         onClick = {
                             plainMode = !plainMode
                             prefs.edit().putBoolean("notepad_plain_mode", plainMode).apply()
@@ -3587,10 +3599,14 @@ private fun shareFolderTree(
                                 bodyHtml = com.unique.select.notes.RichNoteContent.toEditorHtml(plainTextContent)
                                 queueDraftSave()
                             }
-                        },
-                        label = { Text(if (plainMode) "Plain (ON)" else "Plain (OFF)") },
-                        leadingIcon = { Icon(if (plainMode) Icons.Default.TextFields else Icons.Default.FormatPaint, null, modifier = Modifier.size(16.dp)) }
-                    )
+                        }
+                    ) {
+                        Icon(
+                            if (plainMode) Icons.Default.TextFields else Icons.Default.FormatPaint,
+                            contentDescription = if (plainMode) "Plain mode ON" else "Rich mode ON",
+                            tint = if (plainMode) MaterialTheme.colorScheme.primary else editorFg.copy(alpha = 0.6f)
+                        )
+                    }
                     IconButton(onClick = {
                         if (editorLocked) showEditorUnlock = true else {
                             val notepadLockCred = prefs.getString("notepad_lock_credential", null)
@@ -3605,19 +3621,22 @@ private fun shareFolderTree(
                             }
                         }
                     }) { Icon(if (editorLocked) Icons.Default.Lock else Icons.Default.LockOpen, if (editorLocked) "Editor locked" else "Lock editor", tint = editorFg) }
-                    TextButton(enabled = !editorLocked && (title.isNotBlank() || contentText.isNotBlank() || plainTextContent.isNotBlank()), onClick = {
-                        if (plainMode) {
-                            autosaveJob?.cancel()
-                            val base = currentNote ?: Note(content = "")
-                            onSave(base.copy(title = title, content = com.unique.select.notes.RichNoteContent.toEditorHtml(plainTextContent), imagePath = imagePath, fileAttachmentPath = fileAttachmentPath, fileAttachmentName = fileAttachmentName, fileAttachmentMimeType = fileAttachmentMimeType, isDraft = false), protectionCredential.takeIf { isProtected && it.isNotBlank() })
-                        } else {
-                            captureEditorHtml { html ->
+                    IconButton(
+                        enabled = !editorLocked && (title.isNotBlank() || contentText.isNotBlank() || plainTextContent.isNotBlank()),
+                        onClick = {
+                            if (plainMode) {
                                 autosaveJob?.cancel()
                                 val base = currentNote ?: Note(content = "")
-                                onSave(base.copy(title = title, content = html, imagePath = imagePath, fileAttachmentPath = fileAttachmentPath, fileAttachmentName = fileAttachmentName, fileAttachmentMimeType = fileAttachmentMimeType, isDraft = false), protectionCredential.takeIf { isProtected && it.isNotBlank() })
+                                onSave(base.copy(title = title, content = com.unique.select.notes.RichNoteContent.toEditorHtml(plainTextContent), imagePath = imagePath, fileAttachmentPath = fileAttachmentPath, fileAttachmentName = fileAttachmentName, fileAttachmentMimeType = fileAttachmentMimeType, isDraft = false), protectionCredential.takeIf { isProtected && it.isNotBlank() })
+                            } else {
+                                captureEditorHtml { html ->
+                                    autosaveJob?.cancel()
+                                    val base = currentNote ?: Note(content = "")
+                                    onSave(base.copy(title = title, content = html, imagePath = imagePath, fileAttachmentPath = fileAttachmentPath, fileAttachmentName = fileAttachmentName, fileAttachmentMimeType = fileAttachmentMimeType, isDraft = false), protectionCredential.takeIf { isProtected && it.isNotBlank() })
+                                }
                             }
                         }
-                    }) { Icon(Icons.Default.Check, null, modifier = Modifier.size(26.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
+                    ) { Icon(Icons.Default.Check, "Save note", tint = MaterialTheme.colorScheme.primary) }
                 }
                 currentNote?.expiresAt?.let { expiry ->
                     val timerStamp = remember(expiry, timeFormat, timeZoneId) { SimpleDateFormat(if (timeFormat == "24") "EEEE, dd MMM yyyy · HH:mm" else "EEEE, dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timeZoneId) }.format(Date(expiry)) }
@@ -3810,6 +3829,7 @@ private fun shareFolderTree(
                 }
             }
         }
+        }
     }
     if (showLinkDialog) AlertDialog(
         onDismissRequest = { showLinkDialog = false },
@@ -3958,5 +3978,5 @@ private fun shareFolderTree(
             } }
         )
     }
-
+    }
 }
