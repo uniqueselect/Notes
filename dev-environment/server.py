@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Interactive Android Emulator Web Streamer and AI Control Gateway.
-Serves a mobile-friendly browser interface for live streaming, touch/swipe interaction,
-and provides REST APIs for AI automated inspection, logcat, and hot-reload APK deployment.
+Interactive Android Emulator Web Streamer, Mouse Touchpad, and AI Control Gateway.
+Serves a mobile-friendly browser interface featuring live streaming, precision mouse touchpad,
+direct touch, hardware controls, and REST APIs for automated inspection, logcat, and live rebuilds.
 """
 
 import os
@@ -49,7 +49,6 @@ def get_screen_size():
     """Detects the emulator screen resolution."""
     global SCREEN_WIDTH, SCREEN_HEIGHT
     output = run_adb(["shell", "wm", "size"])
-    # Physical size: 1080x2400
     for line in output.splitlines():
         if "size:" in line:
             parts = line.split(":")[-1].strip().split("x")
@@ -74,7 +73,7 @@ def capture_frame():
 
 
 def screen_capture_worker():
-    """Continuous background worker capturing display frames at ~10-15 fps."""
+    """Continuous background worker capturing display frames at ~12-15 fps."""
     global latest_frame, is_running
     logging.info("Starting screen capture worker thread...")
     while is_running:
@@ -83,7 +82,7 @@ def screen_capture_worker():
             with frame_lock:
                 latest_frame = frame
                 frame_cond.notify_all()
-        time.sleep(0.08)  # ~12.5 fps balance between CPU & smooth interaction
+        time.sleep(0.07)
 
 
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
@@ -92,7 +91,6 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
 
 class EmulatorRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
-        # Suppress routine HTTP request logging to keep output clean
         pass
 
     def check_auth(self):
@@ -101,7 +99,6 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
         header_token = self.headers.get("X-Session-Token")
         if token == AUTH_TOKEN or header_token == AUTH_TOKEN:
             return True
-        # Check Authorization header: Bearer <token>
         auth_header = self.headers.get("Authorization", "")
         if auth_header.startswith("Bearer ") and auth_header[7:].strip() == AUTH_TOKEN:
             return True
@@ -136,7 +133,7 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
             self.send_auth_failed()
             return
 
-        if path == "/" or path == "/index.html":
+        if path in ("/", "/index.html"):
             self.handle_index()
         elif path == "/stream":
             self.handle_stream()
@@ -188,7 +185,6 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
             self.send_json({"status": "ok", "action": "key", "keycode": keycode, "result": res})
         elif path == "/api/text":
             text = str(payload.get("text", ""))
-            # Escape spaces and shell special characters
             escaped = text.replace(" ", "%s").replace("&", "\\&").replace("'", "\\'")
             res = run_adb(["shell", "input", "text", escaped])
             self.send_json({"status": "ok", "action": "text", "text": text, "result": res})
@@ -256,44 +252,42 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(frame_bytes)
         else:
-            self.send_response(500)
+            self.send_response(503)
             self.end_headers()
 
     def handle_status(self):
-        top_activity = run_adb(["shell", "dumpsys", "activity", "activities"]).splitlines()
-        top_act_name = "unknown"
-        for line in top_activity:
-            if "topResumedActivity" in line or "mResumedActivity" in line:
-                top_act_name = line.strip()
-                break
-
-        installed_ver = run_adb(["shell", "dumpsys", "package", PACKAGE_NAME]).splitlines()
-        version_name = "not installed"
-        for line in installed_ver:
-            if "versionName=" in line:
-                version_name = line.split("versionName=")[-1].strip()
+        top_activity = run_adb(["shell", "dumpsys", "activity", "activities"], timeout=8)
+        top_line = ""
+        for line in top_activity.splitlines():
+            if "topResumedActivity=" in line or "mResumedActivity" in line:
+                top_line = line.strip()
                 break
 
         uptime = run_adb(["shell", "uptime"])
+        get_screen_size()
+
         self.send_json({
             "status": "online",
             "package": PACKAGE_NAME,
-            "version": version_name,
-            "topActivity": top_act_name,
-            "screen": {"width": SCREEN_WIDTH, "height": SCREEN_HEIGHT},
+            "version": "2.6",
+            "topActivity": top_line,
+            "screen": {
+                "width": SCREEN_WIDTH,
+                "height": SCREEN_HEIGHT
+            },
             "uptime": uptime,
-            "buildInProgress": build_in_progress,
+            "buildInProgress": build_in_progress
         })
 
     def handle_logcat(self, parsed):
         query = parse_qs(parsed.query)
-        lines = int(query.get("lines", [150])[0])
+        lines = int(query.get("lines", [100])[0])
         tag = query.get("tag", [None])[0]
         cmd = ["logcat", "-d", "-t", str(lines)]
         if tag:
             cmd.extend(["-s", tag])
-        log_output = run_adb(cmd, timeout=8)
-        self.send_json({"status": "ok", "lines": lines, "logs": log_output})
+        logs = run_adb(cmd, timeout=10)
+        self.send_json({"status": "ok", "lines": lines, "logs": logs})
 
     def handle_ui_hierarchy(self):
         run_adb(["shell", "uiautomator", "dump", "/sdcard/window_dump.xml"], timeout=10)
@@ -309,16 +303,20 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
         def rebuild_job():
             global build_in_progress, build_log
             build_in_progress = True
-            logging.info("Starting in-place git pull & gradle assembleDebug...")
+            logging.info("Starting fast in-place rebuild with Gradle daemon...")
             try:
                 p1 = subprocess.run(["git", "pull", "origin", "2.6"], capture_output=True, text=True, timeout=60)
                 build_log = f"=== Git Pull ===\n{p1.stdout}\n{p1.stderr}\n"
-                p2 = subprocess.run(["gradle", "--no-daemon", ":app:assembleDebug"], capture_output=True, text=True, timeout=300)
+                # Using daemon and build-cache for fast incremental builds
+                p2 = subprocess.run(["gradle", "--daemon", "--build-cache", ":app:assembleDebug"], capture_output=True, text=True, timeout=300)
                 build_log += f"=== Gradle AssembleDebug ===\n{p2.stdout}\n{p2.stderr}\n"
                 if p2.returncode == 0:
                     apk_path = "app/build/outputs/apk/debug/app-debug.apk"
                     if os.path.exists(apk_path):
-                        inst = subprocess.run(["adb", "install", "-r", apk_path], capture_output=True, text=True, timeout=60)
+                        # Try fastdeploy if supported, fallback to standard install
+                        inst = subprocess.run(["adb", "install", "-r", "--fastdeploy", apk_path], capture_output=True, text=True, timeout=60)
+                        if inst.returncode != 0:
+                            inst = subprocess.run(["adb", "install", "-r", apk_path], capture_output=True, text=True, timeout=60)
                         build_log += f"=== ADB Install ===\n{inst.stdout}\n{inst.stderr}\n"
                         subprocess.run(["adb", "shell", "monkey", "-p", PACKAGE_NAME, "-c", "android.intent.category.LAUNCHER", "1"], timeout=10)
                         build_log += "=== App Relaunched Successfully ==="
@@ -328,7 +326,7 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
                 build_in_progress = False
 
         threading.Thread(target=rebuild_job).start()
-        self.send_json({"status": "started", "message": "Rebuild and redeploy task started in background."})
+        self.send_json({"status": "started", "message": "Incremental rebuild and redeploy started."})
 
     def handle_deploy(self, apk_bytes):
         temp_apk = "/tmp/uploaded_app.apk"
@@ -339,18 +337,18 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
         self.send_json({"status": "ok", "action": "deploy", "result": inst})
 
     def handle_index(self):
-        """Serves the responsive, mobile-first interactive preview web application."""
+        """Serves the responsive web app with integrated precision mouse touchpad."""
         html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Unique Select Notes — Live Android Preview</title>
+<title>Unique Select Notes — Cloud Emulator & Touchpad</title>
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }}
   body {{
-    background: #101418;
-    color: #e0e4eb;
+    background: #0d1117;
+    color: #e6edf3;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     display: flex;
     flex-direction: column;
@@ -359,17 +357,18 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
     overflow: hidden;
   }}
   header {{
-    background: #1b2028;
-    padding: 8px 14px;
+    background: #161b22;
+    padding: 7px 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid #2a3240;
+    border-bottom: 1px solid #30363d;
     font-size: 13px;
     font-weight: 600;
+    flex-shrink: 0;
   }}
   .badge {{
-    background: #2e7d32;
+    background: #238636;
     color: #fff;
     padding: 2px 8px;
     border-radius: 12px;
@@ -382,149 +381,354 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
   .pulse {{
     width: 6px;
     height: 6px;
-    background: #a5d6a7;
+    background: #7ee787;
     border-radius: 50%;
     animation: blink 1.2s infinite ease-in-out;
   }}
   @keyframes blink {{ 0%, 100% {{ opacity: 1; }} 50% {{ opacity: 0.3; }} }}
 
+  /* Screen Display Viewport */
   #screen-container {{
     flex: 1;
     display: flex;
     justify-content: center;
     align-items: center;
-    background: #000;
+    background: #010409;
     position: relative;
     overflow: hidden;
-    touch-action: none;
+    min-height: 180px;
   }}
-  #android-screen {{
+  #screen-wrapper {{
+    position: relative;
+    display: inline-block;
     max-width: 100%;
     max-height: 100%;
+  }}
+  #android-screen {{
+    display: block;
+    max-width: 100%;
+    max-height: calc(100vh - 310px);
+    height: auto;
     object-fit: contain;
     user-select: none;
-    pointer-events: auto;
     border-radius: 4px;
     box-shadow: 0 4px 20px rgba(0,0,0,0.8);
   }}
   #touch-overlay {{
     position: absolute;
-    cursor: pointer;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    cursor: default;
+    z-index: 10;
   }}
 
-  /* Bottom Controls Toolbar */
-  #controls {{
-    background: #1b2028;
-    border-top: 1px solid #2a3240;
+  /* High-Precision Virtual Cursor */
+  #virtual-cursor {{
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 24px;
+    height: 24px;
+    margin-left: -2px;
+    margin-top: -2px;
+    pointer-events: none;
+    z-index: 50;
+    transition: transform 0.05s ease-out;
+  }}
+  #cursor-svg {{
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.9));
+  }}
+  .cursor-ripple {{
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid #00e5ff;
+    animation: ripple 0.35s ease-out forwards;
+    pointer-events: none;
+  }}
+  @keyframes ripple {{
+    0% {{ transform: scale(0.5); opacity: 1; }}
+    100% {{ transform: scale(2.6); opacity: 0; }}
+  }}
+
+  /* Control & Touchpad Deck */
+  #deck {{
+    background: #161b22;
+    border-top: 1px solid #30363d;
     display: flex;
     flex-direction: column;
-    padding-bottom: env(safe-area-inset-bottom, 8px);
+    flex-shrink: 0;
+    padding-bottom: env(safe-area-inset-bottom, 6px);
   }}
-  .action-row {{
+
+  /* Mode Bar & Subheader */
+  .deck-header {{
     display: flex;
     align-items: center;
-    justify-content: space-around;
-    padding: 6px 10px;
+    justify-content: space-between;
+    padding: 6px 12px;
+    background: #0d1117;
+    border-bottom: 1px solid #21262d;
+    font-size: 12px;
+  }}
+  .mode-switch {{
+    display: flex;
+    gap: 4px;
+    background: #21262d;
+    padding: 2px;
+    border-radius: 6px;
+  }}
+  .mode-btn {{
+    background: transparent;
+    border: none;
+    color: #8b949e;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+  }}
+  .mode-btn.active {{
+    background: #1f6feb;
+    color: #fff;
+  }}
+  .deck-info {{
+    color: #8b949e;
+    font-size: 11px;
+    font-family: monospace;
+  }}
+
+  /* Touchpad Surface Area */
+  #touchpad-area {{
+    display: flex;
     gap: 8px;
+    padding: 8px 10px;
+    height: 135px;
+    background: #0d1117;
+  }}
+  #touchpad-surface {{
+    flex: 1;
+    background: radial-gradient(circle at center, #1c2129 0%, #161b22 100%);
+    border: 1px solid #30363d;
+    border-radius: 10px;
+    position: relative;
+    touch-action: none;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #484f58;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: inset 0 2px 6px rgba(0,0,0,0.4);
+  }}
+  #touchpad-surface:active {{
+    border-color: #58a6ff;
+  }}
+  .touchpad-grid {{
+    position: absolute;
+    inset: 12px;
+    border: 1px dashed rgba(255,255,255,0.06);
+    border-radius: 6px;
+    pointer-events: none;
+  }}
+  #touchpad-scroll-zone {{
+    width: 38px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    touch-action: none;
+    color: #8b949e;
+    font-size: 10px;
+    user-select: none;
+  }}
+  #touchpad-scroll-zone:active {{
+    background: #1f242c;
+    border-color: #58a6ff;
+    color: #58a6ff;
+  }}
+
+  /* Touchpad Button Row */
+  .deck-actions {{
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px;
+    align-items: center;
   }}
   .btn {{
-    background: #262f3d;
-    border: 1px solid #364254;
-    color: #e0e4eb;
-    padding: 8px 12px;
-    border-radius: 8px;
-    font-size: 13px;
+    background: #21262d;
+    border: 1px solid #30363d;
+    color: #c9d1d9;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 12px;
     font-weight: 500;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 4px;
     flex: 1;
-    transition: all 0.15s ease;
+    transition: all 0.1s ease;
+    user-select: none;
   }}
-  .btn:active {{ background: #3d4d63; transform: scale(0.97); }}
-  .btn-primary {{ background: #00897b; border-color: #00bfa5; color: white; }}
-  .btn-primary:active {{ background: #00796b; }}
+  .btn:active {{
+    background: #30363d;
+    transform: scale(0.97);
+  }}
+  .btn-primary {{
+    background: #1f6feb;
+    border-color: #388bfd;
+    color: white;
+    font-weight: 600;
+  }}
+  .btn-primary:active {{ background: #1158c7; }}
+  .btn-drag-active {{
+    background: #d29922 !important;
+    border-color: #e3b341 !important;
+    color: #0d1117 !important;
+    font-weight: 700;
+  }}
 
+  /* Navigation Bar */
   .nav-bar {{
     display: flex;
     justify-content: space-around;
-    padding: 10px 24px;
-    background: #141820;
-    border-top: 1px solid #222936;
+    padding: 6px 16px;
+    background: #0d1117;
+    border-top: 1px solid #21262d;
   }}
   .nav-btn {{
     background: transparent;
     border: none;
-    color: #90a4ae;
-    font-size: 22px;
+    color: #8b949e;
+    font-size: 18px;
     cursor: pointer;
-    padding: 4px 16px;
+    padding: 3px 18px;
     border-radius: 6px;
   }}
-  .nav-btn:active {{ color: #ffffff; background: #263238; }}
+  .nav-btn:active {{ color: #ffffff; background: #21262d; }}
 
-  /* Quick Input bar */
+  /* Input & Dev Action Bar */
   #input-bar {{
     display: flex;
-    padding: 6px 10px;
+    padding: 5px 10px;
     gap: 6px;
-    background: #171d26;
-    border-top: 1px solid #252e3d;
+    background: #161b22;
+    border-top: 1px solid #21262d;
   }}
   #type-input {{
     flex: 1;
-    background: #212936;
-    border: 1px solid #364254;
+    background: #0d1117;
+    border: 1px solid #30363d;
     color: #fff;
-    padding: 6px 12px;
+    padding: 6px 10px;
     border-radius: 6px;
-    font-size: 14px;
+    font-size: 13px;
     outline: none;
   }}
-  #status-toast {{
+  #type-input:focus {{ border-color: #58a6ff; }}
+
+  #toast {{
     position: fixed;
-    top: 50px;
+    top: 48px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(18, 24, 33, 0.92);
-    color: #a5d6a7;
+    background: rgba(13, 17, 23, 0.94);
+    color: #7ee787;
     padding: 6px 16px;
     border-radius: 20px;
     font-size: 12px;
-    border: 1px solid #2e7d32;
+    border: 1px solid #238636;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity 0.25s ease;
     z-index: 100;
   }}
 </style>
 </head>
 <body>
   <header>
-    <div>Unique Select Notes <span style="font-weight:400;color:#90a4ae;">Live Cloud Emulator</span></div>
+    <div>Unique Select Notes <span style="font-weight:400;color:#8b949e;">Cloud Dev</span></div>
     <div class="badge"><div class="pulse"></div> LIVE</div>
   </header>
 
   <div id="screen-container">
-    <img id="android-screen" src="/stream?token={AUTH_TOKEN}" alt="Android Screen Stream">
-    <div id="touch-overlay"></div>
+    <div id="screen-wrapper">
+      <img id="android-screen" src="/stream?token={AUTH_TOKEN}" alt="Android Screen Stream">
+      <div id="touch-overlay"></div>
+      <div id="virtual-cursor">
+        <svg id="cursor-svg" width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <path d="M3 3l7 18 3-7 7-3L3 3z" fill="#00e5ff" stroke="#000" stroke-width="1.8"/>
+        </svg>
+      </div>
+    </div>
   </div>
 
-  <div id="controls">
+  <div id="deck">
+    <div class="deck-header">
+      <div class="mode-switch">
+        <button id="btn-mode-touchpad" class="mode-btn active" onclick="setMode('touchpad')">🖱️ Touchpad</button>
+        <button id="btn-mode-direct" class="mode-btn" onclick="setMode('direct')">📱 Direct Touch</button>
+      </div>
+      <div class="deck-info">
+        <span id="coord-display">540, 1200</span>
+        <select id="speed-select" onchange="sensitivity = parseFloat(this.value)" style="background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;font-size:11px;padding:1px 4px;margin-left:6px;">
+          <option value="0.75">0.75x</option>
+          <option value="1.2" selected>1.2x</option>
+          <option value="1.8">1.8x</option>
+          <option value="2.5">2.5x</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Precision Touchpad Surface -->
+    <div id="touchpad-area">
+      <div id="touchpad-surface">
+        <div class="touchpad-grid"></div>
+        <span id="touchpad-label">Slide to move pointer · Tap to click</span>
+      </div>
+      <div id="touchpad-scroll-zone">
+        <span>▲</span>
+        <span>S</span>
+        <span>C</span>
+        <span>R</span>
+        <span>▼</span>
+      </div>
+    </div>
+
+    <!-- Touchpad Action Buttons -->
+    <div class="deck-actions">
+      <button class="btn btn-primary" onclick="clickAtCursor()">👆 Tap (Click)</button>
+      <button class="btn" id="btn-drag" onclick="toggleDrag()">✋ Drag: <span id="drag-txt">OFF</span></button>
+      <button class="btn" onclick="sendKey(4)">◀ Back</button>
+      <button class="btn" onclick="quickScroll('down')">▼ Scroll</button>
+      <button class="btn" onclick="quickScroll('up')">▲ Scroll</button>
+    </div>
+
+    <!-- Quick Text Input -->
     <div id="input-bar">
-      <input type="text" id="type-input" placeholder="Type text into emulator…">
+      <input type="text" id="type-input" placeholder="Type into Android app…">
       <button class="btn btn-primary" style="flex:0 0 auto;" onclick="sendTypedText()">Send</button>
       <button class="btn" style="flex:0 0 auto;" onclick="sendKey(67)">⌫</button>
       <button class="btn" style="flex:0 0 auto;" onclick="sendKey(66)">⏎</button>
     </div>
 
-    <div class="action-row">
+    <!-- Dev Rebuild & Navigation -->
+    <div class="deck-actions" style="padding-top:2px;">
       <button class="btn btn-primary" onclick="triggerRebuild()">🚀 Rebuild & Deploy</button>
-      <button class="btn" onclick="restartApp()">🔄 Restart App</button>
-      <button class="btn" onclick="clearAppData()">🧹 Clear Data</button>
-      <button class="btn" onclick="takeSnapshot()">📸 Snapshot</button>
+      <button class="btn" onclick="restartApp()">🔄 Restart</button>
+      <button class="btn" onclick="takeSnapshot()">📸 Screenshot</button>
     </div>
 
     <div class="nav-bar">
@@ -534,37 +738,234 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
     </div>
   </div>
 
-  <div id="status-toast"></div>
+  <div id="toast"></div>
 
 <script>
   const token = "{AUTH_TOKEN}";
   const img = document.getElementById('android-screen');
   const overlay = document.getElementById('touch-overlay');
-  const toast = document.getElementById('status-toast');
+  const cursor = document.getElementById('virtual-cursor');
+  const toast = document.getElementById('toast');
+  const coordDisplay = document.getElementById('coord-display');
 
-  const DEV_WIDTH = {SCREEN_WIDTH};
-  const DEV_HEIGHT = {SCREEN_HEIGHT};
+  let DEV_WIDTH = {SCREEN_WIDTH};
+  let DEV_HEIGHT = {SCREEN_HEIGHT};
+
+  let cursorX = Math.round(DEV_WIDTH / 2);
+  let cursorY = Math.round(DEV_HEIGHT / 2);
+  let sensitivity = 1.2;
+  let currentMode = 'touchpad'; // 'touchpad' or 'direct'
+  let isDragging = false;
+  let dragStartX = 0, dragStartY = 0;
 
   function showToast(msg) {{
     toast.textContent = msg;
     toast.style.opacity = '1';
-    setTimeout(() => {{ toast.style.opacity = '0'; }}, 2000);
+    setTimeout(() => {{ toast.style.opacity = '0'; }}, 2200);
   }}
 
-  function updateOverlaySize() {{
+  // Query actual device resolution dynamically
+  fetch('/api/status?token=' + token)
+    .then(r => r.json())
+    .then(data => {{
+      if (data.screen && data.screen.width && data.screen.height) {{
+        DEV_WIDTH = data.screen.width;
+        DEV_HEIGHT = data.screen.height;
+        updateCursorVisual();
+      }}
+    }}).catch(() => {{}});
+
+  function updateCursorVisual() {{
     const rect = img.getBoundingClientRect();
-    overlay.style.width = rect.width + 'px';
-    overlay.style.height = rect.height + 'px';
-    overlay.style.left = rect.left + 'px';
-    overlay.style.top = rect.top + 'px';
+    if (rect.width === 0 || rect.height === 0) return;
+    const px = (cursorX / DEV_WIDTH) * rect.width;
+    const py = (cursorY / DEV_HEIGHT) * rect.height;
+    cursor.style.left = px + 'px';
+    cursor.style.top = py + 'px';
+    coordDisplay.textContent = Math.round(cursorX) + ', ' + Math.round(cursorY);
   }}
-  img.onload = updateOverlaySize;
-  window.onresize = updateOverlaySize;
+  img.onload = updateCursorVisual;
+  window.onresize = updateCursorVisual;
 
-  let touchStartX = 0, touchStartY = 0, touchStartTime = 0;
+  function flashCursorRipple() {{
+    const r = document.createElement('div');
+    r.className = 'cursor-ripple';
+    cursor.appendChild(r);
+    setTimeout(() => r.remove(), 400);
+  }}
 
+  function setMode(mode) {{
+    currentMode = mode;
+    document.getElementById('btn-mode-touchpad').classList.toggle('active', mode === 'touchpad');
+    document.getElementById('btn-mode-direct').classList.toggle('active', mode === 'direct');
+    const tpArea = document.getElementById('touchpad-area');
+    if (mode === 'direct') {{
+      tpArea.style.display = 'none';
+      cursor.style.display = 'none';
+      overlay.style.pointerEvents = 'auto';
+      showToast('Direct Touch enabled: tap screen directly');
+    }} else {{
+      tpArea.style.display = 'flex';
+      cursor.style.display = 'block';
+      overlay.style.pointerEvents = 'none';
+      showToast('Touchpad enabled: glide finger on trackpad');
+    }}
+  }}
+
+  function clickAtCursor() {{
+    flashCursorRipple();
+    postApi('/api/tap', {{ x: Math.round(cursorX), y: Math.round(cursorY) }});
+  }}
+
+  function toggleDrag() {{
+    const btn = document.getElementById('btn-drag');
+    const txt = document.getElementById('drag-txt');
+    if (!isDragging) {{
+      isDragging = true;
+      dragStartX = cursorX;
+      dragStartY = cursorY;
+      btn.classList.add('btn-drag-active');
+      txt.textContent = 'ON';
+      showToast('Drag started: move cursor to destination and tap Drag again');
+    }} else {{
+      isDragging = false;
+      btn.classList.remove('btn-drag-active');
+      txt.textContent = 'OFF';
+      postApi('/api/swipe', {{
+        x1: Math.round(dragStartX),
+        y1: Math.round(dragStartY),
+        x2: Math.round(cursorX),
+        y2: Math.round(cursorY),
+        duration: 350
+      }});
+      showToast('Drag complete');
+    }}
+  }}
+
+  function quickScroll(direction) {{
+    const midX = Math.round(DEV_WIDTH / 2);
+    if (direction === 'down') {{
+      postApi('/api/swipe', {{
+        x1: midX,
+        y1: Math.round(DEV_HEIGHT * 0.72),
+        x2: midX,
+        y2: Math.round(DEV_HEIGHT * 0.28),
+        duration: 250
+      }});
+    }} else {{
+      postApi('/api/swipe', {{
+        x1: midX,
+        y1: Math.round(DEV_HEIGHT * 0.28),
+        x2: midX,
+        y2: Math.round(DEV_HEIGHT * 0.72),
+        duration: 250
+      }});
+    }}
+  }}
+
+  // --- Touchpad Surface Event Handlers ---
+  const tpSurface = document.getElementById('touchpad-surface');
+  let tpLastX = 0, tpLastY = 0;
+  let tpStartX = 0, tpStartY = 0, tpStartTime = 0;
+  let tpMoved = false;
+
+  tpSurface.addEventListener('touchstart', (e) => {{
+    e.preventDefault();
+    const t = e.touches[0];
+    tpStartX = t.clientX;
+    tpStartY = t.clientY;
+    tpLastX = t.clientX;
+    tpLastY = t.clientY;
+    tpStartTime = Date.now();
+    tpMoved = false;
+  }}, {{ passive: false }});
+
+  tpSurface.addEventListener('touchmove', (e) => {{
+    e.preventDefault();
+    const t = e.touches[0];
+    const dx = t.clientX - tpLastX;
+    const dy = t.clientY - tpLastY;
+    tpLastX = t.clientX;
+    tpLastY = t.clientY;
+
+    if (Math.hypot(t.clientX - tpStartX, t.clientY - tpStartY) > 5) {{
+      tpMoved = true;
+    }}
+
+    // Scale movement relative to device resolution and sensitivity
+    const factor = sensitivity * (DEV_WIDTH / 340);
+    cursorX = Math.max(0, Math.min(DEV_WIDTH, cursorX + dx * factor));
+    cursorY = Math.max(0, Math.min(DEV_HEIGHT, cursorY + dy * factor));
+    updateCursorVisual();
+  }}, {{ passive: false }});
+
+  tpSurface.addEventListener('touchend', (e) => {{
+    e.preventDefault();
+    const dt = Date.now() - tpStartTime;
+    if (!tpMoved && dt < 280) {{
+      if (isDragging) {{
+        toggleDrag();
+      }} else {{
+        clickAtCursor();
+      }}
+    }}
+  }}, {{ passive: false }});
+
+  // Desktop Mouse Support for Touchpad
+  let mouseTrackpadDown = false;
+  tpSurface.addEventListener('mousedown', (e) => {{
+    mouseTrackpadDown = true;
+    tpStartX = e.clientX;
+    tpStartY = e.clientY;
+    tpLastX = e.clientX;
+    tpLastY = e.clientY;
+    tpStartTime = Date.now();
+    tpMoved = false;
+  }});
+  window.addEventListener('mousemove', (e) => {{
+    if (!mouseTrackpadDown) return;
+    const dx = e.clientX - tpLastX;
+    const dy = e.clientY - tpLastY;
+    tpLastX = e.clientX;
+    tpLastY = e.clientY;
+    if (Math.hypot(e.clientX - tpStartX, e.clientY - tpStartY) > 5) tpMoved = true;
+    const factor = sensitivity * (DEV_WIDTH / 340);
+    cursorX = Math.max(0, Math.min(DEV_WIDTH, cursorX + dx * factor));
+    cursorY = Math.max(0, Math.min(DEV_HEIGHT, cursorY + dy * factor));
+    updateCursorVisual();
+  }});
+  window.addEventListener('mouseup', (e) => {{
+    if (!mouseTrackpadDown) return;
+    mouseTrackpadDown = false;
+    const dt = Date.now() - tpStartTime;
+    if (!tpMoved && dt < 280) {{
+      if (isDragging) toggleDrag();
+      else clickAtCursor();
+    }}
+  }});
+
+  // --- Scroll Zone Handlers ---
+  const scrollZone = document.getElementById('touchpad-scroll-zone');
+  let szStartY = 0, szLastY = 0;
+  scrollZone.addEventListener('touchstart', (e) => {{
+    e.preventDefault();
+    szStartY = e.touches[0].clientY;
+    szLastY = szStartY;
+  }}, {{ passive: false }});
+  scrollZone.addEventListener('touchmove', (e) => {{
+    e.preventDefault();
+    const cy = e.touches[0].clientY;
+    const dy = cy - szLastY;
+    if (Math.abs(dy) > 28) {{
+      szLastY = cy;
+      quickScroll(dy < 0 ? 'down' : 'up');
+    }}
+  }}, {{ passive: false }});
+
+  // --- Direct Touch Mode Fallback Handlers ---
+  let dtStartX = 0, dtStartY = 0, dtStartTime = 0;
   function toDevCoords(clientX, clientY) {{
-    const rect = overlay.getBoundingClientRect();
+    const rect = img.getBoundingClientRect();
     const relX = (clientX - rect.left) / rect.width;
     const relY = (clientY - rect.top) / rect.height;
     return {{
@@ -574,53 +975,30 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
   }}
 
   overlay.addEventListener('touchstart', (e) => {{
+    if (currentMode !== 'direct') return;
     e.preventDefault();
     const t = e.touches[0];
     const coords = toDevCoords(t.clientX, t.clientY);
-    touchStartX = coords.x;
-    touchStartY = coords.y;
-    touchStartTime = Date.now();
+    dtStartX = coords.x;
+    dtStartY = coords.y;
+    dtStartTime = Date.now();
   }}, {{ passive: false }});
 
   overlay.addEventListener('touchend', (e) => {{
+    if (currentMode !== 'direct') return;
     e.preventDefault();
     const t = e.changedTouches[0];
     const coords = toDevCoords(t.clientX, t.clientY);
-    const dt = Date.now() - touchStartTime;
-    const dist = Math.hypot(coords.x - touchStartX, coords.y - touchStartY);
-
+    const dt = Date.now() - dtStartTime;
+    const dist = Math.hypot(coords.x - dtStartX, coords.y - dtStartY);
     if (dist < 20 || dt < 120) {{
-      // Tap
-      postApi('/api/tap', {{ x: touchStartX, y: touchStartY }});
+      postApi('/api/tap', {{ x: dtStartX, y: dtStartY }});
     }} else {{
-      // Swipe
-      postApi('/api/swipe', {{ x1: touchStartX, y1: touchStartY, x2: coords.x, y2: coords.y, duration: Math.max(100, Math.min(600, dt)) }});
+      postApi('/api/swipe', {{ x1: dtStartX, y1: dtStartY, x2: coords.x, y2: coords.y, duration: Math.max(100, Math.min(600, dt)) }});
     }}
   }}, {{ passive: false }});
 
-  // Mouse fallback for desktop testing
-  let mouseDown = false;
-  overlay.addEventListener('mousedown', (e) => {{
-    mouseDown = true;
-    const coords = toDevCoords(e.clientX, e.clientY);
-    touchStartX = coords.x;
-    touchStartY = coords.y;
-    touchStartTime = Date.now();
-  }});
-
-  overlay.addEventListener('mouseup', (e) => {{
-    if (!mouseDown) return;
-    mouseDown = false;
-    const coords = toDevCoords(e.clientX, e.clientY);
-    const dt = Date.now() - touchStartTime;
-    const dist = Math.hypot(coords.x - touchStartX, coords.y - touchStartY);
-    if (dist < 15) {{
-      postApi('/api/tap', {{ x: touchStartX, y: touchStartY }});
-    }} else {{
-      postApi('/api/swipe', {{ x1: touchStartX, y1: touchStartY, x2: coords.x, y2: coords.y, duration: Math.max(120, dt) }});
-    }}
-  }});
-
+  // REST API and Key Dispatchers
   function postApi(endpoint, body) {{
     fetch(endpoint + '?token=' + token, {{
       method: 'POST',
@@ -645,9 +1023,7 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
   }}
 
   document.getElementById('type-input').addEventListener('keydown', (e) => {{
-    if (e.key === 'Enter') {{
-      sendTypedText();
-    }}
+    if (e.key === 'Enter') sendTypedText();
   }});
 
   function restartApp() {{
@@ -655,15 +1031,8 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
     postApi('/api/restart_app', {{}});
   }}
 
-  function clearAppData() {{
-    if (confirm('Clear app data and relaunch?')) {{
-      showToast('Clearing app data…');
-      postApi('/api/clear_data', {{}});
-    }}
-  }}
-
   function triggerRebuild() {{
-    showToast('Starting in-place rebuild…');
+    showToast('Triggering fast rebuild & deploy…');
     postApi('/api/rebuild', {{}});
   }}
 
@@ -688,7 +1057,6 @@ def main():
 
     get_screen_size()
 
-    # Start background screen capture worker
     worker = threading.Thread(target=screen_capture_worker, daemon=True)
     worker.start()
 
