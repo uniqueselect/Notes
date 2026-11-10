@@ -23,11 +23,18 @@ class NoteRepository(
     val folderAttachments: Flow<List<FolderAttachment>> = database?.folderAttachmentDao()?.observeAll() ?: flowOf(emptyList())
 
     suspend fun addFolderAttachment(folderId: Long, attachment: com.unique.select.notes.attachments.AttachmentStorage.StoredFile) {
-        val target = requireNotNull(folderDao).getById(folderId) ?: error("Folder no longer exists.")
-        require(target.deletedAt == null) { "Files cannot be added to a folder in Trash." }
+        if (folderId > 0L) {
+            val target = requireNotNull(folderDao).getById(folderId) ?: error("Folder no longer exists.")
+            require(target.deletedAt == null) { "Files cannot be added to a folder in Trash." }
+        }
         val file = java.io.File(attachment.path)
         require(file.isFile) { "The selected file could not be stored." }
         requireNotNull(database).folderAttachmentDao().insert(FolderAttachment(folderId = folderId, name = attachment.name, mimeType = attachment.mimeType, path = attachment.path, sizeBytes = file.length()))
+    }
+
+    suspend fun moveAttachmentsToFolder(ids: List<Long>, targetFolderId: Long) {
+        if (ids.isEmpty()) return
+        requireNotNull(database).folderAttachmentDao().moveToFolder(ids, targetFolderId)
     }
 
     suspend fun removeFolderAttachment(attachment: FolderAttachment) {

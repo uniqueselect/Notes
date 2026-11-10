@@ -199,7 +199,7 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
             res = run_adb(["shell", "monkey", "-p", PACKAGE_NAME, "-c", "android.intent.category.LAUNCHER", "1"])
             self.send_json({"status": "ok", "action": "clear_data", "result": res})
         elif path == "/api/rebuild":
-            self.handle_rebuild()
+            self.handle_rebuild(parse_qs(parsed.query), payload)
         elif path == "/api/deploy":
             self.handle_deploy(post_data)
         elif path == "/api/stop":
@@ -294,28 +294,33 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
         xml = run_adb(["shell", "cat", "/sdcard/window_dump.xml"], timeout=10)
         self.send_json({"status": "ok", "hierarchy": xml})
 
-    def handle_rebuild(self):
+    def handle_rebuild(self, query=None, payload=None):
         global build_in_progress, build_log
         if build_in_progress:
             self.send_json({"status": "busy", "message": "Build already in progress."})
             return
 
+        target_branch = "2.6.2"
+        if query and "branch" in query:
+            target_branch = query["branch"][0]
+        elif payload and isinstance(payload, dict) and "branch" in payload:
+            target_branch = str(payload["branch"])
+
         def rebuild_job():
             global build_in_progress, build_log
             build_in_progress = True
-            logging.info("Starting fast in-place rebuild with Gradle daemon...")
+            logging.info(f"Starting fast in-place rebuild with Gradle daemon on branch {target_branch}...")
             try:
-                gb = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
-                active_branch = gb.stdout.strip() if gb.returncode == 0 and gb.stdout.strip() else "2.6.1"
-                p1 = subprocess.run(["git", "pull", "origin", active_branch], capture_output=True, text=True, timeout=60)
-                build_log = f"=== Git Pull ===\n{p1.stdout}\n{p1.stderr}\n"
+                subprocess.run(["git", "fetch", "origin"], capture_output=True, timeout=60)
+                subprocess.run(["git", "checkout", target_branch], capture_output=True, timeout=30)
+                p1 = subprocess.run(["git", "pull", "origin", target_branch], capture_output=True, text=True, timeout=60)
+                build_log = f"=== Git Pull ({target_branch}) ===\n{p1.stdout}\n{p1.stderr}\n"
                 # Using daemon and build-cache for fast incremental builds
                 p2 = subprocess.run(["gradle", "--daemon", "--build-cache", ":app:assembleDebug"], capture_output=True, text=True, timeout=300)
                 build_log += f"=== Gradle AssembleDebug ===\n{p2.stdout}\n{p2.stderr}\n"
                 if p2.returncode == 0:
                     apk_path = "app/build/outputs/apk/debug/app-debug.apk"
                     if os.path.exists(apk_path):
-                        # Try fastdeploy if supported, fallback to standard install
                         inst = subprocess.run(["adb", "install", "-r", "--fastdeploy", apk_path], capture_output=True, text=True, timeout=60)
                         if inst.returncode != 0:
                             inst = subprocess.run(["adb", "install", "-r", apk_path], capture_output=True, text=True, timeout=60)
@@ -328,7 +333,7 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
                 build_in_progress = False
 
         threading.Thread(target=rebuild_job).start()
-        self.send_json({"status": "started", "message": "Incremental rebuild and redeploy started."})
+        self.send_json({"status": "started", "branch": target_branch, "message": f"Incremental rebuild and redeploy started on branch {target_branch}."})
 
     def handle_deploy(self, apk_bytes):
         temp_apk = "/tmp/uploaded_app.apk"
@@ -390,7 +395,14 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
   @keyframes blink {{ 0%, 100% {{ opacity: 1; }} 50% {{ opacity: 0.3; }} }}
 
   /* Screen Display Viewport */
-  #screen-container {{
+  #app-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    height: calc(100vh - 38px);
+    overflow: hidden;
+  }
+  #screen-container {
     flex: 1;
     display: flex;
     justify-content: center;
@@ -398,24 +410,45 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
     background: #010409;
     position: relative;
     overflow: hidden;
-    min-height: 180px;
-  }}
-  #screen-wrapper {{
+    min-height: 120px;
+    padding: 2px;
+  }
+  #screen-wrapper {
     position: relative;
-    display: inline-block;
-    max-width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100%;
     max-height: 100%;
-  }}
-  #android-screen {{
+    max-width: 100%;
+  }
+  #android-screen {
     display: block;
     max-width: 100%;
-    max-height: calc(100vh - 310px);
-    height: auto;
+    max-height: 100%;
+    width: auto;
+    height: 100%;
     object-fit: contain;
     user-select: none;
     border-radius: 4px;
     box-shadow: 0 4px 20px rgba(0,0,0,0.8);
-  }}
+  }
+  @media (min-width: 768px) {
+    #app-body {
+      flex-direction: row;
+    }
+    #screen-container {
+      flex: 1;
+      height: 100%;
+    }
+    #deck {
+      width: 390px;
+      height: 100%;
+      border-top: none;
+      border-left: 1px solid #30363d;
+      overflow-y: auto;
+    }
+  }
   #touch-overlay {{
     position: absolute;
     top: 0;
@@ -662,9 +695,13 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
 <body>
   <header>
     <div>Unique Select Notes <span style="font-weight:400;color:#8b949e;">Cloud Dev</span></div>
-    <div class="badge"><div class="pulse"></div> LIVE</div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button id="toggle-deck-btn" onclick="toggleDeck()" style="background:#21262d;border:1px solid #30363d;color:#c9d1d9;font-size:11px;padding:3px 8px;border-radius:4px;cursor:pointer;">📱 Max View</button>
+      <div class="badge"><div class="pulse"></div> LIVE</div>
+    </div>
   </header>
 
+  <div id="app-body">
   <div id="screen-container">
     <div id="screen-wrapper">
       <img id="android-screen" src="/stream?token={AUTH_TOKEN}" alt="Android Screen Stream">
@@ -698,14 +735,12 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
     <div id="touchpad-area">
       <div id="touchpad-surface">
         <div class="touchpad-grid"></div>
-        <span id="touchpad-label">Slide to move pointer · Tap to click</span>
+        <span id="touchpad-label">Slide to move pointer · Tap to click · Wheel to scroll</span>
       </div>
-      <div id="touchpad-scroll-zone">
-        <span>▲</span>
-        <span>S</span>
-        <span>C</span>
-        <span>R</span>
-        <span>▼</span>
+      <div id="touchpad-scroll-zone" style="display:flex;flex-direction:column;gap:4px;justify-content:space-between;padding:3px;width:52px;background:#161b22;border:1px solid #30363d;border-radius:10px;">
+        <button class="btn" onclick="quickScroll('up')" style="width:100%;flex:1;background:#21262d;border:1px solid #30363d;color:#58a6ff;font-size:16px;border-radius:6px;cursor:pointer;padding:0;" title="Scroll Up">▲</button>
+        <span style="font-size:9px;color:#8b949e;text-align:center;user-select:none;font-weight:600;">SCROLL</span>
+        <button class="btn" onclick="quickScroll('down')" style="width:100%;flex:1;background:#21262d;border:1px solid #30363d;color:#58a6ff;font-size:16px;border-radius:6px;cursor:pointer;padding:0;" title="Scroll Down">▼</button>
       </div>
     </div>
 
@@ -714,8 +749,8 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
       <button class="btn btn-primary" onclick="clickAtCursor()">👆 Tap (Click)</button>
       <button class="btn" id="btn-drag" onclick="toggleDrag()">✋ Drag: <span id="drag-txt">OFF</span></button>
       <button class="btn" onclick="sendKey(4)">◀ Back</button>
-      <button class="btn" onclick="quickScroll('down')">▼ Scroll</button>
-      <button class="btn" onclick="quickScroll('up')">▲ Scroll</button>
+      <button class="btn" onclick="quickScroll('up')" style="color:#58a6ff;">▲ Up</button>
+      <button class="btn" onclick="quickScroll('down')" style="color:#58a6ff;">▼ Down</button>
     </div>
 
     <!-- Quick Text Input -->
@@ -738,6 +773,7 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
       <button class="nav-btn" onclick="sendKey(3)" title="Home">○</button>
       <button class="nav-btn" onclick="sendKey(187)" title="Recents">▢</button>
     </div>
+  </div>
   </div>
 
   <div id="toast"></div>
@@ -1040,6 +1076,27 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
 
   function takeSnapshot() {{
     window.open('/api/screenshot?token=' + token, '_blank');
+  }}
+
+  // Mouse Wheel Scrolling on Trackpad and Screen
+  function handleWheel(e) {{
+    e.preventDefault();
+    if (Math.abs(e.deltaY) > 6) {{
+      quickScroll(e.deltaY > 0 ? 'down' : 'up');
+    }}
+  }}
+  tpSurface.addEventListener('wheel', handleWheel, {{ passive: false }});
+  overlay.addEventListener('wheel', handleWheel, {{ passive: false }});
+
+  let deckVisible = true;
+  function toggleDeck() {{
+    deckVisible = !deckVisible;
+    const d = document.getElementById('deck');
+    const btn = document.getElementById('toggle-deck-btn');
+    d.style.display = deckVisible ? 'flex' : 'none';
+    btn.textContent = deckVisible ? '📱 Max View' : '🎛️ Show Controls';
+    showToast(deckVisible ? 'Controls shown' : 'Maximized view active');
+    setTimeout(updateCursorVisual, 100);
   }}
 </script>
 </body>

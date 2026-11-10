@@ -36,4 +36,7 @@ interface FolderAttachmentDao {
     @Query("DELETE FROM folder_attachments WHERE folderId = :folderId")
     suspend fun deleteForFolder(folderId: Long)
 
+    @Query("UPDATE folder_attachments SET folderId = :newFolderId WHERE id IN (:ids)")
+    suspend fun moveToFolder(ids: List<Long>, newFolderId: Long)
+
 }

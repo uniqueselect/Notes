@@ -194,89 +194,146 @@ class BackupActivity : FragmentActivity() {
                             dialogWindow?.attributes = dialogWindow?.attributes?.apply { blurBehindRadius = if (dark) 34 else 26 } ?: return@SideEffect
                         }
                     }
-                    Card(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.92f), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }, style = MaterialTheme.typography.headlineSmall)
-                            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                if (!protected && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "PDF")) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("Include original attachments", style = MaterialTheme.typography.labelLarge)
-                                            Text("Packages the chosen document, note images, folder covers and files into a standard 7z archive.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        Switch(checked = includeAttachments, onCheckedChange = { includeAttachments = it })
-                                    }
-                                    if (includeAttachments) Text("Output: .7z · extract it with any file manager to access the selected TXT/MD/HTML/PDF and its original attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                }
-                                if (protected) {
-                                    Text("7z AES-256 · LZMA2 · one payload stream", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    Text("Standard password-protected 7z. Compatible archive managers request the password when extracting the encrypted payload.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("One generic JSON entry is visible in the header; note/folder names stay inside AES-256 encrypted data. Header encryption is not enabled.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("One LZMA2 payload stream · no split volumes. Advanced solid-block and compression-level controls are not exposed yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                if (exportFormat == "7Z" || (!protected && includeAttachments && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "PDF"))) {
-                                    HorizontalDivider()
-                                    Text("7z compression", fontWeight = FontWeight.SemiBold)
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Method", modifier = Modifier.weight(1f))
-                                        Box {
-                                            TextButton(onClick = { compressionMenu = true }) { Text(compressionMethod) }
-                                            DropdownMenu(expanded = compressionMenu, onDismissRequest = { compressionMenu = false }) {
-                                                listOf("LZMA2", "DEFLATE", "BZIP2", "COPY").forEach { method ->
-                                                    DropdownMenuItem(text = { Text(method) }, onClick = { compressionMethod = method; compressionMenu = false })
+                    Card(Modifier.fillMaxSize().padding(8.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(when { noteId != null -> "Backup This Note"; folderId != null -> "Backup This Folder"; noteIds != null -> "Export Selected Notes (${noteIds.size})"; folderIds != null -> "Export Selected Folders (${folderIds.size})"; else -> "Backup All Notes" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+
+                            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Export format", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                val exportFormats = listOf(
+                                    Triple("7Z", Icons.Default.FolderZip, "7-Zip clean archive"),
+                                    Triple("TXT", Icons.Default.Description, "Plain text"),
+                                    Triple("PDF", Icons.Default.PictureAsPdf, "Portable document"),
+                                    Triple("MARKDOWN", Icons.Default.Code, "Markdown"),
+                                    Triple("HTML", Icons.Default.Language, "Web document"),
+                                    Triple("JSON", Icons.Default.DataObject, "Structured data")
+                                ).filter { !protected || it.first == "7Z" }
+
+                                exportFormats.chunked(3).forEach { rowFormats ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        rowFormats.forEach { (format, icon, description) ->
+                                            Surface(
+                                                modifier = Modifier.weight(1f).clickable { exportFormat = format; status = "" },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (exportFormat == format) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                border = BorderStroke(1.dp, if (exportFormat == format) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                            ) {
+                                                Column(Modifier.padding(vertical = 8.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                                    Text(format, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                    Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                                 }
                                             }
                                         }
+                                        repeat(3 - rowFormats.size) { Spacer(Modifier.weight(1f)) }
                                     }
-                                    if (compressionMethod == "LZMA2") {
-                                        Text("LZMA2 preset: ${compressionLevel.toInt()} (0 = fastest, 9 = highest compression)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Slider(value = compressionLevel, onValueChange = { compressionLevel = it }, valueRange = 0f..9f, steps = 8)
+                                }
+
+                                OutlinedTextField(
+                                    value = exportName,
+                                    onValueChange = { exportName = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Export filename") },
+                                    placeholder = { Text("My_Notes.${outputExtension()}") },
+                                    singleLine = true
+                                )
+
+                                if (!protected && exportFormat in setOf("TXT", "MARKDOWN", "HTML", "PDF", "7Z")) {
+                                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))) {
+                                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text("Include all files & attachments", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                                Text("Clean file-manager archive. Notes saved as ${exportFormat.lowercase()}, folder structure preserved, no metadata JSON inside.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Switch(checked = includeAttachments, onCheckedChange = { includeAttachments = it })
+                                        }
                                     }
-                                    Text("Higher LZMA2 presets use more memory and may take longer to create or extract.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (noteId == null && folderId == null && noteIds == null && folderIds == null) {
-                                    Text("Full backup includes saved notes, drafts, folders, Hidden, Archive, Trash, covers and attachments.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                                if (protected) {
+                                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f), border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text("AES-256 Protected Archive", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                            Text("Standard 7z AES-256 encryption. Files and notes are packed into a clean archive.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        }
+                                    }
                                 }
-                                OutlinedTextField(value = exportName, onValueChange = { exportName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Export filename (include extension)") }, placeholder = { Text("My Notes.7z") }, singleLine = true, supportingText = { Text("The selected format controls file contents; your entered name is used for the saved file.") })
-                                Text("Backup type")
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(!protected, { if (!mustProtect && protectionCheckComplete) { protected = false; status = "" } }, enabled = !mustProtect && protectionCheckComplete); Text("Normal backup", Modifier.clickable(enabled = !mustProtect && protectionCheckComplete) { protected = false; status = "" }) }
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(protected, { protected = true; status = ""; exportFormat = "7Z" }); Text("Password-protected backup", Modifier.clickable { protected = true; status = ""; exportFormat = "7Z" }) }
-                                if (protected) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password (minimum 8 characters)") }, singleLine = true)
+
+                                Text("Archive encryption", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        modifier = Modifier.weight(1f).clickable(enabled = !mustProtect && protectionCheckComplete) { protected = false; status = "" },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (!protected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                        border = BorderStroke(1.dp, if (!protected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                    ) {
+                                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            RadioButton(!protected, { if (!mustProtect && protectionCheckComplete) { protected = false; status = "" } }, enabled = !mustProtect && protectionCheckComplete)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Normal", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    Surface(
+                                        modifier = Modifier.weight(1f).clickable { protected = true; status = ""; exportFormat = "7Z" },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (protected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                        border = BorderStroke(1.dp, if (protected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                    ) {
+                                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            RadioButton(protected, { protected = true; status = ""; exportFormat = "7Z" })
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("AES-256 Protected", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+
+                                if (protected) {
+                                    OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Archive password (minimum 8 characters)") }, singleLine = true)
+                                }
+
                                 if (!shareMode) {
-                                    HorizontalDivider()
-                                    Text("Save location")
-                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(destination == "saved", { destination = "saved"; status = "" }); Text("Saved Location", Modifier.clickable { destination = "saved"; status = "" }) }
-                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(destination == "different", { destination = "different"; status = "" }); Text("Different Location", Modifier.clickable { destination = "different"; status = "" }) }
-                                    Text("Saved folder: ${if (prefs.getString("backup_tree", null).isNullOrBlank()) "Not selected" else "Configured"}", style = MaterialTheme.typography.labelSmall)
-                                }
-                                if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.labelSmall, maxLines = 2)
-                            }
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Export format", fontWeight = FontWeight.SemiBold)
-                                val exportFormats = listOf(
-                                    Triple("JSON", Icons.Default.DataObject, "Structured data"),
-                                    Triple("TXT", Icons.Default.Description, "Plain text"),
-                                    Triple("MARKDOWN", Icons.Default.Code, "Markdown"),
-                                    Triple("HTML", Icons.Default.Language, "Web document"),
-                                    Triple("PDF", Icons.Default.PictureAsPdf, "Portable document"),
-                                    Triple("7Z", Icons.Default.FolderZip, "7-Zip archive")
-                                ).filter { (!protected || it.first == "7Z") && (it.first.contains(formatSearch, true) || it.third.contains(formatSearch, true)) }
-                                LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp, max = 250.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    items(exportFormats, key = { it.first }) { (format, icon, description) ->
-                                        Surface(Modifier.fillMaxWidth().clickable { exportFormat = format; status = "" }, shape = RoundedCornerShape(12.dp), color = if (exportFormat == format) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, border = BorderStroke(1.dp, if (exportFormat == format) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
-                                            Column(Modifier.padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)); Text(format, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1); Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    Text("Destination", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Surface(
+                                            modifier = Modifier.weight(1f).clickable { destination = "saved"; status = "" },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (destination == "saved") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(1.dp, if (destination == "saved") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                        ) {
+                                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(destination == "saved", { destination = "saved"; status = "" })
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Saved Location", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        Surface(
+                                            modifier = Modifier.weight(1f).clickable { destination = "different"; status = "" },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (destination == "different") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(1.dp, if (destination == "different") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                        ) {
+                                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(destination == "different", { destination = "different"; status = "" })
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Choose Folder", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
                                     }
                                 }
-                                OutlinedTextField(formatSearch, { formatSearch = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search formats") }, leadingIcon = { Icon(Icons.Default.Search, null) })
+
+                                if (status.isNotBlank()) {
+                                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)) {
+                                        Text(status, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { finish() }) { Text("Cancel") }
-                                TextButton(enabled = protectionCheckComplete && (!protected || password.length >= 8), onClick = {
+                                Spacer(Modifier.width(8.dp))
+                                Button(enabled = protectionCheckComplete && (!protected || password.length >= 8), onClick = {
                                     if (shareMode) shareToCache() else if (destination == "different") { pendingFolderPick = true; rememberPickedFolder = false; folderPicker.launch(null) } else chooseSavedLocation()
-                                }) { Text(if (shareMode) "Share" else "Continue") }
+                                }) { Text(if (shareMode) "Share Archive" else "Export Now") }
                             }
                         }
                     }

@@ -3,7 +3,7 @@ name: Build and Release APK
 on:
   workflow_dispatch:
   push:
-    branches: [ "2.6.1", "2.6", main, master ]
+    branches: [ "2.6.2", "2.6.1", "2.6", main, master ]
     tags: [ "v*" ]
     paths-ignore:
       - ".github/workflows/interactive-android.yml"

@@ -99,8 +99,8 @@ object RichNoteContent {
         val quoteBorder = if (isDark) "#626B78" else "#b0bec5"
         val quoteText = if (isDark) "#C4C9D2" else "#546e7a"
         val linkColor = if (isDark) "#A8CBE7" else "#008b9a"
-        return """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><style>
-            *{box-sizing:border-box}html,body{margin:0;padding:0;background:$bg;color:$text;font-family:Roboto,Arial,sans-serif;font-size:18px;line-height:1.55;min-height:100%;}body{padding:12px 2px 24px}#editor{min-height:100vh;outline:none;overflow-wrap:anywhere}#editor div[data-usn-rich=\"1\"] p:first-child:only-child:has(br:only-child):before{content:'Start writing note…';color:$placeholder;pointer-events:none}p{margin:0 0 12px}h1{font-size:1.65em;line-height:1.25}h2{font-size:1.35em;line-height:1.3}blockquote{border-left:4px solid $quoteBorder;margin:12px 0;padding:4px 0 4px 14px;color:$quoteText}ul,ol{padding-left:28px}a{color:$linkColor;text-decoration:underline}img{max-width:100%;height:auto}
+        return """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"><style>
+            *{box-sizing:border-box}html,body{margin:0;padding:0;background:$bg;color:$text;font-family:Roboto,Arial,sans-serif;font-size:18px;line-height:1.55;min-height:100%;}body{padding:12px 2px 24px}#editor{min-height:100vh;outline:none;overflow-wrap:anywhere}#editor div[data-usn-rich=\"1\"] p:first-child:only-child:has(br:only-child):before{content:'Start writing note…';color:$placeholder;pointer-events:none}p{margin:0 0 12px}h1{font-size:1.65em;line-height:1.25}h2{font-size:1.35em;line-height:1.3}blockquote{border-left:4px solid $quoteBorder;margin:12px 0;padding:4px 0 4px 14px;color:$quoteText}ul,ol{padding-left:28px}a{color:$linkColor;text-decoration:underline}img{display:block;width:100% !important;max-width:100% !important;height:auto !important;margin:12px 0;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,0.18);}
             </style></head><body><div id="editor" contenteditable="true" spellcheck="true">$safe</div><script>
             const e=document.getElementById('editor'); function notify(){USN.onChanged(e.innerHTML)}; e.addEventListener('input',notify); e.addEventListener('blur',notify);
             function cmd(c,v){e.focus();document.execCommand(c,false,v||null);notify()}; function setLink(u){cmd('createLink',u)}; function getHtml(){return e.innerHTML};
@@ -133,6 +133,8 @@ fun RichNoteEditorView(
                 settings.domStorageEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
+                settings.useWideViewPort = false
+                settings.loadWithOverviewMode = false
                 settings.defaultTextEncodingName = "UTF-8"
                 isVerticalScrollBarEnabled = true
                 webChromeClient = WebChromeClient()
