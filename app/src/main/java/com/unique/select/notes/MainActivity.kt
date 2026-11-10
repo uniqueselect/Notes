@@ -2056,9 +2056,9 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
 
                         TabRow(
                             selectedTabIndex = if (pinnedManagerMode == "NOTES") 0 else 1,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(12.dp)
+                            contentColor = MaterialTheme.colorScheme.primary
                         ) {
                             Tab(
                                 selected = pinnedManagerMode == "NOTES",
