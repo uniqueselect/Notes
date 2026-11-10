@@ -433,22 +433,22 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
     border-radius: 4px;
     box-shadow: 0 4px 20px rgba(0,0,0,0.8);
   }
-  @media (min-width: 768px) {
-    #app-body {
+  @media (min-width: 768px) {{
+    #app-body {{
       flex-direction: row;
-    }
-    #screen-container {
+    }}
+    #screen-container {{
       flex: 1;
       height: 100%;
-    }
-    #deck {
+    }}
+    #deck {{
       width: 390px;
       height: 100%;
       border-top: none;
       border-left: 1px solid #30363d;
       overflow-y: auto;
-    }
-  }
+    }}
+  }}
   #touch-overlay {{
     position: absolute;
     top: 0;
