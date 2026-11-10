@@ -269,7 +269,7 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
         self.send_json({
             "status": "online",
             "package": PACKAGE_NAME,
-            "version": "2.6.1",
+            "version": "2.6.2",
             "topActivity": top_line,
             "screen": {
                 "width": SCREEN_WIDTH,

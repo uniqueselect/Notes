@@ -1093,7 +1093,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                             onLetter = { letter -> val index = visibleFolders.indexOfFirst { it.name.trim().firstOrNull()?.uppercaseChar() == letter }; if (index >= 0) uiScope.launch { folderIconGridState.animateScrollToItem(index) } }
                         )
                     } else Box(Modifier.fillMaxSize()) {
-                        LazyColumn(state = folderListState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyColumn(state = folderListState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(visibleFolders, key = { _, folder -> folder.id }) { folderIndex, folder ->
                             FolderItemCard(folder, folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1), folder.id in selectedFolderIds, page, timeFormat, timeZoneId, horizontal = false, selectionCount = selectedFolderIds.size + vm.selectedIds.size + selectedAttachmentIds.size,
                                 noteCount = savedNoteCountsByFolder[folder.id] ?: 0, draftCount = draftNoteCountsByFolder[folder.id] ?: 0, subfolderCount = subfolderCountsByParent[folder.id] ?: 0, showProtectedCover = unlockedFolderPasswords.containsKey(folder.id) || unlockedFolderKeys.containsKey(folder.id),
@@ -1427,7 +1427,7 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                         }
                     }
                 else if (page != Page.FOLDERS && page != Page.PROTECTED_FOLDERS && page != Page.HIDDEN_FOLDERS && page != Page.PROTECTED_HIDDEN_FOLDERS && page != Page.ARCHIVE_FOLDERS && page != Page.PROTECTED_ARCHIVE_FOLDERS && page != Page.TRASH_FOLDERS && page != Page.PROTECTED_TRASH_FOLDERS) Box(Modifier.fillMaxSize()) {
-                    LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyColumn(state = noteListState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(childFolders, key = { _, folder -> "folder-${folder.id}" }) { folderIndex, folder ->
                         FolderItemCard(folder, folder.displayOrder.takeIf { it > 0 } ?: (folderIndex + 1), folder.id in selectedFolderIds, when (page) { Page.HIDDEN -> Page.HIDDEN_FOLDERS; Page.ARCHIVE -> Page.ARCHIVE_FOLDERS; Page.TRASH -> Page.TRASH_FOLDERS; else -> Page.FOLDERS }, timeFormat, timeZoneId, horizontal = false, selectionCount = selectedFolderIds.size + vm.selectedIds.size + selectedAttachmentIds.size,
                             noteCount = savedNoteCountsByFolder[folder.id] ?: 0, draftCount = draftNoteCountsByFolder[folder.id] ?: 0, subfolderCount = subfolderCountsByParent[folder.id] ?: 0, showProtectedCover = unlockedFolderPasswords.containsKey(folder.id) || unlockedFolderKeys.containsKey(folder.id),
@@ -1549,19 +1549,19 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                         val actionItems: List<SelectionActionItem> = when {
                             selectingAttachments -> listOf(
                                 SelectionActionItem("Share Files", Icons.Default.Share) { shareFolderAttachments(context, selectedAttachmentRecords); showSelectionActions = false },
-                                SelectionActionItem("Move to Root Folder", Icons.Default.FolderOff) { vm.moveAttachmentsToFolder(selectedAttachmentIds.toList(), 0L); selectedAttachmentIds = emptySet(); showSelectionActions = false },
+                                SelectionActionItem("Move to Root Folder", Icons.Default.FolderOff, isWide = true) { vm.moveAttachmentsToFolder(selectedAttachmentIds.toList(), 0L); selectedAttachmentIds = emptySet(); showSelectionActions = false },
                                 SelectionActionItem("Move to Folder...", Icons.Default.Folder) { bulkTargetFolder = null; bulkFolderDialog = true; showSelectionActions = false },
-                                SelectionActionItem("Remove Files", Icons.Default.Delete, isDestructive = true) { selectedAttachmentRecords.forEach { vm.removeFolderAttachment(it) }; selectedAttachmentIds = emptySet(); showSelectionActions = false }
+                                SelectionActionItem("Remove Files", Icons.Default.Delete, isDestructive = true, isWide = true) { selectedAttachmentRecords.forEach { vm.removeFolderAttachment(it) }; selectedAttachmentIds = emptySet(); showSelectionActions = false }
                             )
                             selectingFolders -> listOf(
                                 SelectionActionItem(if (folderTopAction) "Pin to Top" else "Unpin Top", Icons.Default.PushPin) { selectedFolderRecords.forEach { vm.setFolderPin(it, folderTopAction) }; showSelectionActions = false },
                                 SelectionActionItem(if (folderNotificationAction) "Pin Notification" else "Unpin Notification", if (folderNotificationAction) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff) { selectedFolderRecords.forEach { vm.setFolderNotificationPin(it, folderNotificationAction) }; showSelectionActions = false },
-                                SelectionActionItem(if (folderBothAction) "Pin Both" else "Unpin Both", Icons.Default.PushPin, Icons.Default.NotificationsActive) { selectedFolderRecords.forEach { vm.setFolderPin(it, folderBothAction); vm.setFolderNotificationPin(it, folderBothAction) }; showSelectionActions = false },
+                                SelectionActionItem(if (folderBothAction) "Pin Both" else "Unpin Both", Icons.Default.PushPin, Icons.Default.NotificationsActive, isWide = true) { selectedFolderRecords.forEach { vm.setFolderPin(it, folderBothAction); vm.setFolderNotificationPin(it, folderBothAction) }; showSelectionActions = false },
                                 SelectionActionItem("Timer", Icons.Default.Timer) { bulkTimerFolderIds = selectedFolderIds; showSelectionActions = false },
                                 SelectionActionItem("Export Archive", Icons.Default.Backup) { launchExportActivity(context, folderIds = selectedFolderIds, protectedDefault = folderTreeRequiresProtection(selectedFolderIds, folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection), shareMode = false); showSelectionActions = false },
                                 SelectionActionItem("Share Archive", Icons.Default.Share) { launchExportActivity(context, folderIds = selectedFolderIds, protectedDefault = folderTreeRequiresProtection(selectedFolderIds, folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection)); showSelectionActions = false },
                                 SelectionActionItem("Hide Folders", Icons.Default.VisibilityOff) { selectedFolderRecords.forEach { vm.hideFolder(it, true) }; selectedFolderIds = emptySet(); showSelectionActions = false },
-                                SelectionActionItem("Move to Root Folder", Icons.Default.FolderOff) { selectedFolderRecords.forEach { vm.moveFolderToParent(it.id, null) }; selectedFolderIds = emptySet(); showSelectionActions = false },
+                                SelectionActionItem("Move to Root Folder", Icons.Default.FolderOff, isWide = true) { selectedFolderRecords.forEach { vm.moveFolderToParent(it.id, null) }; selectedFolderIds = emptySet(); showSelectionActions = false },
                                 SelectionActionItem("Move to Parent...", Icons.Default.Folder) { 
                                     val selectedIds = selectedFolderRecords.map { it.id }.toSet()
                                     val roots = selectedFolderRecords.filter { folder ->
@@ -1574,11 +1574,11 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                     else { bulkMoveFolderIds = roots; bulkMoveFolderParentId = null; bulkMoveFoldersDialog = true }
                                     showSelectionActions = false
                                 },
-                                SelectionActionItem("Move to Protected Space", Icons.Default.Lock) { moveCopyFolderIds = selectedFolderIds; spaceCredentialAction = "MOVE_TO_PROTECTED"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false },
-                                SelectionActionItem("Copy to Protected Space", Icons.Default.EnhancedEncryption) { moveCopyFolderIds = selectedFolderIds; spaceCredentialAction = "COPY_TO_PROTECTED"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false },
-                                SelectionActionItem("Move to Normal Space", Icons.Default.LockOpen) { moveCopyFolderIds = selectedFolderIds; spaceCredentialAction = "MOVE_TO_NORMAL"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false },
-                                SelectionActionItem("Copy to Normal Space", Icons.Default.FileCopy) { moveCopyFolderIds = selectedFolderIds; spaceCredentialAction = "COPY_TO_NORMAL"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false },
-                                SelectionActionItem(if (selectedFolderIds.size > 1) "Delete All" else "Delete", Icons.Default.Delete, isDestructive = true) { pendingDeleteFolderIds = selectedFolderIds; bulkDeleteFoldersDialog = true; showSelectionActions = false }
+                                SelectionActionItem("Move to Protected Space", Icons.Default.Lock, isWide = true) { moveCopyFolderIds = selectedFolderIds; spaceCredentialAction = "MOVE_TO_PROTECTED"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false },
+                                SelectionActionItem("Copy to Protected Space", Icons.Default.EnhancedEncryption, isWide = true) { moveCopyFolderIds = selectedFolderIds; spaceCredentialAction = "COPY_TO_PROTECTED"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false },
+                                SelectionActionItem("Move to Normal Space", Icons.Default.LockOpen, isWide = true) { moveCopyFolderIds = selectedFolderIds; spaceCredentialAction = "MOVE_TO_NORMAL"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false },
+                                SelectionActionItem("Copy to Normal Space", Icons.Default.FileCopy, isWide = true) { moveCopyFolderIds = selectedFolderIds; spaceCredentialAction = "COPY_TO_NORMAL"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false },
+                                SelectionActionItem(if (selectedFolderIds.size > 1) "Delete All" else "Delete", Icons.Default.Delete, isDestructive = true, isWide = true) { pendingDeleteFolderIds = selectedFolderIds; bulkDeleteFoldersDialog = true; showSelectionActions = false }
                             )
                             else -> buildList {
                                 val noteTopAction = selectedNoteRecords.any { !it.pinnedToTop }
@@ -1586,39 +1586,49 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                 val noteBothAction = selectedNoteRecords.any { !it.pinnedToTop || !it.pinned }
                                 add(SelectionActionItem(if (noteTopAction) "Pin to Top" else "Unpin Top", Icons.Default.PushPin) { selectedNoteRecords.forEach { vm.pinToTop(it, noteTopAction) }; showSelectionActions = false })
                                 add(SelectionActionItem(if (noteNotificationAction) "Pin Notification" else "Unpin Notification", if (noteNotificationAction) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff) { selectedNoteRecords.forEach { vm.setNotificationPin(it, noteNotificationAction) }; showSelectionActions = false })
-                                add(SelectionActionItem(if (noteBothAction) "Pin Both" else "Unpin Both", Icons.Default.PushPin, Icons.Default.NotificationsActive) { selectedNoteRecords.forEach { vm.pinToTop(it, noteBothAction); vm.setNotificationPin(it, noteBothAction) }; showSelectionActions = false })
+                                add(SelectionActionItem(if (noteBothAction) "Pin Both" else "Unpin Both", Icons.Default.PushPin, Icons.Default.NotificationsActive, isWide = true) { selectedNoteRecords.forEach { vm.pinToTop(it, noteBothAction); vm.setNotificationPin(it, noteBothAction) }; showSelectionActions = false })
                                 add(SelectionActionItem("Timer", Icons.Default.Timer) { bulkTimerNoteIds = vm.selectedIds; showSelectionActions = false })
                                 add(SelectionActionItem("Export Archive", Icons.Default.Backup) { launchExportActivity(context, noteIds = vm.selectedIds, protectedDefault = selectedNoteRecords.any { it.isProtected || it.encrypted }, shareMode = false); showSelectionActions = false })
                                 add(SelectionActionItem("Share Archive", Icons.Default.Share) { launchExportActivity(context, noteIds = vm.selectedIds, protectedDefault = selectedNoteRecords.any { it.isProtected || it.encrypted }); showSelectionActions = false })
                                 add(SelectionActionItem("Hide Notes", Icons.Default.VisibilityOff) { selectedNoteRecords.forEach { vm.hide(it) }; vm.selectedIds = emptySet(); showSelectionActions = false })
-                                add(SelectionActionItem("Move to Root Folder", Icons.Default.FolderOff) { vm.moveToFolder(vm.selectedIds.toList(), null); vm.selectedIds = emptySet(); showSelectionActions = false })
+                                add(SelectionActionItem("Move to Root Folder", Icons.Default.FolderOff, isWide = true) { vm.moveToFolder(vm.selectedIds.toList(), null); vm.selectedIds = emptySet(); showSelectionActions = false })
                                 add(SelectionActionItem("Move to Folder...", Icons.Default.Folder) { moveCopyIsCopy = false; bulkTargetFolder = null; bulkFolderDialog = true; showSelectionActions = false })
                                 add(SelectionActionItem("Copy to Folder...", Icons.Default.ContentCopy) { moveCopyIsCopy = true; bulkTargetFolder = null; bulkFolderDialog = true; showSelectionActions = false })
-                                add(SelectionActionItem("Move to Protected Space", Icons.Default.Lock) { moveCopyNoteIds = vm.selectedIds; spaceCredentialAction = "MOVE_TO_PROTECTED"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false })
-                                add(SelectionActionItem("Copy to Protected Space", Icons.Default.EnhancedEncryption) { moveCopyNoteIds = vm.selectedIds; spaceCredentialAction = "COPY_TO_PROTECTED"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false })
-                                add(SelectionActionItem("Move to Normal Space", Icons.Default.LockOpen) { moveCopyNoteIds = vm.selectedIds; spaceCredentialAction = "MOVE_TO_NORMAL"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false })
-                                add(SelectionActionItem("Copy to Normal Space", Icons.Default.FileCopy) { moveCopyNoteIds = vm.selectedIds; spaceCredentialAction = "COPY_TO_NORMAL"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false })
+                                add(SelectionActionItem("Move to Protected Space", Icons.Default.Lock, isWide = true) { moveCopyNoteIds = vm.selectedIds; spaceCredentialAction = "MOVE_TO_PROTECTED"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false })
+                                add(SelectionActionItem("Copy to Protected Space", Icons.Default.EnhancedEncryption, isWide = true) { moveCopyNoteIds = vm.selectedIds; spaceCredentialAction = "COPY_TO_PROTECTED"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false })
+                                add(SelectionActionItem("Move to Normal Space", Icons.Default.LockOpen, isWide = true) { moveCopyNoteIds = vm.selectedIds; spaceCredentialAction = "MOVE_TO_NORMAL"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false })
+                                add(SelectionActionItem("Copy to Normal Space", Icons.Default.FileCopy, isWide = true) { moveCopyNoteIds = vm.selectedIds; spaceCredentialAction = "COPY_TO_NORMAL"; spaceCredentialInput = ""; showSpaceCredentialDialog = true; showSelectionActions = false })
                                 if (page == Page.TRASH) {
                                     add(SelectionActionItem("Restore", Icons.Default.Restore) { selectedNoteRecords.forEach { vm.restore(it) }; vm.selectedIds = emptySet(); showSelectionActions = false })
                                     add(SelectionActionItem("Archive", Icons.Default.Archive) { selectedNoteRecords.forEach { vm.restoreToArchive(it) }; vm.selectedIds = emptySet(); showSelectionActions = false })
-                                    add(SelectionActionItem("Delete Permanently", Icons.Default.DeleteForever, isDestructive = true) { pendingDeleteIds = vm.selectedIds; dangerousAction = "PURGE"; if (deleteRequiresAuth) beginDestructiveAuthentication("Delete Notes") else { selectedNoteRecords.forEach { vm.purge(it) }; vm.selectedIds = emptySet() }; showSelectionActions = false })
+                                    add(SelectionActionItem("Delete Permanently", Icons.Default.DeleteForever, isDestructive = true, isWide = true) { pendingDeleteIds = vm.selectedIds; dangerousAction = "PURGE"; if (deleteRequiresAuth) beginDestructiveAuthentication("Delete Notes") else { selectedNoteRecords.forEach { vm.purge(it) }; vm.selectedIds = emptySet() }; showSelectionActions = false })
                                 } else if (page == Page.ARCHIVE) {
                                     add(SelectionActionItem("Restore", Icons.Default.Restore) { selectedNoteRecords.forEach { vm.restore(it) }; vm.selectedIds = emptySet(); showSelectionActions = false })
-                                    add(SelectionActionItem("Move to Trash", Icons.Default.Delete, isDestructive = true) { selectedNoteRecords.forEach { vm.delete(it) }; vm.selectedIds = emptySet(); showSelectionActions = false })
+                                    add(SelectionActionItem("Move to Trash", Icons.Default.Delete, isDestructive = true, isWide = true) { selectedNoteRecords.forEach { vm.delete(it) }; vm.selectedIds = emptySet(); showSelectionActions = false })
                                 } else {
                                     add(SelectionActionItem("Archive", Icons.Default.Archive) { selectedNoteRecords.forEach { vm.archive(it) }; vm.selectedIds = emptySet(); showSelectionActions = false })
-                                    add(SelectionActionItem(if (vm.selectedIds.size > 1) "Delete All" else "Delete", Icons.Default.Delete, isDestructive = true) { pendingDeleteIds = vm.selectedIds; dangerousAction = "SELECTED"; if (deleteRequiresAuth) beginDestructiveAuthentication("Delete Notes") else { selectedNoteRecords.forEach { vm.delete(it) }; vm.selectedIds = emptySet() }; showSelectionActions = false })
+                                    add(SelectionActionItem(if (vm.selectedIds.size > 1) "Delete All" else "Delete", Icons.Default.Delete, isDestructive = true, isWide = true) { pendingDeleteIds = vm.selectedIds; dangerousAction = "SELECTED"; if (deleteRequiresAuth) beginDestructiveAuthentication("Delete Notes") else { selectedNoteRecords.forEach { vm.delete(it) }; vm.selectedIds = emptySet() }; showSelectionActions = false })
                                 }
                             }
                         }
                         Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            actionItems.chunked(2).forEach { rowItems ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    rowItems.forEach { item ->
-                                        SelectionBlockTile(item, Modifier.weight(1f))
-                                    }
-                                    if (rowItems.size == 1) {
-                                        Spacer(Modifier.weight(1f))
+                            var aIdx = 0
+                            while (aIdx < actionItems.size) {
+                                val item = actionItems[aIdx]
+                                if (item.isWide) {
+                                    SelectionBlockTile(item, Modifier.fillMaxWidth())
+                                    aIdx++
+                                } else {
+                                    val next = actionItems.getOrNull(aIdx + 1)
+                                    if (next != null && !next.isWide) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            SelectionBlockTile(item, Modifier.weight(1f))
+                                            SelectionBlockTile(next, Modifier.weight(1f))
+                                        }
+                                        aIdx += 2
+                                    } else {
+                                        SelectionBlockTile(item, Modifier.fillMaxWidth())
+                                        aIdx++
                                     }
                                 }
                             }
@@ -3187,18 +3197,19 @@ private fun FastScrollRails(
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 2.dp)
+                .padding(start = 3.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                tonalElevation = 4.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
+                tonalElevation = 6.dp,
+                shadowElevation = 3.dp,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
             ) {
                 Column(
                     modifier = Modifier
-                        .width(26.dp)
-                        .padding(vertical = 4.dp)
+                        .width(22.dp)
+                        .padding(vertical = 3.dp)
                         .pointerInput(numbers) {
                             detectVerticalDragGestures(
                                 onDragStart = { offset ->
@@ -3223,15 +3234,26 @@ private fun FastScrollRails(
                             )
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceEvenly
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     numbers.forEach { digit ->
-                        Text(
-                            text = digit.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (activeNumber == digit) FontWeight.ExtraBold else FontWeight.Medium),
-                            color = if (activeNumber == digit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 1.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { onNumber(digit); activeNumber = digit }
+                                .background(if (activeNumber == digit) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = digit.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = if (activeNumber == digit) FontWeight.Black else FontWeight.Bold
+                                ),
+                                color = if (activeNumber == digit) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -3240,7 +3262,7 @@ private fun FastScrollRails(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .offset(x = 34.dp, y = ((numberTouchY - 22.dp.value).dp))
+                        .offset(x = 30.dp, y = ((numberTouchY - 22.dp.value).dp))
                         .size(44.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
@@ -3262,18 +3284,19 @@ private fun FastScrollRails(
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 2.dp)
+                .padding(end = 3.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                tonalElevation = 4.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
+                tonalElevation = 6.dp,
+                shadowElevation = 3.dp,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
             ) {
                 Column(
                     modifier = Modifier
-                        .width(26.dp)
-                        .padding(vertical = 3.dp)
+                        .width(22.dp)
+                        .padding(vertical = 2.dp)
                         .pointerInput(letters) {
                             detectVerticalDragGestures(
                                 onDragStart = { offset ->
@@ -3298,18 +3321,27 @@ private fun FastScrollRails(
                             )
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceEvenly
+                    verticalArrangement = Arrangement.spacedBy(0.5.dp)
                 ) {
                     letters.forEach { letter ->
-                        Text(
-                            text = letter.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontWeight = if (activeLetter == letter) FontWeight.ExtraBold else FontWeight.Medium
-                            ),
-                            color = if (activeLetter == letter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 0.5.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = 18.dp, height = 11.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .clickable { onLetter(letter); activeLetter = letter }
+                                .background(if (activeLetter == letter) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = letter.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.sp,
+                                    lineHeight = 9.sp,
+                                    fontWeight = if (activeLetter == letter) FontWeight.Black else FontWeight.Bold
+                                ),
+                                color = if (activeLetter == letter) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -3318,7 +3350,7 @@ private fun FastScrollRails(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .offset(x = (-34).dp, y = ((letterTouchY - 22.dp.value).dp))
+                        .offset(x = (-30).dp, y = ((letterTouchY - 22.dp.value).dp))
                         .size(44.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
@@ -3607,6 +3639,7 @@ data class SelectionActionItem(
     val icon: ImageVector,
     val icon2: ImageVector? = null,
     val isDestructive: Boolean = false,
+    val isWide: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -3614,13 +3647,13 @@ data class SelectionActionItem(
 private fun SelectionBlockTile(item: SelectionActionItem, modifier: Modifier = Modifier) {
     val tint = if (item.isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Surface(
-        modifier = modifier.heightIn(min = 52.dp).clickable(onClick = item.onClick),
+        modifier = modifier.heightIn(min = 46.dp).clickable(onClick = item.onClick),
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (item.isDestructive) MaterialTheme.colorScheme.error.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+        color = if (item.isDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (item.isDestructive) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
         ) {
@@ -3631,14 +3664,14 @@ private fun SelectionBlockTile(item: SelectionActionItem, modifier: Modifier = M
                     Icon(item.icon2, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 text = item.label,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = if (item.isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                softWrap = false
             )
         }
     }
