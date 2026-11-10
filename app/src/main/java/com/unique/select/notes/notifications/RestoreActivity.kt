@@ -6,6 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -77,7 +80,7 @@ class RestoreActivity : FragmentActivity() {
                                     Text("Archive action", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                                     Surface(Modifier.fillMaxWidth().clickable { archiveMode = "EXTRACT_ROOT" }, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), color = if (archiveMode == "EXTRACT_ROOT") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))) {
                                         Row(Modifier.padding(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            RadioButton(archiveMode == "EXTRACT_ROOT", { archiveMode = "EXTRACT_ROOT" })
+                                            RadioButton(selected = archiveMode == "EXTRACT_ROOT", onClick = { archiveMode = "EXTRACT_ROOT" })
                                             Spacer(Modifier.width(8.dp))
                                             Column {
                                                 Text("Uncompress to Root", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -88,7 +91,7 @@ class RestoreActivity : FragmentActivity() {
                                     Surface(Modifier.fillMaxWidth().clickable { archiveMode = "EXTRACT_FOLDER" }, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), color = if (archiveMode == "EXTRACT_FOLDER") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))) {
                                         Column(Modifier.padding(10.dp)) {
                                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                                RadioButton(archiveMode == "EXTRACT_FOLDER", { archiveMode = "EXTRACT_FOLDER" })
+                                                RadioButton(selected = archiveMode == "EXTRACT_FOLDER", onClick = { archiveMode = "EXTRACT_FOLDER" })
                                                 Spacer(Modifier.width(8.dp))
                                                 Text("Uncompress into Folder", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                                             }
@@ -100,7 +103,7 @@ class RestoreActivity : FragmentActivity() {
                                     }
                                     Surface(Modifier.fillMaxWidth().clickable { archiveMode = "IMPORT_ATTACHMENT" }, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), color = if (archiveMode == "IMPORT_ATTACHMENT") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))) {
                                         Row(Modifier.padding(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            RadioButton(archiveMode == "IMPORT_ATTACHMENT", { archiveMode = "IMPORT_ATTACHMENT" })
+                                            RadioButton(selected = archiveMode == "IMPORT_ATTACHMENT", onClick = { archiveMode = "IMPORT_ATTACHMENT" })
                                             Spacer(Modifier.width(8.dp))
                                             Column {
                                                 Text("Import as-is (File Attachment)", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -123,10 +126,8 @@ class RestoreActivity : FragmentActivity() {
                                             if (archivePath != null && archiveMode == "IMPORT_ATTACHMENT") {
                                                 withContext(Dispatchers.IO) {
                                                     val file = File(archivePath!!)
-                                                    val stored = com.unique.select.notes.attachments.AttachmentStorage.saveEncryptedBytes(this@RestoreActivity, file.readBytes(), "imported-archive")
-                                                    if (stored != null) {
-                                                        repo.addFolderAttachment(0L, com.unique.select.notes.attachments.AttachmentStorage.StoredFile(file.name, file.length(), "application/x-7z-compressed", stored))
-                                                    }
+                                                    val storedPath = com.unique.select.notes.attachments.AttachmentStorage.saveEncryptedBytes(this@RestoreActivity, file.readBytes(), "imported-archive")
+                                                    repo.addFolderAttachment(0L, com.unique.select.notes.attachments.AttachmentStorage.StoredFile(storedPath, file.name, "application/x-7z-compressed"))
                                                 }
                                                 message = "Archive imported as attachment."
                                             } else {

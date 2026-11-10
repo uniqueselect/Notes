@@ -1120,7 +1120,8 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                 onTimer = { timerFolderTarget = folder },
                                 onBackup = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection), shareMode = false) },
                                 onShare = { launchExportActivity(context, folderId = folder.id, protectedDefault = folderTreeRequiresProtection(setOf(folder.id), folders + hiddenFolders + archivedFolders + trashFolders, allNotesForProtection)) }, onMove = { moveFolderTarget = folder; moveFolderParentId = null; moveFolderDialog = true }, onActions = { showSelectionActions = true })
-                            if (rootFiles.isNotEmpty()) {
+                        }
+                        if (rootFiles.isNotEmpty()) {
                                 item(key = "root-files-header") {
                                     Surface(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1175,7 +1176,6 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                     }
                                 }
                             }
-                        }
                         }
                         FastScrollRails(
                             onNumber = { digit -> val index = visibleFolders.indexOfFirst { it.displayOrder.toString().startsWith(digit) || (it.name.firstOrNull()?.isDigit() == true && it.name.first() == digit) }; if (index >= 0) uiScope.launch { folderListState.animateScrollToItem(index) } },
