@@ -750,13 +750,16 @@ fun UniqueSelectNotesApp(vm: NotesViewModel) {
                                     }) {
                                         Text("Clear")
                                     }
-                                    Button(onClick = {
-                                        exportFormatSearch = ""
-                                        showSelectionActions = true
-                                    }) {
+                                    Button(
+                                        onClick = {
+                                            exportFormatSearch = ""
+                                            showSelectionActions = true
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
                                         Icon(Icons.Default.MoreVert, null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Actions")
+                                        Spacer(Modifier.width(2.dp))
+                                        Text("Actions", maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
