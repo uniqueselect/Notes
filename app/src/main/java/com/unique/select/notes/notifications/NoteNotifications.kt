@@ -112,13 +112,16 @@ object NoteNotifications {
             val stamp = SimpleDateFormat(timePattern, Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timePrefs.getString("time_zone", java.util.TimeZone.getDefault().id)) }.format(Date(note.updatedAt))
             val locationLabel = when { note.deletedAt != null -> "Trash"; note.archived -> "Archive"; note.hidden -> "Hidden"; else -> "Notes" }
             val safeTitle = if (protected) "Protected note · $locationLabel" else "${note.title.ifBlank { "Unique Select Notes" }} · $locationLabel"
+            val now = System.currentTimeMillis()
+            val hasActiveCountdown = note.expiresAt != null && note.expiresAt > now
             val timerLabel = note.expiresAt?.let { expiry ->
                 val timerStamp = SimpleDateFormat(if (timePrefs.getString("time_format", "12") == "24") "EEE, dd MMM yyyy · HH:mm" else "EEEE, dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timePrefs.getString("time_zone", java.util.TimeZone.getDefault().id)) }.format(Date(expiry))
-                "Timer: ${note.expireAction?.lowercase(Locale.ROOT)} · $timerStamp"
+                val prefix = if (hasActiveCountdown) "⏳ Timer" else "Timer"
+                "$prefix: ${note.expireAction?.lowercase(Locale.ROOT)} · $timerStamp"
             }
             val safeBody = if (protected) "Open Unique Select Notes and unlock this note or its folder." else RichNoteContent.plainText(note.content).ifBlank { "Pinned note" }
             val notificationText = listOf(safeBody, timerLabel, "Updated: $stamp").filterNotNull().joinToString(" · ")
-            val notification = NotificationCompat.Builder(context, PINNED_CHANNEL)
+            val notificationBuilder = NotificationCompat.Builder(context, PINNED_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
                 .setContentTitle(safeTitle)
                 .setContentText(notificationText)
@@ -130,7 +133,15 @@ object NoteNotifications {
                 .addAction(android.R.drawable.ic_menu_save, "Backup This Note", backup)
                 .addAction(android.R.drawable.ic_menu_save, "Backup All", backupAll)
                 .addAction(android.R.drawable.ic_menu_delete, "Remove", remove)
-                .build()
+
+            if (hasActiveCountdown) {
+                notificationBuilder
+                    .setWhen(note.expiresAt!!)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+                    .setShowWhen(true)
+            }
+            val notification = notificationBuilder.build()
             manager.notify("unique-select-note-${note.id}", 0, notification)
         }
 
@@ -145,12 +156,15 @@ object NoteNotifications {
             val locationLabel = when { folder.deletedAt != null -> "Trash"; folder.archived -> "Archive"; folder.hidden -> "Hidden"; else -> "Folders" }
             val title = if (folder.encrypted) "Protected folder · $locationLabel" else "${folder.name} · $locationLabel"
             val timePrefs = context.getSharedPreferences("unique_select_settings", Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val hasActiveCountdown = folder.expiresAt != null && folder.expiresAt > now
             val timerLabel = folder.expiresAt?.let { expiry ->
                 val timerStamp = SimpleDateFormat(if (timePrefs.getString("time_format", "12") == "24") "EEE, dd MMM yyyy · HH:mm" else "EEEE, dd MMM yyyy · hh:mm a", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone(timePrefs.getString("time_zone", java.util.TimeZone.getDefault().id)) }.format(Date(expiry))
-                "Timer: ${folder.expireAction?.lowercase(Locale.ROOT)} · $timerStamp"
+                val prefix = if (hasActiveCountdown) "⏳ Timer" else "Timer"
+                "$prefix: ${folder.expireAction?.lowercase(Locale.ROOT)} · $timerStamp"
             }
             val body = if (folder.encrypted) "Unlock Unique Select Notes to view this folder · $count items" else "$count items · Pinned folder"
-            val notification = NotificationCompat.Builder(context, FOLDER_PINNED_CHANNEL)
+            val notificationBuilder = NotificationCompat.Builder(context, FOLDER_PINNED_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_agenda)
                 .setContentTitle(title)
                 .setContentText(listOf(body, timerLabel).filterNotNull().joinToString(" · "))
@@ -160,7 +174,15 @@ object NoteNotifications {
                 .setOnlyAlertOnce(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Unpin", unpin)
-                .build()
+
+            if (hasActiveCountdown) {
+                notificationBuilder
+                    .setWhen(folder.expiresAt!!)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+                    .setShowWhen(true)
+            }
+            val notification = notificationBuilder.build()
             manager.notify("unique-select-folder-${folder.id}", 0, notification)
         }
     }

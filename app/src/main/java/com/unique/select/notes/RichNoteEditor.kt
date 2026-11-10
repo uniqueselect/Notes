@@ -91,10 +91,16 @@ object RichNoteContent {
 
     private fun escape(value: String): String = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
-    fun document(content: String): String {
+    fun document(content: String, isDark: Boolean = false): String {
         val safe = toEditorHtml(content)
+        val bg = if (isDark) "#151219" else "#ffffff"
+        val text = if (isDark) "#E7E0E8" else "#263238"
+        val placeholder = if (isDark) "#938D99" else "#78909c"
+        val quoteBorder = if (isDark) "#626B78" else "#b0bec5"
+        val quoteText = if (isDark) "#C4C9D2" else "#546e7a"
+        val linkColor = if (isDark) "#A8CBE7" else "#008b9a"
         return """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><style>
-            *{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#263238;font-family:Roboto,Arial,sans-serif;font-size:18px;line-height:1.55;min-height:100%;}body{padding:12px 2px 24px}#editor{min-height:100vh;outline:none;overflow-wrap:anywhere}#editor div[data-usn-rich=\"1\"] p:first-child:only-child:has(br:only-child):before{content:'Start creating your post…';color:#78909c;pointer-events:none}p{margin:0 0 12px}h1{font-size:1.65em;line-height:1.25}h2{font-size:1.35em;line-height:1.3}blockquote{border-left:4px solid #b0bec5;margin:12px 0;padding:4px 0 4px 14px;color:#546e7a}ul,ol{padding-left:28px}a{color:#008b9a;text-decoration:underline}img{max-width:100%;height:auto}
+            *{box-sizing:border-box}html,body{margin:0;padding:0;background:$bg;color:$text;font-family:Roboto,Arial,sans-serif;font-size:18px;line-height:1.55;min-height:100%;}body{padding:12px 2px 24px}#editor{min-height:100vh;outline:none;overflow-wrap:anywhere}#editor div[data-usn-rich=\"1\"] p:first-child:only-child:has(br:only-child):before{content:'Start writing note…';color:$placeholder;pointer-events:none}p{margin:0 0 12px}h1{font-size:1.65em;line-height:1.25}h2{font-size:1.35em;line-height:1.3}blockquote{border-left:4px solid $quoteBorder;margin:12px 0;padding:4px 0 4px 14px;color:$quoteText}ul,ol{padding-left:28px}a{color:$linkColor;text-decoration:underline}img{max-width:100%;height:auto}
             </style></head><body><div id="editor" contenteditable="true" spellcheck="true">$safe</div><script>
             const e=document.getElementById('editor'); function notify(){USN.onChanged(e.innerHTML)}; e.addEventListener('input',notify); e.addEventListener('blur',notify);
             function cmd(c,v){e.focus();document.execCommand(c,false,v||null);notify()}; function setLink(u){cmd('createLink',u)}; function getHtml(){return e.innerHTML};
@@ -109,13 +115,20 @@ private class RichEditorBridge(private val onChanged: (String) -> Unit) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun RichNoteEditorView(initialHtml: String, onHtmlChanged: (String) -> Unit, onWebViewReady: (WebView) -> Unit, modifier: Modifier = Modifier) {
+fun RichNoteEditorView(
+    initialHtml: String,
+    isDark: Boolean,
+    onHtmlChanged: (String) -> Unit,
+    onWebViewReady: (WebView) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val bridge = remember(onHtmlChanged) { RichEditorBridge(onHtmlChanged) }
     AndroidView(
         modifier = modifier.fillMaxSize(),
         factory = { context: Context ->
             WebView(context).apply {
-                setBackgroundColor(android.graphics.Color.WHITE)
+                val desiredBg = if (isDark) 0xFF151219.toInt() else android.graphics.Color.WHITE
+                setBackgroundColor(desiredBg)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = false
                 settings.allowFileAccess = false
@@ -134,9 +147,12 @@ fun RichNoteEditorView(initialHtml: String, onHtmlChanged: (String) -> Unit, onW
                         return true
                     }
                 }
-                loadDataWithBaseURL("https://appassets.androidplatform.net/", RichNoteContent.document(initialHtml), "text/html", "UTF-8", null)
+                loadDataWithBaseURL("https://appassets.androidplatform.net/", RichNoteContent.document(initialHtml, isDark), "text/html", "UTF-8", null)
             }
         },
-        update = { }
+        update = { webView ->
+            val desiredBg = if (isDark) 0xFF151219.toInt() else android.graphics.Color.WHITE
+            webView.setBackgroundColor(desiredBg)
+        }
     )
 }

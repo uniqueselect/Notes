@@ -391,6 +391,305 @@ class NoteRepository(
         }
     }
 
+    suspend fun copyToFolder(ids: List<Long>, folderId: Long?, targetPassword: CharArray? = null, sourcePasswords: Map<Long, CharArray> = emptyMap()) {
+        val db = requireNotNull(database) { "Transactional database access is required to copy notes." }
+        db.withTransaction {
+            val folders = requireNotNull(folderDao)
+            val target = folderId?.let { folders.getById(it) }
+            val targetKey = if (target?.encrypted == true) {
+                pendingFolderKeys[target.id] ?: run {
+                    require(targetPassword != null && target.salt != null && target.passwordHash != null) { "Unlock the destination folder first." }
+                    require(CredentialHasher.verify(targetPassword, target.passwordHash)) { "Incorrect destination folder password." }
+                    rememberFolderPassword(target.id, targetPassword)
+                    FolderCrypto.deriveKey(targetPassword, target.salt)
+                }
+            } else null
+            ids.forEach { id ->
+                val note = dao.getById(id) ?: return@forEach
+                var title = note.title
+                var content = note.content
+                if (note.encrypted) {
+                    val source = note.folderId?.let { folders.getById(it) } ?: error("The source encrypted folder no longer exists.")
+                    val sourceKey = pendingFolderKeys[source.id] ?: run {
+                        val sourcePassword = sourcePasswords[source.id] ?: pendingFolderPasswords[source.id] ?: error("The source folder must be unlocked.")
+                        FolderCrypto.deriveKey(sourcePassword, requireNotNull(source.salt))
+                    }
+                    title = FolderCrypto.decrypt(title, sourceKey)
+                    content = FolderCrypto.decrypt(content, sourceKey)
+                }
+                if (note.isProtected) {
+                    val noteKey = pendingNoteKeys[note.id] ?: error("Unlock this protected note before copying it.")
+                    title = FolderCrypto.decrypt(title, noteKey)
+                    content = FolderCrypto.decrypt(content, noteKey)
+                }
+                if (targetKey != null) {
+                    title = FolderCrypto.encrypt(title, targetKey)
+                    content = FolderCrypto.encrypt(content, targetKey)
+                }
+                val clone = note.copy(
+                    id = 0,
+                    title = title,
+                    content = content,
+                    folderId = folderId,
+                    encrypted = target?.encrypted == true,
+                    isProtected = false,
+                    protectionMethod = "PASSWORD",
+                    protectionHash = null,
+                    protectionSalt = null,
+                    biometricWrappedKey = null,
+                    biometricKeyAlias = null,
+                    hidden = false,
+                    archived = false,
+                    deletedAt = null,
+                    isDraft = false,
+                    expiresAt = null,
+                    expireAction = null,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
+                    displayOrder = 1
+                )
+                dao.insert(clone)
+            }
+        }
+    }
+
+    suspend fun moveToProtectedSpace(noteIds: List<Long>, credential: CharArray, method: String = "PASSWORD") {
+        val db = requireNotNull(database) { "Database required." }
+        db.withTransaction {
+            val salt = FolderCrypto.newSalt()
+            val hash = CredentialHasher.encode(credential)
+            val key = FolderCrypto.deriveKey(credential, salt)
+            noteIds.forEach { id ->
+                val note = dao.getById(id) ?: return@forEach
+                var title = note.title
+                var content = note.content
+                if (note.isProtected) {
+                    val oldKey = pendingNoteKeys[note.id]
+                    if (oldKey != null) {
+                        title = FolderCrypto.decrypt(title, oldKey)
+                        content = FolderCrypto.decrypt(content, oldKey)
+                    }
+                }
+                title = FolderCrypto.encrypt(title, key)
+                content = FolderCrypto.encrypt(content, key)
+                val protected = note.copy(
+                    title = title,
+                    content = content,
+                    isProtected = true,
+                    protectionMethod = method,
+                    protectionHash = hash,
+                    protectionSalt = salt,
+                    encrypted = false,
+                    folderId = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+                pendingNoteKeys[note.id] = key
+                dao.update(protected)
+            }
+        }
+    }
+
+    suspend fun moveToNormalSpace(noteIds: List<Long>, credential: CharArray) {
+        val db = requireNotNull(database) { "Database required." }
+        db.withTransaction {
+            noteIds.forEach { id ->
+                val note = dao.getById(id) ?: return@forEach
+                if (note.isProtected && note.protectionSalt != null && note.protectionHash != null) {
+                    require(CredentialHasher.verify(credential, note.protectionHash)) { "Incorrect password or PIN." }
+                    val key = FolderCrypto.deriveKey(credential, note.protectionSalt)
+                    val title = FolderCrypto.decrypt(note.title, key)
+                    val content = FolderCrypto.decrypt(note.content, key)
+                    val normal = note.copy(
+                        title = title,
+                        content = content,
+                        isProtected = false,
+                        protectionMethod = "PASSWORD",
+                        protectionHash = null,
+                        protectionSalt = null,
+                        biometricWrappedKey = null,
+                        biometricKeyAlias = null,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    pendingNoteKeys.remove(note.id)
+                    dao.update(normal)
+                }
+            }
+        }
+    }
+
+    suspend fun copyToProtectedSpace(noteIds: List<Long>, credential: CharArray, method: String = "PASSWORD") {
+        val db = requireNotNull(database) { "Database required." }
+        db.withTransaction {
+            val salt = FolderCrypto.newSalt()
+            val hash = CredentialHasher.encode(credential)
+            val key = FolderCrypto.deriveKey(credential, salt)
+            noteIds.forEach { id ->
+                val note = dao.getById(id) ?: return@forEach
+                var title = note.title
+                var content = note.content
+                if (note.isProtected && note.protectionSalt != null) {
+                    val oldKey = pendingNoteKeys[note.id] ?: FolderCrypto.deriveKey(credential, note.protectionSalt)
+                    title = FolderCrypto.decrypt(title, oldKey)
+                    content = FolderCrypto.decrypt(content, oldKey)
+                }
+                val encTitle = FolderCrypto.encrypt(title, key)
+                val encContent = FolderCrypto.encrypt(content, key)
+                val protectedClone = note.copy(
+                    id = 0,
+                    title = encTitle,
+                    content = encContent,
+                    isProtected = true,
+                    protectionMethod = method,
+                    protectionHash = hash,
+                    protectionSalt = salt,
+                    encrypted = false,
+                    folderId = null,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+                val newId = dao.insert(protectedClone)
+                pendingNoteKeys[newId] = key
+            }
+        }
+    }
+
+    suspend fun copyToNormalSpace(noteIds: List<Long>, credential: CharArray) {
+        val db = requireNotNull(database) { "Database required." }
+        db.withTransaction {
+            noteIds.forEach { id ->
+                val note = dao.getById(id) ?: return@forEach
+                if (note.isProtected && note.protectionSalt != null && note.protectionHash != null) {
+                    require(CredentialHasher.verify(credential, note.protectionHash)) { "Incorrect password or PIN." }
+                    val key = FolderCrypto.deriveKey(credential, note.protectionSalt)
+                    val title = FolderCrypto.decrypt(note.title, key)
+                    val content = FolderCrypto.decrypt(note.content, key)
+                    val normalClone = note.copy(
+                        id = 0,
+                        title = title,
+                        content = content,
+                        isProtected = false,
+                        protectionMethod = "PASSWORD",
+                        protectionHash = null,
+                        protectionSalt = null,
+                        biometricWrappedKey = null,
+                        biometricKeyAlias = null,
+                        createdAt = System.currentTimeMillis(),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    dao.insert(normalClone)
+                }
+            }
+        }
+    }
+
+    suspend fun moveFolderToProtectedSpace(folderId: Long, credential: CharArray, method: String = "PASSWORD") {
+        encryptFolders(setOf(folderId), credential, method)
+    }
+
+    suspend fun moveFolderToNormalSpace(folderId: Long, credential: CharArray) {
+        val db = requireNotNull(database) { "Database required." }
+        db.withTransaction {
+            val folders = requireNotNull(folderDao)
+            val folder = folders.getById(folderId) ?: return@withTransaction
+            if (folder.encrypted && folder.salt != null && folder.passwordHash != null) {
+                require(CredentialHasher.verify(credential, folder.passwordHash)) { "Incorrect password or PIN." }
+                val key = FolderCrypto.deriveKey(credential, folder.salt)
+                dao.allForBackup().filter { it.folderId == folderId && it.encrypted }.forEach { note ->
+                    val plainTitle = FolderCrypto.decrypt(note.title, key)
+                    val plainContent = FolderCrypto.decrypt(note.content, key)
+                    dao.update(note.copy(title = plainTitle, content = plainContent, encrypted = false, updatedAt = System.currentTimeMillis()))
+                }
+                folders.update(folder.copy(encrypted = false, passwordHash = null, salt = null, updatedAt = System.currentTimeMillis()))
+                forgetFolderPassword(folderId)
+                forgetFolderKey(folderId)
+            }
+        }
+    }
+
+    suspend fun copyFolderToProtectedSpace(folderId: Long, credential: CharArray, method: String = "PASSWORD") {
+        val db = requireNotNull(database) { "Database required." }
+        db.withTransaction {
+            val folders = requireNotNull(folderDao)
+            val folder = folders.getById(folderId) ?: return@withTransaction
+            val salt = FolderCrypto.newSalt()
+            val hash = CredentialHasher.encode(credential)
+            val key = FolderCrypto.deriveKey(credential, salt)
+            val newFolder = folder.copy(
+                id = 0,
+                name = "${folder.name} (Protected)",
+                encrypted = true,
+                authMethod = method,
+                passwordHash = hash,
+                salt = salt,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            val newFolderId = folders.insert(newFolder)
+            pendingFolderKeys[newFolderId] = key
+            dao.allForBackup().filter { it.folderId == folderId }.forEach { note ->
+                var title = note.title
+                var content = note.content
+                if (note.encrypted && folder.salt != null) {
+                    val oldKey = pendingFolderKeys[folderId] ?: FolderCrypto.deriveKey(credential, folder.salt)
+                    title = FolderCrypto.decrypt(title, oldKey)
+                    content = FolderCrypto.decrypt(content, oldKey)
+                }
+                val encTitle = FolderCrypto.encrypt(title, key)
+                val encContent = FolderCrypto.encrypt(content, key)
+                val cloneNote = note.copy(
+                    id = 0,
+                    title = encTitle,
+                    content = encContent,
+                    folderId = newFolderId,
+                    encrypted = true,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+                dao.insert(cloneNote)
+            }
+        }
+    }
+
+    suspend fun copyFolderToNormalSpace(folderId: Long, credential: CharArray) {
+        val db = requireNotNull(database) { "Database required." }
+        db.withTransaction {
+            val folders = requireNotNull(folderDao)
+            val folder = folders.getById(folderId) ?: return@withTransaction
+            val key = if (folder.encrypted && folder.salt != null && folder.passwordHash != null) {
+                require(CredentialHasher.verify(credential, folder.passwordHash)) { "Incorrect password or PIN." }
+                FolderCrypto.deriveKey(credential, folder.salt)
+            } else null
+            val newFolder = folder.copy(
+                id = 0,
+                name = "${folder.name} (Copy)",
+                encrypted = false,
+                passwordHash = null,
+                salt = null,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            val newFolderId = folders.insert(newFolder)
+            dao.allForBackup().filter { it.folderId == folderId }.forEach { note ->
+                var title = note.title
+                var content = note.content
+                if (key != null && note.encrypted) {
+                    title = FolderCrypto.decrypt(title, key)
+                    content = FolderCrypto.decrypt(content, key)
+                }
+                val cloneNote = note.copy(
+                    id = 0,
+                    title = title,
+                    content = content,
+                    folderId = newFolderId,
+                    encrypted = false,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+                dao.insert(cloneNote)
+            }
+        }
+    }
+
     suspend fun normalizeOrderNumbers() {
         requireNotNull(database).withTransaction {
             val allNotes = dao.allForBackup()
