@@ -305,7 +305,9 @@ class EmulatorRequestHandler(BaseHTTPRequestHandler):
             build_in_progress = True
             logging.info("Starting fast in-place rebuild with Gradle daemon...")
             try:
-                p1 = subprocess.run(["git", "pull", "origin", "2.6"], capture_output=True, text=True, timeout=60)
+                gb = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+                active_branch = gb.stdout.strip() if gb.returncode == 0 and gb.stdout.strip() else "2.6.1"
+                p1 = subprocess.run(["git", "pull", "origin", active_branch], capture_output=True, text=True, timeout=60)
                 build_log = f"=== Git Pull ===\n{p1.stdout}\n{p1.stderr}\n"
                 # Using daemon and build-cache for fast incremental builds
                 p2 = subprocess.run(["gradle", "--daemon", "--build-cache", ":app:assembleDebug"], capture_output=True, text=True, timeout=300)

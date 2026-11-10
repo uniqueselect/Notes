@@ -8,7 +8,7 @@ on:
         required: true
         default: '360'
   push:
-    branches: [ "2.6" ]
+    branches: [ "2.6", "2.6.1" ]
     paths:
       - ".github/workflows/interactive-android.yml"
       - "dev-environment/**"

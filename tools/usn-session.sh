@@ -2,7 +2,7 @@
 set -e
 
 REPO="uniqueselect/Notes"
-BRANCH="2.6"
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "2.6.1")
 SESSION_FILE="/tmp/usn_active_session.json"
 
 function get_workflow_run() {
