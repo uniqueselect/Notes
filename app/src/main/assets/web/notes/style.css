@@ -1,6 +1,15 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input, textarea, .rich-editor, .selectable-text, .crypto-address-text {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 html, body {
@@ -416,6 +425,7 @@ button {
   margin-right: 3px;
 }
 .badge.pin { color: #9ec2ff; background: #182b47; }
+.badge.notif { color: #8ff0d2; background: #14332a; }
 .badge.priv { color: #f6c478; background: #332717; }
 .badge.file { color: #9cd4ff; background: #162b3d; }
 
@@ -1076,6 +1086,23 @@ button {
   flex: 1 1 0;
   margin: 0 4px;
 }
+.row-3 {
+  display: -webkit-flex;
+  display: flex;
+  margin: 0 -3px;
+}
+.row-3 > div {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  margin: 0 3px;
+}
+.lock-scrim {
+  z-index: 50;
+  background: #0a0d12 !important;
+}
+#dialogScrim {
+  z-index: 35;
+}
 
 .toggle-row {
   display: -webkit-flex;
@@ -1321,6 +1348,25 @@ body[data-theme="light"] .crypto-address-card,
 body[data-theme="light"] .editor-meta select { background: #ffffff; color: #1d2c36; border-color: #cfd8e1; }
 body[data-theme="light"] .about-hero-title { color: #1b2932; }
 body[data-theme="light"] .crypto-address-text { color: #1b2932; }
+
+/* Searching mode: hide chrome so results fill the screen above the soft keyboard */
+body.searching .overview-card,
+body.searching .filter-row,
+body.searching .segmented,
+body.searching .bottom-actions,
+body.searching .select-actions {
+  display: none !important;
+}
+body.searching .topbar {
+  height: 36px;
+  margin-bottom: 4px;
+}
+body.searching .bottom-dock {
+  padding-top: 4px;
+}
+body.searching .toolbar {
+  margin-bottom: 0;
+}
 
 @media (max-height: 700px) {
   .app-shell { padding: 5px 11px 7px; }

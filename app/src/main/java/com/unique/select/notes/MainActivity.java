@@ -1,5 +1,6 @@
 package com.unique.select.notes;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.ClipData;
@@ -33,6 +34,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -46,6 +48,9 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_SAVE_EXPORT = 4303;
     private static final int REQUEST_DEVICE_CREDENTIAL = 4304;
     private static final int REQUEST_SAVE_ATTACHMENT = 4305;
+    private static final int REQUEST_NOTIF_PERM = 4306;
+
+    private static volatile WeakReference<MainActivity> liveRef = new WeakReference<>(null);
 
     private WebView webView;
     private NotesBridge bridge;
@@ -54,13 +59,21 @@ public final class MainActivity extends Activity {
     private char[] backupPassword;
     private boolean pageReady;
     private boolean internalActivityPending;
-    private boolean pausedOnce;
+    private boolean wasInBackground;
     private File pendingSaveFile;
     private String pendingAttachmentPath;
+
+    static void notifyLiveUpdate(String script) {
+        MainActivity act = liveRef.get();
+        if (act != null && !act.isFinishing()) {
+            act.evalJs(script);
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        liveRef = new WeakReference<>(this);
         getWindow().setBackgroundDrawable(new ColorDrawable(Color.rgb(12, 15, 20)));
         setSystemBars(Color.rgb(12, 15, 20), false);
 
@@ -94,26 +107,20 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (Build.VERSION.SDK_INT >= 21) {
-                    return intercept(request.getUrl());
-                }
+                if (Build.VERSION.SDK_INT >= 21) return intercept(request.getUrl());
                 return null;
             }
 
             @SuppressWarnings("deprecation")
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, String url) {
-                if (Build.VERSION.SDK_INT < 21 && url != null) {
-                    return intercept(Uri.parse(url));
-                }
+                if (Build.VERSION.SDK_INT < 21 && url != null) return intercept(Uri.parse(url));
                 return null;
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (Build.VERSION.SDK_INT >= 21) {
-                    return handleUrl(request.getUrl());
-                }
+                if (Build.VERSION.SDK_INT >= 21) return handleUrl(request.getUrl());
                 return false;
             }
 
@@ -132,13 +139,12 @@ public final class MainActivity extends Activity {
 
         setContentView(webView);
         webView.loadUrl("https://" + ASSET_HOST + "/assets/notes/index.html");
+        NoteNotificationHelper.showQuickCapture(this);
     }
 
     private boolean handleUrl(Uri uri) {
         if ("https".equals(uri.getScheme()) && ASSET_HOST.equals(uri.getHost())) return false;
-        if ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) {
-            openExternalUrl(uri.toString());
-        }
+        if ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) openExternalUrl(uri.toString());
         return true;
     }
 
@@ -158,14 +164,30 @@ public final class MainActivity extends Activity {
                 w.setNavigationBarColor(color);
                 if (Build.VERSION.SDK_INT >= 23) {
                     int flags = w.getDecorView().getSystemUiVisibility();
-                    if (lightTheme) {
-                        flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                    } else {
-                        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                    }
+                    if (lightTheme) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
                     w.getDecorView().setSystemUiVisibility(flags);
                 }
             } catch (Exception ignored) { }
+        }
+    }
+
+    void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                internalActivityPending = true;
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIF_PERM);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_NOTIF_PERM) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted) NoteNotificationHelper.showQuickCapture(this);
+            evalJs("window.onNotifPermissionResult&&window.onNotifPermissionResult(" + granted + ")");
         }
     }
 
@@ -210,51 +232,91 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, REQUEST_SAVE_ATTACHMENT);
     }
 
+    @SuppressWarnings("deprecation")
     boolean isBiometricAvailable() {
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (Build.VERSION.SDK_INT >= 30) {
             try {
                 BiometricManager bm = (BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
                 if (bm != null) {
-                    int res = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK
-                            | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-                    return res == BiometricManager.BIOMETRIC_SUCCESS;
+                    int bio = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                            | BiometricManager.Authenticators.BIOMETRIC_WEAK);
+                    if (bio == BiometricManager.BIOMETRIC_SUCCESS) return true;
+                    int dev = bm.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                    if (dev == BiometricManager.BIOMETRIC_SUCCESS) return true;
                 }
+            } catch (Exception ignored) { }
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                BiometricManager bm = (BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
+                if (bm != null && bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS) return true;
             } catch (Exception ignored) { }
         }
         if (Build.VERSION.SDK_INT >= 23) {
             try {
-                if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) {
-                    KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-                    return km != null && km.isKeyguardSecure();
+                Object fm = getSystemService("fingerprint");
+                if (fm != null) {
+                    boolean hw = (Boolean) fm.getClass().getMethod("isHardwareDetected").invoke(fm);
+                    boolean enr = (Boolean) fm.getClass().getMethod("hasEnrolledFingerprints").invoke(fm);
+                    if (hw && enr) return true;
                 }
             } catch (Exception ignored) { }
         }
         if (Build.VERSION.SDK_INT >= 21) {
-            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-            return km != null && km.isKeyguardSecure();
+            try {
+                KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                if (km != null && km.isKeyguardSecure()) return true;
+            } catch (Exception ignored) { }
         }
         return false;
     }
 
-    void authenticateBiometric(final String title, final String subtitle) {
+    @SuppressWarnings("deprecation")
+    void authenticateBiometric(final String title, final String subtitle, final boolean hasInAppFallback) {
+        final String t = (title == null || title.isEmpty()) ? "Unlock Notes" : title;
+        final String s = (subtitle == null || subtitle.isEmpty()) ? "Verify your identity" : subtitle;
+
+        // API 28+: BiometricPrompt (with OEM-safe authenticator & negative button handling)
         if (Build.VERSION.SDK_INT >= 28) {
             try {
                 BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
-                        .setTitle(title == null || title.isEmpty() ? "Unlock Private Space" : title)
-                        .setSubtitle(subtitle == null ? "Verify your identity" : subtitle);
+                        .setTitle(t)
+                        .setSubtitle(s);
+
+                boolean useDeviceCred = false;
                 if (Build.VERSION.SDK_INT >= 30) {
-                    builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK
-                            | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                    BiometricManager bm = (BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
+                    boolean bioReady = bm != null && bm.canAuthenticate(
+                            BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                            == BiometricManager.BIOMETRIC_SUCCESS;
+                    if (bioReady && hasInAppFallback) {
+                        builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                | BiometricManager.Authenticators.BIOMETRIC_WEAK);
+                        builder.setNegativeButton("Use PIN / Password", getMainExecutor(), new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                notifyBiometric(false, "fallback");
+                            }
+                        });
+                    } else if (bioReady) {
+                        builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                | BiometricManager.Authenticators.BIOMETRIC_WEAK
+                                | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                        useDeviceCred = true;
+                    } else {
+                        builder.setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                        useDeviceCred = true;
+                    }
                 } else {
                     builder.setNegativeButton("Use PIN / Password", getMainExecutor(), new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialog, int which) {
+                        @Override public void onClick(DialogInterface dialog, int which) {
                             notifyBiometric(false, "fallback");
                         }
                     });
                 }
+
                 BiometricPrompt prompt = builder.build();
                 CancellationSignal signal = new CancellationSignal();
+                final boolean devCredMode = useDeviceCred;
                 prompt.authenticate(signal, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                     @Override
                     public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
@@ -263,38 +325,39 @@ public final class MainActivity extends Activity {
 
                     @Override
                     public void onAuthenticationError(int errorCode, CharSequence errString) {
+                        if (!devCredMode && tryDeviceCredentialFallback(t, s)) return;
                         String reason = (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS
                                 || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT
                                 || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE)
                                 ? "unavailable" : (errString == null ? "cancelled" : errString.toString());
                         notifyBiometric(false, reason);
                     }
-
-                    @Override
-                    public void onAuthenticationFailed() {
-                        // System prompt keeps listening until cancelled or succeeded
-                    }
                 });
                 return;
             } catch (Exception ignored) { }
         }
+
+        // API 21-27: System device credential (handles system Fingerprint / PIN / Pattern / Password)
+        if (tryDeviceCredentialFallback(t, s)) return;
+        notifyBiometric(false, "unavailable");
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean tryDeviceCredentialFallback(String title, String subtitle) {
         if (Build.VERSION.SDK_INT >= 21) {
             try {
                 KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
                 if (km != null && km.isKeyguardSecure()) {
-                    @SuppressWarnings("deprecation")
-                    Intent intent = km.createConfirmDeviceCredentialIntent(
-                            title == null || title.isEmpty() ? "Unlock" : title,
-                            subtitle == null ? "Verify device lock" : subtitle);
+                    Intent intent = km.createConfirmDeviceCredentialIntent(title, subtitle);
                     if (intent != null) {
                         internalActivityPending = true;
                         startActivityForResult(intent, REQUEST_DEVICE_CREDENTIAL);
-                        return;
+                        return true;
                     }
                 }
             } catch (Exception ignored) { }
         }
-        notifyBiometric(false, "unavailable");
+        return false;
     }
 
     private void notifyBiometric(final boolean ok, final String reason) {
@@ -403,9 +466,7 @@ public final class MainActivity extends Activity {
                         evalJs("window.onNativeAttachment&&window.onNativeAttachment(" + JSONObject.quote(output) + ")");
                     } else {
                         JSONArray arr = new JSONArray();
-                        for (Uri uri : uris) {
-                            arr.put(bridge.savePickedAttachment(kind, uri));
-                        }
+                        for (Uri uri : uris) arr.put(bridge.savePickedAttachment(kind, uri));
                         JSONObject batch = new JSONObject().put("ok", true).put("batch", arr);
                         evalJs("window.onNativeAttachment&&window.onNativeAttachment(" + JSONObject.quote(batch.toString()) + ")");
                     }
@@ -426,18 +487,24 @@ public final class MainActivity extends Activity {
     }
 
     private void dispatchNativeIntent() {
-        if (!pageReady) return;
-        String action = getIntent() == null ? null : getIntent().getStringExtra("native_action");
-        if ("backup".equals(action)) evalJs("window.shareBackup&&window.shareBackup()");
-        else if ("restore".equals(action)) chooseBackup(null);
-        else if (getIntent() != null && Intent.ACTION_SEND.equals(getIntent().getAction())) {
+        if (!pageReady || getIntent() == null) return;
+        String openNoteId = getIntent().getStringExtra("open_note_id");
+        if (openNoteId != null && !openNoteId.isEmpty()) {
+            evalJs("window.openNoteById&&window.openNoteById(" + JSONObject.quote(openNoteId) + ")");
+            getIntent().removeExtra("open_note_id");
+            return;
+        }
+        String action = getIntent().getStringExtra("native_action");
+        if ("quick_capture".equals(action)) {
+            evalJs("window.openNewNoteFromNotif&&window.openNewNoteFromNotif()");
+        } else if (Intent.ACTION_SEND.equals(getIntent().getAction())) {
             CharSequence shared = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
             if (shared != null && shared.length() > 0) {
                 evalJs("window.receiveSharedText&&window.receiveSharedText(" + JSONObject.quote(shared.toString()) + ")");
             }
             setIntent(new Intent(this, MainActivity.class));
         }
-        if (getIntent() != null) getIntent().removeExtra("native_action");
+        getIntent().removeExtra("native_action");
     }
 
     @Override
@@ -448,20 +515,22 @@ public final class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() {
-        super.onPause();
-        if (!internalActivityPending) pausedOnce = true;
+    protected void onStop() {
+        super.onStop();
+        if (!internalActivityPending && !isChangingConfigurations()) {
+            wasInBackground = true;
+        }
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
+    protected void onStart() {
+        super.onStart();
         if (internalActivityPending) {
             internalActivityPending = false;
             return;
         }
-        if (pausedOnce && pageReady) {
-            pausedOnce = false;
+        if (wasInBackground && pageReady) {
+            wasInBackground = false;
             evalJs("window.onAppResumeLockCheck&&window.onAppResumeLockCheck()");
         }
     }
@@ -528,6 +597,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         clearBackupPassword();
+        if (liveRef.get() == this) liveRef = new WeakReference<>(null);
         if (webView != null) {
             webView.removeJavascriptInterface("NativeNotes");
             webView.loadUrl("about:blank");

@@ -147,6 +147,10 @@ final class ArchiveExporter {
         JSONArray looseFiles = payload.optJSONArray("files");
         if (looseFiles == null) looseFiles = new JSONArray();
 
+        JSONObject backupCopy = payload.has("backup") ? new JSONObject(payload.getJSONObject("backup").toString()) : null;
+        JSONObject backupState = backupCopy != null ? backupCopy.optJSONObject("state") : null;
+        java.util.Map<String, String> pathToArchive = new java.util.HashMap<>();
+
         // Build folder id -> folder dir map
         java.util.Map<String, String> folderDirs = new java.util.HashMap<>();
         for (int i = 0; i < folders.length(); i++) {
@@ -163,7 +167,9 @@ final class ArchiveExporter {
                 File f = safeFile(context, cover.optString("path"));
                 if (f != null) {
                     String cname = sanitizeName(cover.optString("name", "cover.jpg"));
-                    entries.add(new ExportEntry(uniquePath(usedNames, dirName + "/_cover_" + cname), f));
+                    String ap = uniquePath(usedNames, dirName + "/_cover_" + cname);
+                    entries.add(new ExportEntry(ap, f));
+                    pathToArchive.put(cover.optString("path"), ap);
                 }
             }
             JSONArray atts = folder.optJSONArray("attachments");
@@ -173,7 +179,9 @@ final class ArchiveExporter {
                     File f = safeFile(context, att.optString("path", ""));
                     if (f != null) {
                         String aname = sanitizeName(att.optString("name", "file"));
-                        entries.add(new ExportEntry(uniquePath(usedNames, dirName + "/files/" + aname), f));
+                        String ap = uniquePath(usedNames, dirName + "/files/" + aname);
+                        entries.add(new ExportEntry(ap, f));
+                        pathToArchive.put(att.optString("path"), ap);
                     }
                 }
             }
@@ -209,7 +217,9 @@ final class ArchiveExporter {
                     File f = safeFile(context, asset.optString("path", ""));
                     if (f != null) {
                         String aname = sanitizeName(asset.optString("name", "attachment"));
-                        entries.add(new ExportEntry(uniquePath(usedNames, baseDir + "/attachments/" + aname), f));
+                        String ap = uniquePath(usedNames, baseDir + "/attachments/" + aname);
+                        entries.add(new ExportEntry(ap, f));
+                        pathToArchive.put(asset.optString("path"), ap);
                     }
                 }
             }
@@ -223,12 +233,18 @@ final class ArchiveExporter {
                 if (folderName.isEmpty()) folderName = "Files";
                 String prefix = lf.optBoolean("isPrivate", false) ? "Private/" : "";
                 String aname = sanitizeName(lf.optString("name", "file"));
-                entries.add(new ExportEntry(uniquePath(usedNames, prefix + folderName + "/" + aname), f));
+                String ap = uniquePath(usedNames, prefix + folderName + "/" + aname);
+                entries.add(new ExportEntry(ap, f));
+                pathToArchive.put(lf.optString("path"), ap);
             }
         }
 
-        if (opt.includeBackupJson && payload.has("backup")) {
-            byte[] jsonBytes = payload.getJSONObject("backup").toString(2).getBytes(StandardCharsets.UTF_8);
+        if (opt.includeBackupJson && backupCopy != null) {
+            if (backupState != null) {
+                annotateArchivePaths(backupState.optJSONArray("folders"), pathToArchive, true);
+                annotateArchivePaths(backupState.optJSONArray("notes"), pathToArchive, false);
+            }
+            byte[] jsonBytes = backupCopy.toString(2).getBytes(StandardCharsets.UTF_8);
             entries.add(new ExportEntry(uniquePath(usedNames, "notes-export.json"), jsonBytes));
         }
 
@@ -769,6 +785,188 @@ final class ArchiveExporter {
         char[] arr = new char[Math.max(0, n)];
         Arrays.fill(arr, c);
         return new String(arr);
+    }
+
+    private static void annotateArchivePaths(JSONArray arr, java.util.Map<String, String> map, boolean isFolder) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject obj = arr.optJSONObject(i);
+            if (obj == null) continue;
+            if (isFolder) {
+                JSONObject cover = obj.optJSONObject("cover");
+                if (cover != null && map.containsKey(cover.optString("path"))) {
+                    try { cover.put("archivePath", map.get(cover.optString("path"))); } catch (Exception ignored) { }
+                }
+                JSONArray atts = obj.optJSONArray("attachments");
+                if (atts != null) {
+                    for (int j = 0; j < atts.length(); j++) {
+                        JSONObject a = atts.optJSONObject(j);
+                        if (a != null && map.containsKey(a.optString("path"))) {
+                            try { a.put("archivePath", map.get(a.optString("path"))); } catch (Exception ignored) { }
+                        }
+                    }
+                }
+            } else {
+                JSONArray assets = obj.optJSONArray("assets");
+                if (assets != null) {
+                    for (int j = 0; j < assets.length(); j++) {
+                        JSONObject a = assets.optJSONObject(j);
+                        if (a != null && map.containsKey(a.optString("path"))) {
+                            try { a.put("archivePath", map.get(a.optString("path"))); } catch (Exception ignored) { }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Reads all entries from standard, WinZip AES-256, or ZipCrypto ZIP archives. */
+    static java.util.Map<String, byte[]> extractZipEntries(File zipFile, char[] password) throws Exception {
+        byte[] all = new byte[(int) zipFile.length()];
+        try (FileInputStream fis = new FileInputStream(zipFile)) {
+            int off = 0, n;
+            while (off < all.length && (n = fis.read(all, off, all.length - off)) >= 0) off += n;
+        }
+        java.util.Map<String, byte[]> out = new java.util.LinkedHashMap<>();
+        int pos = 0;
+        while (pos + 30 <= all.length) {
+            int sig = le32(all, pos);
+            if (sig != 0x04034B50) break;
+            int flags = le16(all, pos + 6);
+            int method = le16(all, pos + 8);
+            long crc = le32(all, pos + 14) & 0xFFFFFFFFL;
+            int compSize = le32(all, pos + 18);
+            int nameLen = le16(all, pos + 26);
+            int extraLen = le16(all, pos + 28);
+            int dataStart = pos + 30 + nameLen + extraLen;
+            if (compSize < 0 || dataStart + compSize > all.length) break;
+            String name = new String(all, pos + 30, nameLen, StandardCharsets.UTF_8);
+            byte[] extra = Arrays.copyOfRange(all, pos + 30 + nameLen, dataStart);
+            byte[] rawData = Arrays.copyOfRange(all, dataStart, dataStart + compSize);
+            pos = dataStart + compSize;
+            if (name.endsWith("/")) continue;
+
+            boolean encrypted = (flags & 0x0001) != 0;
+            if ((flags & 0x0008) != 0 && !encrypted) {
+                out.clear();
+                break; // Use ZipInputStream fallback for data-descriptor standard ZIPs
+            }
+            byte[] plain;
+            if (!encrypted) {
+                plain = method == 8 ? inflateRaw(rawData) : rawData;
+            } else {
+                if (password == null || password.length == 0) {
+                    throw new IllegalArgumentException("This ZIP archive is password-protected. Enter the password first.");
+                }
+                if (method == 99) {
+                    int actualMethod = parseWinZipMethod(extra);
+                    byte[] dec = decryptWinZipAes256(rawData, password);
+                    plain = actualMethod == 8 ? inflateRaw(dec) : dec;
+                } else {
+                    byte[] dec = decryptZipCrypto(rawData, new String(password).getBytes(StandardCharsets.UTF_8), crc);
+                    plain = method == 8 ? inflateRaw(dec) : dec;
+                }
+            }
+            out.put(name, plain);
+        }
+        if (out.isEmpty()) {
+            try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new FileInputStream(zipFile))) {
+                java.util.zip.ZipEntry ze;
+                while ((ze = zis.getNextEntry()) != null) {
+                    if (ze.isDirectory()) continue;
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = zis.read(buf)) >= 0) if (n > 0) baos.write(buf, 0, n);
+                    out.put(ze.getName(), baos.toByteArray());
+                }
+            }
+        }
+        return out;
+    }
+
+    private static int parseWinZipMethod(byte[] extra) {
+        int i = 0;
+        while (i + 4 <= extra.length) {
+            int tag = le16(extra, i);
+            int sz = le16(extra, i + 2);
+            if (tag == 0x9901 && sz >= 7 && i + 4 + sz <= extra.length) return le16(extra, i + 9);
+            i += 4 + sz;
+        }
+        return 8;
+    }
+
+    private static byte[] decryptWinZipAes256(byte[] payload, char[] password) throws Exception {
+        if (payload.length < 28) throw new IllegalArgumentException("Encrypted ZIP entry is corrupt.");
+        byte[] salt = Arrays.copyOfRange(payload, 0, 16);
+        byte[] pwvv = Arrays.copyOfRange(payload, 16, 18);
+        byte[] ct = Arrays.copyOfRange(payload, 18, payload.length - 10);
+        byte[] auth = Arrays.copyOfRange(payload, payload.length - 10, payload.length);
+
+        PBEKeySpec spec = new PBEKeySpec(password, salt, 1000, 66 * 8);
+        byte[] derived = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).getEncoded();
+        byte[] aesKey = Arrays.copyOfRange(derived, 0, 32);
+        byte[] macKey = Arrays.copyOfRange(derived, 32, 64);
+        if (derived[64] != pwvv[0] || derived[65] != pwvv[1]) throw new IllegalArgumentException("Incorrect ZIP password.");
+        Mac mac = Mac.getInstance("HmacSHA1");
+        mac.init(new SecretKeySpec(macKey, "HmacSHA1"));
+        byte[] calcAuth = Arrays.copyOfRange(mac.doFinal(ct), 0, 10);
+        if (!Arrays.equals(calcAuth, auth)) throw new IllegalArgumentException("Incorrect ZIP password or damaged archive.");
+        Cipher ecb = Cipher.getInstance("AES/ECB/NoPadding");
+        ecb.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(aesKey, "AES"));
+        byte[] plain = new byte[ct.length];
+        byte[] counter = new byte[16];
+        byte[] keystream = new byte[16];
+        for (int pos = 0; pos < ct.length; pos += 16) {
+            for (int c = 0; c < 16; c++) { counter[c]++; if (counter[c] != 0) break; }
+            ecb.doFinal(counter, 0, 16, keystream, 0);
+            int len = Math.min(16, ct.length - pos);
+            for (int j = 0; j < len; j++) plain[pos + j] = (byte) (ct[pos + j] ^ keystream[j]);
+        }
+        return plain;
+    }
+
+    private static byte[] decryptZipCrypto(byte[] payload, byte[] pwBytes, long crc) {
+        if (payload.length < 12) throw new IllegalArgumentException("Encrypted ZIP entry is corrupt.");
+        int[] keys = {0x12345678, 0x23456789, 0x34567890};
+        for (byte b : pwBytes) zipCryptoUpdate(keys, b);
+        byte last = 0;
+        for (int i = 0; i < 12; i++) {
+            int k = zipCryptoStreamByte(keys);
+            last = (byte) (payload[i] ^ k);
+            zipCryptoUpdate(keys, last);
+        }
+        if ((last & 0xFF) != ((crc >>> 24) & 0xFF)) throw new IllegalArgumentException("Incorrect ZIP password.");
+        byte[] out = new byte[payload.length - 12];
+        for (int i = 12; i < payload.length; i++) {
+            int k = zipCryptoStreamByte(keys);
+            byte dec = (byte) (payload[i] ^ k);
+            zipCryptoUpdate(keys, dec);
+            out[i - 12] = dec;
+        }
+        return out;
+    }
+
+    private static byte[] inflateRaw(byte[] input) throws Exception {
+        java.util.zip.Inflater inf = new java.util.zip.Inflater(true);
+        inf.setInput(input);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, input.length * 2));
+        byte[] buf = new byte[8192];
+        try {
+            while (!inf.finished()) {
+                int n = inf.inflate(buf);
+                if (n > 0) out.write(buf, 0, n);
+                else if (inf.needsInput() || inf.needsDictionary()) break;
+            }
+        } finally {
+            inf.end();
+        }
+        return out.toByteArray();
+    }
+
+    private static int le16(byte[] b, int o) { return (b[o] & 0xFF) | ((b[o + 1] & 0xFF) << 8); }
+    private static int le32(byte[] b, int o) {
+        return (b[o] & 0xFF) | ((b[o + 1] & 0xFF) << 8) | ((b[o + 2] & 0xFF) << 16) | ((b[o + 3] & 0xFF) << 24);
     }
 
     private static void writeLe16(OutputStream out, int v) throws IOException {

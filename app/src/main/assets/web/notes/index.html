@@ -10,19 +10,18 @@
 </head>
 <body>
   <div class="app-shell" id="appShell" data-view="notes">
-    <!-- Compact Top Bar -->
+    <!-- Compact Top Bar (No redundant # button) -->
     <header class="topbar">
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name">NOTES <b id="appVersionBadge">2.6.4</b></div>
+          <div class="brand-name">NOTES <b id="appVersionBadge">2.6.5</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
       <div class="header-actions">
-        <button class="pill-btn hidden" id="btnSpaceExit" title="Exit Private Space">Private</button>
+        <button class="pill-btn hidden" id="btnSpaceExit" title="Exit Private Space">Private &times;</button>
         <button class="icon-button hidden" id="btnLockNow" aria-label="Lock App" title="Lock Now">&#128274;</button>
-        <button class="icon-button" id="btnAboutSupport" aria-label="About and Support" title="About &amp; Support">#</button>
       </div>
     </header>
 
@@ -33,7 +32,7 @@
           <div class="eyebrow" id="overviewEyebrow">STANDARD WORKSPACE</div>
           <h1 id="greetingTitle">All Notes</h1>
         </div>
-        <button class="live-pill" id="spacePillBtn" type="button" title="Workspace status">
+        <button class="live-pill" id="spacePillBtn" type="button" title="Toggle Private Space">
           <i></i><span id="spacePillLabel">STANDARD</span>
         </button>
       </div>
@@ -45,12 +44,11 @@
       </div>
     </section>
 
-    <!-- One-Glance Main Grid (Zero Page Scroll) -->
+    <!-- One-Glance Main Grid (Expands during search above keyboard) -->
     <section class="content-area" id="contentArea" aria-live="polite"></section>
 
     <!-- Bottom Thumb-Reachable Dock -->
     <div class="bottom-dock" id="bottomDock">
-      <!-- Pager -->
       <div class="pager hidden" id="pager">
         <button class="pager-arrow" id="pagePrev" aria-label="Previous page">&#8249;</button>
         <div class="page-track" id="pageTrack"></div>
@@ -58,7 +56,7 @@
         <button class="pager-arrow" id="pageNext" aria-label="Next page">&#8250;</button>
       </div>
 
-      <!-- Filter Chips (Long-press any chip for its Private Space) -->
+      <!-- Filter Chips (Long-press any chip for its individual Private Space) -->
       <div class="filter-row" id="filterRow">
         <button class="filter-chip active" data-filter="all">All <b id="countAll">0</b></button>
         <button class="filter-chip" data-filter="pinned">Pinned <b id="countPinned">0</b></button>
@@ -67,38 +65,39 @@
         <button class="filter-chip" data-filter="trash">Trash <b id="countTrash">0</b></button>
       </div>
 
-      <!-- Search + Sort + Select -->
+      <!-- Search + Sort + Select / Search Done -->
       <section class="toolbar" id="toolbar">
         <label class="search-box">
           <span class="search-icon">&#8981;</span>
           <input id="searchInput" type="search" placeholder="Search notes &amp; files" autocomplete="off">
-          <button id="clearSearch" class="clear-search hidden" aria-label="Clear search">&times;</button>
+          <button id="clearSearch" class="clear-search hidden" type="button" aria-label="Clear search">&times;</button>
         </label>
-        <button id="sortButton" class="tool-btn" title="Sort items"><span id="sortLabel">Recent</span></button>
-        <button id="selectToggleBtn" class="tool-btn" title="Multi-select">Select</button>
+        <button id="searchDoneBtn" class="tool-btn hidden" type="button">Done</button>
+        <button id="sortButton" class="tool-btn" type="button" title="Sort items"><span id="sortLabel">Recent</span></button>
+        <button id="selectToggleBtn" class="tool-btn" type="button" title="Multi-select">Select</button>
       </section>
 
       <!-- Segmented Navigation Tabs (Long-press Notes/Folders for Whole Private Space) -->
       <nav class="segmented" aria-label="Main sections">
-        <button class="segment active" data-view="notes">Notes</button>
-        <button class="segment" data-view="folders">Folders</button>
-        <button class="segment" data-view="more">Settings</button>
+        <button class="segment active" data-view="notes" type="button">Notes</button>
+        <button class="segment" data-view="folders" type="button">Folders</button>
+        <button class="segment" data-view="more" type="button">Settings</button>
       </nav>
 
       <!-- Balanced Bottom Action Bar -->
       <footer class="bottom-actions" id="bottomActions">
-        <button class="secondary-action" id="btnSecondaryAction"><span>+</span> New Folder</button>
-        <button class="primary-action" id="btnPrimaryAction"><span>+</span> New Note</button>
+        <button class="secondary-action" id="btnSecondaryAction" type="button"><span>+</span> New Folder</button>
+        <button class="primary-action" id="btnPrimaryAction" type="button"><span>+</span> New Note</button>
       </footer>
 
       <!-- Multi-Select Action Bar -->
       <footer class="select-actions hidden" id="selectActions">
-        <button class="sel-btn" id="selAllBtn">All</button>
-        <button class="sel-btn" id="selMoveBtn">Move</button>
-        <button class="sel-btn" id="selPrivateBtn">Private</button>
-        <button class="sel-btn accent-fill" id="selExportBtn">Export</button>
-        <button class="sel-btn danger" id="selDeleteBtn">Delete</button>
-        <button class="sel-btn" id="selCancelBtn">Done</button>
+        <button class="sel-btn" id="selAllBtn" type="button">All</button>
+        <button class="sel-btn" id="selMoveBtn" type="button">Move</button>
+        <button class="sel-btn" id="selPrivateBtn" type="button">Private</button>
+        <button class="sel-btn accent-fill" id="selExportBtn" type="button">Export</button>
+        <button class="sel-btn danger" id="selDeleteBtn" type="button">Delete</button>
+        <button class="sel-btn" id="selCancelBtn" type="button">Done</button>
       </footer>
     </div>
   </div>
@@ -107,37 +106,37 @@
   <div class="scrim hidden" id="editorScrim">
     <section class="editor-panel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
       <header class="editor-header">
-        <button class="text-button" id="editorCancel">Cancel</button>
+        <button class="text-button" id="editorCancel" type="button">Cancel</button>
         <div class="editor-heading-wrap"><div class="eyebrow">NOTE EDITOR</div><h2 id="editorHeading">New note</h2></div>
-        <button class="save-button" id="saveNote">Save</button>
+        <button class="save-button" id="saveNote" type="button">Save</button>
       </header>
       <div class="editor-meta">
         <select id="editorFolder" aria-label="Folder"><option value="">No folder</option></select>
-        <button class="meta-toggle" id="editorPin">Pin</button>
-        <button class="meta-toggle" id="editorPrivate">Private</button>
-        <button class="meta-toggle" id="editorTimer">Timer</button>
+        <button class="meta-toggle" id="editorPin" type="button">Pin</button>
+        <button class="meta-toggle" id="editorPrivate" type="button">Normal</button>
+        <button class="meta-toggle" id="editorTimer" type="button">Timer</button>
       </div>
       <input class="title-input" id="noteTitle" maxlength="180" placeholder="Note title" autocomplete="off">
       <div class="format-bar" aria-label="Text formatting">
-        <button data-command="bold" title="Bold"><b>B</b></button>
-        <button data-command="italic" title="Italic"><i>I</i></button>
-        <button data-command="underline" title="Underline"><u>U</u></button>
-        <button data-command="strikeThrough" title="Strikethrough"><s>S</s></button>
+        <button data-command="bold" type="button" title="Bold"><b>B</b></button>
+        <button data-command="italic" type="button" title="Italic"><i>I</i></button>
+        <button data-command="underline" type="button" title="Underline"><u>U</u></button>
+        <button data-command="strikeThrough" type="button" title="Strikethrough"><s>S</s></button>
         <span class="format-divider"></span>
-        <button data-command="formatBlock" data-value="H2" title="Heading">H</button>
-        <button data-command="formatBlock" data-value="BLOCKQUOTE" title="Quote">&ldquo;</button>
-        <button data-command="insertUnorderedList" title="Bullet list">&bull;</button>
-        <button data-command="insertOrderedList" title="Numbered list">1.</button>
+        <button data-command="formatBlock" data-value="H2" type="button" title="Heading">H</button>
+        <button data-command="formatBlock" data-value="BLOCKQUOTE" type="button" title="Quote">&ldquo;</button>
+        <button data-command="insertUnorderedList" type="button" title="Bullet list">&bull;</button>
+        <button data-command="insertOrderedList" type="button" title="Numbered list">1.</button>
         <span class="format-divider"></span>
-        <button id="insertLink" title="Link">&#8599;</button>
-        <button id="attachImage" title="Image">&#9635;</button>
-        <button id="attachFile" title="File">&#8613;</button>
-        <button id="shareCurrent" title="Share">&#8679;</button>
+        <button id="insertLink" type="button" title="Link">&#8599;</button>
+        <button id="attachImage" type="button" title="Image">&#9635;</button>
+        <button id="attachFile" type="button" title="File">&#8613;</button>
+        <button id="shareCurrent" type="button" title="Share">&#8679;</button>
       </div>
       <div class="editor-scroll">
         <div class="rich-editor" id="noteContent" contenteditable="true" data-placeholder="Write your note..."></div>
       </div>
-      <div class="editor-foot"><span id="editorStatus">Stored offline on device</span><span id="editorCount">0 chars</span></div>
+      <div class="editor-foot"><span id="editorTimestamp">Created: --</span><span id="editorCount">0 chars</span></div>
     </section>
   </div>
 
@@ -152,7 +151,7 @@
             <h2 id="dialogTitle">Dialog</h2>
           </div>
         </div>
-        <button class="dialog-close-x" id="dialogCloseX" aria-label="Close">&times;</button>
+        <button class="dialog-close-x" id="dialogCloseX" type="button" aria-label="Close">&times;</button>
       </div>
       <div class="dialog-body" id="dialogBody"></div>
       <div class="dialog-actions" id="dialogActions"></div>
@@ -170,9 +169,9 @@
         <input class="dialog-input" id="lockSecretInput" type="password" placeholder="Enter PIN or Password" autocomplete="off">
       </div>
       <div class="dialog-actions lock-actions">
-        <button id="lockCancelBtn" class="hidden">Cancel</button>
-        <button id="lockBioBtn" class="hidden">Biometric</button>
-        <button id="lockUnlockBtn" class="primary">Unlock</button>
+        <button id="lockCancelBtn" type="button" class="hidden">Cancel</button>
+        <button id="lockBioBtn" type="button" class="hidden">Biometric</button>
+        <button id="lockUnlockBtn" type="button" class="primary">Unlock</button>
       </div>
     </section>
   </div>
