@@ -2,16 +2,19 @@ package com.unique.select.notes;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -20,6 +23,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.security.SecureRandom;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -28,13 +32,19 @@ import javax.crypto.CipherOutputStream;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
-/** Android Keystore encrypted storage used only for picked attachments. */
+/** Encrypted on-device storage for picked images and files (API 19-37). */
 final class WebAttachmentStorage {
-    private static final int MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+    static final int MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024;
     private static final String KEY_ALIAS = "unique-select-notes-web-v1";
+    private static final String LEGACY_PREFS = "usn_legacy_vault";
+    private static final String LEGACY_KEY_PREF = "k_v2";
     private static final byte[] MAGIC = "USNWEB1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC_LEGACY = "USNWEB2".getBytes(StandardCharsets.US_ASCII);
     private static final int IV_SIZE = 12;
+    private static final int CBC_IV_SIZE = 16;
 
     static final class StoredFile {
         final String path;
@@ -60,7 +70,7 @@ final class WebAttachmentStorage {
         File output = newAttachmentFile(context, prefix, ".usnfile");
         InputStream input = resolver.openInputStream(uri);
         if (input == null) throw new IllegalStateException("Could not read the selected file.");
-        try (InputStream source = input) { encrypt(source, output); }
+        try (InputStream source = input) { encrypt(context, source, output); }
         catch (Exception error) { output.delete(); throw error; }
         return new StoredFile(output.getAbsolutePath(), name, mime);
     }
@@ -90,78 +100,106 @@ final class WebAttachmentStorage {
         bitmap.recycle();
         if (!compressed) throw new IllegalStateException("Could not encode the selected image.");
         byte[] bytes = encoded.toByteArray();
-        if (bytes.length > MAX_ATTACHMENT_BYTES) throw new IllegalArgumentException("The selected image is too large to save.");
-        File output = newAttachmentFile(context, prefix, ".usnimg");
-        try (InputStream source = new java.io.ByteArrayInputStream(bytes)) { encrypt(source, output); }
+        if (bytes.length > MAX_ATTACHMENT_BYTES) throw new IllegalArgumentException("Attachments are limited to 64 MB.");
+        File output = newAttachmentFile(context, prefix, png ? ".png" : ".jpg");
+        try (ByteArrayInputStream source = new ByteArrayInputStream(bytes)) { encrypt(context, source, output); }
         catch (Exception error) { output.delete(); throw error; }
-        String mime = png ? "image/png" : "image/jpeg";
-        return new StoredFile(output.getAbsolutePath(), "Image", mime);
+        return new StoredFile(output.getAbsolutePath(), png ? "image.png" : "image.jpg", png ? "image/png" : "image/jpeg");
     }
 
     static String saveBytes(Context context, byte[] bytes, String prefix) throws Exception {
-        if (bytes == null || bytes.length > MAX_ATTACHMENT_BYTES) throw new IllegalArgumentException("The attachment is too large to save.");
+        if (bytes == null || bytes.length > MAX_ATTACHMENT_BYTES) throw new IllegalArgumentException("Attachments are limited to 64 MB.");
         File output = newAttachmentFile(context, prefix, ".usnfile");
-        try (InputStream source = new java.io.ByteArrayInputStream(bytes)) { encrypt(source, output); }
+        try (ByteArrayInputStream source = new ByteArrayInputStream(bytes)) { encrypt(context, source, output); }
         catch (Exception error) { output.delete(); throw error; }
         return output.getAbsolutePath();
     }
 
-    static byte[] readPlainBytes(String path) throws Exception {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        copyPlainTo(path, output);
-        return output.toByteArray();
+    static byte[] readPlainBytes(Context context, String path) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        decryptTo(context, new File(path).getCanonicalFile(), out);
+        return out.toByteArray();
     }
 
-    static void copyPlainTo(String path, File destination) throws Exception {
+    static byte[] readPlainBytes(File source) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        decryptTo(null, source, out);
+        return out.toByteArray();
+    }
+
+    static void copyPlainToStream(Context context, File source, OutputStream destination) throws Exception {
+        decryptTo(context, source, destination);
+    }
+
+    static File exposePlainCopy(Context context, String path, String prefix) throws Exception {
         File source = new File(path).getCanonicalFile();
-        File root = null;
-        // The bridge performs the app-directory containment check before calling this method.
-        if (!source.isFile()) throw new IllegalArgumentException("Attachment is unavailable.");
-        File parent = destination.getParentFile();
-        if (parent != null) parent.mkdirs();
-        try (FileOutputStream output = new FileOutputStream(destination)) { decryptTo(source, output); }
+        if (!source.isFile()) throw new IllegalArgumentException("The attachment file is missing.");
+        File sharedDir = new File(context.getCacheDir(), "shared_attachments");
+        sharedDir.mkdirs();
+        String extension = "";
+        int dot = source.getName().lastIndexOf('.');
+        if (dot > 0) extension = source.getName().substring(dot);
+        File copy = new File(sharedDir, prefix.replaceAll("[^A-Za-z0-9_-]", "_") + "-" + UUID.randomUUID() + extension);
+        try (FileOutputStream out = new FileOutputStream(copy)) { decryptTo(context, source, out); }
+        catch (Exception error) { copy.delete(); throw error; }
+        return copy;
     }
 
-    private static void copyPlainTo(String path, OutputStream destination) throws Exception {
-        File source = new File(path).getCanonicalFile();
-        if (!source.isFile()) throw new IllegalArgumentException("Attachment is unavailable.");
-        decryptTo(source, destination);
-    }
-
-    private static void encrypt(InputStream source, File destination) throws Exception {
-        SecretKey key = writeKey();
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key);
-        byte[] alias = KEY_ALIAS.getBytes(StandardCharsets.UTF_8);
-        if (alias.length < 1 || alias.length > 255) throw new IllegalStateException("Attachment key identifier is invalid.");
+    private static void encrypt(Context context, InputStream source, File destination) throws Exception {
+        if (Build.VERSION.SDK_INT >= 23) {
+            SecretKey key = writeKeyApi23();
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            byte[] alias = KEY_ALIAS.getBytes(StandardCharsets.UTF_8);
+            try (FileOutputStream raw = new FileOutputStream(destination)) {
+                raw.write(MAGIC); raw.write(alias.length); raw.write(alias); raw.write(cipher.getIV());
+                try (CipherOutputStream encrypted = new CipherOutputStream(raw, cipher)) { copy(source, encrypted, MAX_ATTACHMENT_BYTES); }
+            }
+            return;
+        }
+        SecretKey key = legacyKey(context);
+        byte[] iv = new byte[CBC_IV_SIZE];
+        new SecureRandom().nextBytes(iv);
+        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        cipher.init(Cipher.ENCRYPT_MODE, key, new IvParameterSpec(iv));
         try (FileOutputStream raw = new FileOutputStream(destination)) {
-            raw.write(MAGIC); raw.write(alias.length); raw.write(alias); raw.write(cipher.getIV());
+            raw.write(MAGIC_LEGACY); raw.write(iv);
             try (CipherOutputStream encrypted = new CipherOutputStream(raw, cipher)) { copy(source, encrypted, MAX_ATTACHMENT_BYTES); }
         }
     }
 
-    private static void decryptTo(File source, OutputStream destination) throws Exception {
+    private static void decryptTo(Context context, File source, OutputStream destination) throws Exception {
         try (BufferedInputStream input = new BufferedInputStream(new FileInputStream(source))) {
             input.mark(MAGIC.length + 260 + IV_SIZE);
             byte[] header = new byte[MAGIC.length];
             int read = readSome(input, header);
-            if (read != MAGIC.length || !sameBytes(MAGIC, header)) {
-                destination.write(header, 0, read); copy(input, destination); return;
+            if (read == MAGIC.length && sameBytes(MAGIC, header)) {
+                int aliasLength = input.read();
+                if (aliasLength < 1 || aliasLength > 255) throw new IllegalArgumentException("Attachment header is corrupt.");
+                byte[] aliasBytes = new byte[aliasLength]; readFully(input, aliasBytes);
+                byte[] iv = new byte[IV_SIZE]; readFully(input, iv);
+                KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
+                SecretKey key = (SecretKey) store.getKey(new String(aliasBytes, StandardCharsets.UTF_8), null);
+                if (key == null) throw new IllegalStateException("The attachment encryption key is unavailable.");
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+                try (CipherInputStream clear = new CipherInputStream(input, cipher)) { copy(clear, destination); }
+                return;
             }
-            int aliasLength = input.read();
-            if (aliasLength < 1 || aliasLength > 255) throw new IllegalArgumentException("Attachment header is corrupt.");
-            byte[] aliasBytes = new byte[aliasLength]; readFully(input, aliasBytes);
-            byte[] iv = new byte[IV_SIZE]; readFully(input, iv);
-            KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
-            SecretKey key = (SecretKey) store.getKey(new String(aliasBytes, StandardCharsets.UTF_8), null);
-            if (key == null) throw new IllegalStateException("The attachment encryption key is unavailable.");
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
-            try (CipherInputStream clear = new CipherInputStream(input, cipher)) { copy(clear, destination); }
+            if (read == MAGIC_LEGACY.length && sameBytes(MAGIC_LEGACY, header)) {
+                if (context == null) throw new IllegalStateException("Context is required to decrypt legacy attachment.");
+                byte[] iv = new byte[CBC_IV_SIZE]; readFully(input, iv);
+                Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+                cipher.init(Cipher.DECRYPT_MODE, legacyKey(context), new IvParameterSpec(iv));
+                try (CipherInputStream clear = new CipherInputStream(input, cipher)) { copy(clear, destination); }
+                return;
+            }
+            destination.write(header, 0, read);
+            copy(input, destination);
         }
     }
 
-    private static SecretKey writeKey() throws Exception {
+    private static SecretKey writeKeyApi23() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
         SecretKey existing = (SecretKey) store.getKey(KEY_ALIAS, null);
         if (existing != null) return existing;
@@ -172,6 +210,20 @@ final class WebAttachmentStorage {
                 .setRandomizedEncryptionRequired(true)
                 .build());
         return generator.generateKey();
+    }
+
+    private static SecretKey legacyKey(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE);
+        String encoded = prefs.getString(LEGACY_KEY_PREF, null);
+        byte[] raw;
+        if (encoded == null) {
+            raw = new byte[32];
+            new SecureRandom().nextBytes(raw);
+            prefs.edit().putString(LEGACY_KEY_PREF, Base64.encodeToString(raw, Base64.NO_WRAP)).apply();
+        } else {
+            raw = Base64.decode(encoded, Base64.NO_WRAP);
+        }
+        return new SecretKeySpec(raw, "AES");
     }
 
     private static File newAttachmentFile(Context context, String prefix, String extension) {
@@ -195,21 +247,21 @@ final class WebAttachmentStorage {
         byte[] buffer = new byte[16 * 1024]; int count; long total = 0;
         while ((count = input.read(buffer)) >= 0) if (count > 0) {
             total += count;
-            if (total > limit) throw new IllegalArgumentException("Attachments are limited to 20 MB.");
+            if (total > limit) throw new IllegalArgumentException("Attachments are limited to 64 MB.");
             output.write(buffer, 0, count);
         }
     }
     private static int readSome(InputStream input, byte[] target) throws Exception {
-        int offset=0, count;
-        while (offset<target.length && (count=input.read(target,offset,target.length-offset))>=0) offset+=count;
+        int offset = 0, count;
+        while (offset < target.length && (count = input.read(target, offset, target.length - offset)) >= 0) offset += count;
         return offset;
     }
     private static void readFully(InputStream input, byte[] target) throws Exception {
-        if(readSome(input,target)!=target.length)throw new IllegalArgumentException("Attachment header is truncated.");
+        if (readSome(input, target) != target.length) throw new IllegalArgumentException("Attachment header is truncated.");
     }
     private static boolean sameBytes(byte[] left, byte[] right) {
-        if(left.length!=right.length)return false;
-        for(int i=0;i<left.length;i++)if(left[i]!=right[i])return false;
+        if (left.length != right.length) return false;
+        for (int i = 0; i < left.length; i++) if (left[i] != right[i]) return false;
         return true;
     }
 }

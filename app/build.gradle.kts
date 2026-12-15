@@ -4,14 +4,14 @@ plugins {
 
 android {
     namespace = "com.unique.select.notes"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.unique.select.notes"
-        minSdk = 26
-        targetSdk = 36
-        versionCode = 19
-        versionName = "2.6.3"
+        minSdk = 19
+        targetSdk = 37
+        versionCode = 20
+        versionName = "2.6.4"
     }
 
     buildTypes {

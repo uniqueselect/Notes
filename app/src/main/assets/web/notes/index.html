@@ -5,68 +5,105 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c0f14">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'">
-  <title>Unique Select Notes</title>
+  <title>Notes</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" id="appShell" data-view="notes">
+    <!-- Compact Top Bar -->
     <header class="topbar">
       <div class="brand-lockup">
-        <div class="brand-mark"><span></span><span></span><span></span></div>
-        <div><div class="brand-name">UNIQUE SELECT</div><div class="brand-product">NOTES <b>2.6.3</b></div></div>
+        <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div>
+          <div class="brand-name">NOTES <b id="appVersionBadge">2.6.4</b></div>
+          <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
+        </div>
       </div>
-      <button class="icon-button" id="topSettings" aria-label="Settings" title="Settings">⚙</button>
+      <div class="header-actions">
+        <button class="pill-btn hidden" id="btnSpaceExit" title="Exit Private Space">Private</button>
+        <button class="icon-button hidden" id="btnLockNow" aria-label="Lock App" title="Lock Now">&#128274;</button>
+        <button class="icon-button" id="btnAboutSupport" aria-label="About and Support" title="About &amp; Support">#</button>
+      </div>
     </header>
 
-    <section class="overview-card" aria-label="Notebook overview">
+    <!-- HotspotManager-Inspired Compact Status Card -->
+    <section class="overview-card" aria-label="Workspace overview">
       <div class="overview-top">
-        <div>
-          <div class="eyebrow">PERSONAL WORKSPACE</div>
-          <h1 id="greetingTitle">Your notes, at a glance</h1>
+        <div class="overview-titles">
+          <div class="eyebrow" id="overviewEyebrow">STANDARD WORKSPACE</div>
+          <h1 id="greetingTitle">All Notes</h1>
         </div>
-        <div class="live-pill"><i></i> ON DEVICE</div>
+        <button class="live-pill" id="spacePillBtn" type="button" title="Workspace status">
+          <i></i><span id="spacePillLabel">STANDARD</span>
+        </button>
       </div>
       <div class="overview-bottom">
         <div class="stat-block"><strong id="statNotes">0</strong><span>NOTES</span></div>
         <div class="stat-block"><strong id="statFolders">0</strong><span>FOLDERS</span></div>
-        <div class="stat-block"><strong id="statPinned">0</strong><span>PINNED</span></div>
-        <div class="overview-hint"><span class="sparkle">✳</span><span id="overviewDate">All your thoughts<br>in one place.</span></div>
+        <div class="stat-block"><strong id="statFiles">0</strong><span>FILES</span></div>
+        <div class="overview-hint"><span id="overviewHint">Long-press tabs for Private</span></div>
       </div>
     </section>
 
-    <nav class="segmented" aria-label="Main sections">
-      <button class="segment active" data-view="notes"><span>▤</span> Notes</button>
-      <button class="segment" data-view="folders"><span>▣</span> Folders</button>
-      <button class="segment" data-view="more"><span>•••</span> More</button>
-    </nav>
-
-    <section class="toolbar" id="toolbar">
-      <label class="search-box"><span>⌕</span><input id="searchInput" type="search" placeholder="Search notes" autocomplete="off"><button id="clearSearch" class="clear-search hidden" aria-label="Clear search">×</button></label>
-      <button id="sortButton" class="sort-button" title="Sort notes"><span>⇅</span><span id="sortLabel">Recent</span></button>
-    </section>
-    <div class="filter-row" id="filterRow">
-      <button class="filter-chip active" data-filter="all">All <b id="countAll">0</b></button>
-      <button class="filter-chip" data-filter="pinned">Pinned <b id="countPinned">0</b></button>
-      <button class="filter-chip" data-filter="hidden">Hidden <b id="countHidden">0</b></button>
-      <button class="filter-chip" data-filter="archived">Archive <b id="countArchived">0</b></button>
-      <button class="filter-chip" data-filter="trash">Trash <b id="countTrash">0</b></button>
-    </div>
-
+    <!-- One-Glance Main Grid (Zero Page Scroll) -->
     <section class="content-area" id="contentArea" aria-live="polite"></section>
 
-    <div class="pager" id="pager">
-      <button class="pager-arrow" id="pagePrev" aria-label="Previous page">‹</button>
-      <div class="page-track" id="pageTrack"></div>
-      <span class="page-label" id="pageLabel">1 / 1</span>
-      <button class="pager-arrow" id="pageNext" aria-label="Next page">›</button>
-    </div>
+    <!-- Bottom Thumb-Reachable Dock -->
+    <div class="bottom-dock" id="bottomDock">
+      <!-- Pager -->
+      <div class="pager hidden" id="pager">
+        <button class="pager-arrow" id="pagePrev" aria-label="Previous page">&#8249;</button>
+        <div class="page-track" id="pageTrack"></div>
+        <span class="page-label" id="pageLabel">1 / 1</span>
+        <button class="pager-arrow" id="pageNext" aria-label="Next page">&#8250;</button>
+      </div>
 
-    <footer class="bottom-actions">
-      <button class="secondary-action" id="newFolder"><span>＋</span> New folder</button>
-      <button class="primary-action" id="newNote"><span>＋</span> New note</button>
-    </footer>
+      <!-- Filter Chips (Long-press any chip for its Private Space) -->
+      <div class="filter-row" id="filterRow">
+        <button class="filter-chip active" data-filter="all">All <b id="countAll">0</b></button>
+        <button class="filter-chip" data-filter="pinned">Pinned <b id="countPinned">0</b></button>
+        <button class="filter-chip" data-filter="hidden">Hidden <b id="countHidden">0</b></button>
+        <button class="filter-chip" data-filter="archived">Archive <b id="countArchived">0</b></button>
+        <button class="filter-chip" data-filter="trash">Trash <b id="countTrash">0</b></button>
+      </div>
+
+      <!-- Search + Sort + Select -->
+      <section class="toolbar" id="toolbar">
+        <label class="search-box">
+          <span class="search-icon">&#8981;</span>
+          <input id="searchInput" type="search" placeholder="Search notes &amp; files" autocomplete="off">
+          <button id="clearSearch" class="clear-search hidden" aria-label="Clear search">&times;</button>
+        </label>
+        <button id="sortButton" class="tool-btn" title="Sort items"><span id="sortLabel">Recent</span></button>
+        <button id="selectToggleBtn" class="tool-btn" title="Multi-select">Select</button>
+      </section>
+
+      <!-- Segmented Navigation Tabs (Long-press Notes/Folders for Whole Private Space) -->
+      <nav class="segmented" aria-label="Main sections">
+        <button class="segment active" data-view="notes">Notes</button>
+        <button class="segment" data-view="folders">Folders</button>
+        <button class="segment" data-view="more">Settings</button>
+      </nav>
+
+      <!-- Balanced Bottom Action Bar -->
+      <footer class="bottom-actions" id="bottomActions">
+        <button class="secondary-action" id="btnSecondaryAction"><span>+</span> New Folder</button>
+        <button class="primary-action" id="btnPrimaryAction"><span>+</span> New Note</button>
+      </footer>
+
+      <!-- Multi-Select Action Bar -->
+      <footer class="select-actions hidden" id="selectActions">
+        <button class="sel-btn" id="selAllBtn">All</button>
+        <button class="sel-btn" id="selMoveBtn">Move</button>
+        <button class="sel-btn" id="selPrivateBtn">Private</button>
+        <button class="sel-btn accent-fill" id="selExportBtn">Export</button>
+        <button class="sel-btn danger" id="selDeleteBtn">Delete</button>
+        <button class="sel-btn" id="selCancelBtn">Done</button>
+      </footer>
+    </div>
   </div>
 
+  <!-- Note Rich-Text Editor Modal -->
   <div class="scrim hidden" id="editorScrim">
     <section class="editor-panel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
       <header class="editor-header">
@@ -76,33 +113,71 @@
       </header>
       <div class="editor-meta">
         <select id="editorFolder" aria-label="Folder"><option value="">No folder</option></select>
-        <button class="meta-toggle" id="editorPin">☆ Pin</button>
-        <button class="meta-toggle" id="editorColor">● Color</button>
-        <button class="meta-toggle" id="editorTimer">◷ Timer</button>
+        <button class="meta-toggle" id="editorPin">Pin</button>
+        <button class="meta-toggle" id="editorPrivate">Private</button>
+        <button class="meta-toggle" id="editorTimer">Timer</button>
       </div>
-      <input class="title-input" id="noteTitle" maxlength="180" placeholder="Give this note a title" autocomplete="off">
+      <input class="title-input" id="noteTitle" maxlength="180" placeholder="Note title" autocomplete="off">
       <div class="format-bar" aria-label="Text formatting">
-        <button data-command="bold" title="Bold"><b>B</b></button><button data-command="italic" title="Italic"><i>I</i></button><button data-command="underline" title="Underline"><u>U</u></button>
-        <span class="format-divider"></span><button data-command="insertUnorderedList" title="Bulleted list">☷</button><button data-command="insertOrderedList" title="Numbered list">1.</button><button data-command="formatBlock" data-value="h2" title="Heading">H</button><button data-command="formatBlock" data-value="blockquote" title="Quote">❞</button>
-        <span class="format-divider"></span><button id="insertLink" title="Insert link">↗</button><button id="attachImage" title="Add image">▧</button><button id="attachFile" title="Attach file">↥</button>
+        <button data-command="bold" title="Bold"><b>B</b></button>
+        <button data-command="italic" title="Italic"><i>I</i></button>
+        <button data-command="underline" title="Underline"><u>U</u></button>
+        <button data-command="strikeThrough" title="Strikethrough"><s>S</s></button>
+        <span class="format-divider"></span>
+        <button data-command="formatBlock" data-value="H2" title="Heading">H</button>
+        <button data-command="formatBlock" data-value="BLOCKQUOTE" title="Quote">&ldquo;</button>
+        <button data-command="insertUnorderedList" title="Bullet list">&bull;</button>
+        <button data-command="insertOrderedList" title="Numbered list">1.</button>
+        <span class="format-divider"></span>
+        <button id="insertLink" title="Link">&#8599;</button>
+        <button id="attachImage" title="Image">&#9635;</button>
+        <button id="attachFile" title="File">&#8613;</button>
+        <button id="shareCurrent" title="Share">&#8679;</button>
       </div>
       <div class="editor-scroll">
-        <div class="rich-editor" id="noteContent" contenteditable="true" spellcheck="true" data-placeholder="Start writing your note…"></div>
+        <div class="rich-editor" id="noteContent" contenteditable="true" data-placeholder="Write your note..."></div>
       </div>
-      <div class="editor-foot"><span id="editorSavedHint">Saved on this device</span><button id="shareCurrent" class="text-button">↗ Share</button></div>
-      <input type="color" id="colorPicker" value="#203548" class="color-input" aria-label="Note color">
+      <div class="editor-foot"><span id="editorStatus">Stored offline on device</span><span id="editorCount">0 chars</span></div>
     </section>
   </div>
 
+  <!-- General Dialog Modal -->
   <div class="scrim hidden" id="dialogScrim">
     <section class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
-      <div class="dialog-icon" id="dialogIcon">✳</div><div class="eyebrow" id="dialogEyebrow">WORKSPACE</div><h2 id="dialogTitle">New folder</h2>
-      <div id="dialogBody"></div>
+      <div class="dialog-header-row">
+        <div class="dialog-header-left">
+          <span class="dialog-icon" id="dialogIcon">*</span>
+          <div>
+            <div class="eyebrow" id="dialogEyebrow">WORKSPACE</div>
+            <h2 id="dialogTitle">Dialog</h2>
+          </div>
+        </div>
+        <button class="dialog-close-x" id="dialogCloseX" aria-label="Close">&times;</button>
+      </div>
+      <div class="dialog-body" id="dialogBody"></div>
       <div class="dialog-actions" id="dialogActions"></div>
     </section>
   </div>
 
-  <div id="toast" class="toast" role="status"></div>
+  <!-- Lock Screen Overlay -->
+  <div class="scrim lock-scrim hidden" id="lockScrim">
+    <section class="dialog-card lock-card" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+      <div class="dialog-icon lock-icon">&#128274;</div>
+      <div class="eyebrow" id="lockEyebrow">PROTECTED ACCESS</div>
+      <h2 id="lockTitle">Unlock Notes</h2>
+      <p class="dialog-copy" id="lockSubtitle">Verify your identity to continue.</p>
+      <div id="lockInputWrap">
+        <input class="dialog-input" id="lockSecretInput" type="password" placeholder="Enter PIN or Password" autocomplete="off">
+      </div>
+      <div class="dialog-actions lock-actions">
+        <button id="lockCancelBtn" class="hidden">Cancel</button>
+        <button id="lockBioBtn" class="hidden">Biometric</button>
+        <button id="lockUnlockBtn" class="primary">Unlock</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>
 </html>

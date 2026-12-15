@@ -1,11 +1,23 @@
 package com.unique.select.notes;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
+import android.content.ClipData;
+import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -13,164 +25,516 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Android host for the offline HTML/CSS/JavaScript Notes application. */
+/** Android host for the offline Notes & File Manager hybrid application (API 19-37). */
 public final class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
     private static final int REQUEST_ATTACHMENT = 4301;
     private static final int REQUEST_BACKUP = 4302;
+    private static final int REQUEST_SAVE_EXPORT = 4303;
+    private static final int REQUEST_DEVICE_CREDENTIAL = 4304;
+    private static final int REQUEST_SAVE_ATTACHMENT = 4305;
+
     private WebView webView;
     private NotesBridge bridge;
-    private final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
+    final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
     private String pickerKind = "image";
     private char[] backupPassword;
     private boolean pageReady;
+    private boolean internalActivityPending;
+    private boolean pausedOnce;
+    private File pendingSaveFile;
+    private String pendingAttachmentPath;
 
-    @Override protected void onCreate(Bundle savedInstanceState) {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.rgb(12,15,20));
-        getWindow().setNavigationBarColor(Color.rgb(12,15,20));
-        getWindow().getDecorView().setSystemUiVisibility(0);
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.rgb(12, 15, 20)));
+        setSystemBars(Color.rgb(12, 15, 20), false);
+
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.rgb(12,15,20));
-        webView.setVerticalScrollBarEnabled(false); webView.setHorizontalScrollBarEnabled(false);
+        webView.setBackgroundColor(Color.rgb(12, 15, 20));
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        WebSettings settings=webView.getSettings();
-        settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true); settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(false); settings.setAllowContentAccess(false);
-        settings.setJavaScriptCanOpenWindowsAutomatically(false); settings.setSupportMultipleWindows(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setDefaultTextEncodingName("UTF-8"); settings.setUseWideViewPort(true); settings.setLoadWithOverviewMode(true);
-        settings.setSupportZoom(false); settings.setBuiltInZoomControls(false); settings.setDisplayZoomControls(false);
-        bridge=new NotesBridge(this); webView.addJavascriptInterface(bridge,"NativeNotes");
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        if (Build.VERSION.SDK_INT >= 21) {
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        }
+        settings.setDefaultTextEncodingName("UTF-8");
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+
+        bridge = new NotesBridge(this);
+        webView.addJavascriptInterface(bridge, "NativeNotes");
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return intercept(request.getUrl());
-            }
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri=request.getUrl();
-                if("https".equals(uri.getScheme())&&ASSET_HOST.equals(uri.getHost()))return false;
-                if("http".equals(uri.getScheme())||"https".equals(uri.getScheme())) {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW,uri)); } catch(Exception ignored) { }
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (Build.VERSION.SDK_INT >= 21) {
+                    return intercept(request.getUrl());
                 }
-                return true;
+                return null;
             }
-            @Override public void onPageFinished(WebView view,String url) {
-                pageReady=true; dispatchNativeIntent();
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                if (Build.VERSION.SDK_INT < 21 && url != null) {
+                    return intercept(Uri.parse(url));
+                }
+                return null;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (Build.VERSION.SDK_INT >= 21) {
+                    return handleUrl(request.getUrl());
+                }
+                return false;
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return url != null && handleUrl(Uri.parse(url));
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                dispatchNativeIntent();
             }
         });
+
         setContentView(webView);
-        webView.loadUrl("https://"+ASSET_HOST+"/assets/notes/index.html");
+        webView.loadUrl("https://" + ASSET_HOST + "/assets/notes/index.html");
+    }
+
+    private boolean handleUrl(Uri uri) {
+        if ("https".equals(uri.getScheme()) && ASSET_HOST.equals(uri.getHost())) return false;
+        if ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) {
+            openExternalUrl(uri.toString());
+        }
+        return true;
+    }
+
+    void openExternalUrl(String url) {
+        try {
+            internalActivityPending = true;
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception ignored) { }
+    }
+
+    void setSystemBars(int color, boolean lightTheme) {
+        if (Build.VERSION.SDK_INT >= 21) {
+            try {
+                Window w = getWindow();
+                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                w.setStatusBarColor(color);
+                w.setNavigationBarColor(color);
+                if (Build.VERSION.SDK_INT >= 23) {
+                    int flags = w.getDecorView().getSystemUiVisibility();
+                    if (lightTheme) {
+                        flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    } else {
+                        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    }
+                    w.getDecorView().setSystemUiVisibility(flags);
+                }
+            } catch (Exception ignored) { }
+        }
     }
 
     void chooseAttachment(String kind) {
-        pickerKind=kind==null?"image":kind;
-        Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType(("image".equals(pickerKind)||"cover".equals(pickerKind))?"image/*":"*/*");
+        pickerKind = kind == null ? "image" : kind;
+        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind);
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType(isImage ? "image/*" : "*/*");
+        if ("folder-file".equals(pickerKind) || "file".equals(pickerKind)) {
+            picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
         picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivityForResult(picker,REQUEST_ATTACHMENT);
-    }
-    void chooseBackup(String password) {
-        pickerKind="backup";
-        if(backupPassword!=null)java.util.Arrays.fill(backupPassword,'\0');
-        backupPassword=password==null||password.isEmpty()?null:password.toCharArray();
-        Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-        picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivityForResult(picker,REQUEST_BACKUP);
+        internalActivityPending = true;
+        startActivityForResult(picker, REQUEST_ATTACHMENT);
     }
 
-    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
-        super.onActivityResult(requestCode,resultCode,data);
-        if(requestCode!=REQUEST_ATTACHMENT&&requestCode!=REQUEST_BACKUP)return;
-        if(resultCode!=RESULT_OK||data==null||data.getData()==null) { clearBackupPassword(); return; }
-        final Uri uri=data.getData(); final boolean backup=requestCode==REQUEST_BACKUP;
-        final String kind=pickerKind;
-        final char[] password=backupPassword; backupPassword=null;
-        fileExecutor.execute(()->{
-            String result=null; Exception failure=null;
+    void chooseBackup(String password) {
+        pickerKind = "backup";
+        clearBackupPassword();
+        backupPassword = password == null || password.isEmpty() ? null : password.toCharArray();
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        internalActivityPending = true;
+        startActivityForResult(picker, REQUEST_BACKUP);
+    }
+
+    void saveExportToDevice(File archiveFile, String mimeType) {
+        pendingSaveFile = archiveFile;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeType == null ? "application/octet-stream" : mimeType);
+        intent.putExtra(Intent.EXTRA_TITLE, archiveFile.getName());
+        internalActivityPending = true;
+        startActivityForResult(intent, REQUEST_SAVE_EXPORT);
+    }
+
+    void saveAttachmentToDevice(String path, String name, String mimeType) {
+        pendingAttachmentPath = path;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeType == null || mimeType.isEmpty() ? "application/octet-stream" : mimeType);
+        intent.putExtra(Intent.EXTRA_TITLE, (name == null || name.trim().isEmpty()) ? "attachment" : name);
+        internalActivityPending = true;
+        startActivityForResult(intent, REQUEST_SAVE_ATTACHMENT);
+    }
+
+    boolean isBiometricAvailable() {
+        if (Build.VERSION.SDK_INT >= 29) {
             try {
-                if(backup) result=bridge.readBackup(uri,password);
-                else result=bridge.savePickedAttachment(kind,uri).toString();
-            } catch(Exception error) { failure=error; }
-            finally { if(password!=null)java.util.Arrays.fill(password,'\0'); }
-            final String output=result; final Exception error=failure;
-            runOnUiThread(()->{
-                if(backup) {
-                    if(error!=null)webView.evaluateJavascript("window.onNativeError&&window.onNativeError("+JSONObject.quote(message(error))+")",null);
-                    else {
-                        String token=bridge.stageBackupPayload(output);
-                        webView.evaluateJavascript("window.beginBackupImport&&window.beginBackupImport("+JSONObject.quote(token)+","+output.length()+")",null);
+                BiometricManager bm = (BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
+                if (bm != null) {
+                    int res = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK
+                            | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                    return res == BiometricManager.BIOMETRIC_SUCCESS;
+                }
+            } catch (Exception ignored) { }
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            try {
+                if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) {
+                    KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                    return km != null && km.isKeyguardSecure();
+                }
+            } catch (Exception ignored) { }
+        }
+        if (Build.VERSION.SDK_INT >= 21) {
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            return km != null && km.isKeyguardSecure();
+        }
+        return false;
+    }
+
+    void authenticateBiometric(final String title, final String subtitle) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
+                        .setTitle(title == null || title.isEmpty() ? "Unlock Private Space" : title)
+                        .setSubtitle(subtitle == null ? "Verify your identity" : subtitle);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK
+                            | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                } else {
+                    builder.setNegativeButton("Use PIN / Password", getMainExecutor(), new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            notifyBiometric(false, "fallback");
+                        }
+                    });
+                }
+                BiometricPrompt prompt = builder.build();
+                CancellationSignal signal = new CancellationSignal();
+                prompt.authenticate(signal, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                    @Override
+                    public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                        notifyBiometric(true, "ok");
                     }
-                } else if(error!=null) webView.evaluateJavascript("window.onNativeError&&window.onNativeError("+JSONObject.quote(message(error))+")",null);
-                else webView.evaluateJavascript("window.onNativeAttachment&&window.onNativeAttachment("+JSONObject.quote(output)+")",null);
+
+                    @Override
+                    public void onAuthenticationError(int errorCode, CharSequence errString) {
+                        String reason = (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS
+                                || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT
+                                || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE)
+                                ? "unavailable" : (errString == null ? "cancelled" : errString.toString());
+                        notifyBiometric(false, reason);
+                    }
+
+                    @Override
+                    public void onAuthenticationFailed() {
+                        // System prompt keeps listening until cancelled or succeeded
+                    }
+                });
+                return;
+            } catch (Exception ignored) { }
+        }
+        if (Build.VERSION.SDK_INT >= 21) {
+            try {
+                KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                if (km != null && km.isKeyguardSecure()) {
+                    @SuppressWarnings("deprecation")
+                    Intent intent = km.createConfirmDeviceCredentialIntent(
+                            title == null || title.isEmpty() ? "Unlock" : title,
+                            subtitle == null ? "Verify device lock" : subtitle);
+                    if (intent != null) {
+                        internalActivityPending = true;
+                        startActivityForResult(intent, REQUEST_DEVICE_CREDENTIAL);
+                        return;
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        notifyBiometric(false, "unavailable");
+    }
+
+    private void notifyBiometric(final boolean ok, final String reason) {
+        evalJs("window.onBiometricResult&&window.onBiometricResult(" + ok + "," + JSONObject.quote(reason) + ")");
+    }
+
+    void evalJs(final String script) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView != null) {
+                    webView.evaluateJavascript(script, null);
+                }
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_DEVICE_CREDENTIAL) {
+            notifyBiometric(resultCode == RESULT_OK, resultCode == RESULT_OK ? "ok" : "cancelled");
+            return;
+        }
+        if (requestCode == REQUEST_SAVE_EXPORT) {
+            final File src = pendingSaveFile;
+            pendingSaveFile = null;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null || src == null) return;
+            final Uri destUri = data.getData();
+            fileExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try (InputStream in = new FileInputStream(src);
+                         OutputStream out = getContentResolver().openOutputStream(destUri)) {
+                        if (out == null) throw new IllegalStateException("Could not write to selected location.");
+                        byte[] buf = new byte[32 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) >= 0) if (n > 0) out.write(buf, 0, n);
+                        evalJs("window.onNativeToast&&window.onNativeToast(" + JSONObject.quote("Saved " + src.getName()) + ")");
+                    } catch (Exception error) {
+                        evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote(message(error)) + ")");
+                    }
+                }
             });
+            return;
+        }
+        if (requestCode == REQUEST_SAVE_ATTACHMENT) {
+            final String attPath = pendingAttachmentPath;
+            pendingAttachmentPath = null;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null || attPath == null) return;
+            final Uri destUri = data.getData();
+            fileExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String safe = bridge.safeAttachmentPathPublic(attPath);
+                        try (OutputStream out = getContentResolver().openOutputStream(destUri)) {
+                            if (out == null) throw new IllegalStateException("Could not open destination file.");
+                            WebAttachmentStorage.copyPlainToStream(MainActivity.this, new File(safe), out);
+                        }
+                        evalJs("window.onNativeToast&&window.onNativeToast(" + JSONObject.quote("File saved to device.") + ")");
+                    } catch (Exception error) {
+                        evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote(message(error)) + ")");
+                    }
+                }
+            });
+            return;
+        }
+        if (requestCode != REQUEST_ATTACHMENT && requestCode != REQUEST_BACKUP) return;
+        if (resultCode != RESULT_OK || data == null) {
+            clearBackupPassword();
+            return;
+        }
+
+        final List<Uri> uris = new ArrayList<>();
+        ClipData clip = Build.VERSION.SDK_INT >= 16 ? data.getClipData() : null;
+        if (clip != null && clip.getItemCount() > 0) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null) uris.add(u);
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) {
+            clearBackupPassword();
+            return;
+        }
+
+        final boolean backup = requestCode == REQUEST_BACKUP;
+        final String kind = pickerKind;
+        final char[] password = backupPassword;
+        backupPassword = null;
+
+        fileExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (backup) {
+                        String output = bridge.readBackup(uris.get(0), password);
+                        String token = bridge.stageBackupPayload(output);
+                        evalJs("window.beginBackupImport&&window.beginBackupImport("
+                                + JSONObject.quote(token) + "," + output.length() + ")");
+                    } else if (uris.size() == 1) {
+                        String output = bridge.savePickedAttachment(kind, uris.get(0)).toString();
+                        evalJs("window.onNativeAttachment&&window.onNativeAttachment(" + JSONObject.quote(output) + ")");
+                    } else {
+                        JSONArray arr = new JSONArray();
+                        for (Uri uri : uris) {
+                            arr.put(bridge.savePickedAttachment(kind, uri));
+                        }
+                        JSONObject batch = new JSONObject().put("ok", true).put("batch", arr);
+                        evalJs("window.onNativeAttachment&&window.onNativeAttachment(" + JSONObject.quote(batch.toString()) + ")");
+                    }
+                } catch (Exception error) {
+                    evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote(message(error)) + ")");
+                } finally {
+                    if (password != null) java.util.Arrays.fill(password, '\0');
+                }
+            }
         });
     }
 
     private void clearBackupPassword() {
-        if(backupPassword!=null){java.util.Arrays.fill(backupPassword,'\0');backupPassword=null;}
-    }
-    private void dispatchNativeIntent() {
-        if(!pageReady)return;
-        String action=getIntent()==null?null:getIntent().getStringExtra("native_action");
-        if("backup".equals(action))webView.evaluateJavascript("window.shareBackup&&window.shareBackup()",null);
-        else if("restore".equals(action))chooseBackup(null);
-        else if(getIntent()!=null&&Intent.ACTION_SEND.equals(getIntent().getAction())) {
-            CharSequence shared=getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
-            if(shared!=null&&shared.length()>0)webView.evaluateJavascript("window.receiveSharedText&&window.receiveSharedText("+JSONObject.quote(shared.toString())+")",null);
-            setIntent(new Intent(this,MainActivity.class));
+        if (backupPassword != null) {
+            java.util.Arrays.fill(backupPassword, '\0');
+            backupPassword = null;
         }
-        if(getIntent()!=null)getIntent().removeExtra("native_action");
     }
-    @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);setIntent(intent);dispatchNativeIntent();
+
+    private void dispatchNativeIntent() {
+        if (!pageReady) return;
+        String action = getIntent() == null ? null : getIntent().getStringExtra("native_action");
+        if ("backup".equals(action)) evalJs("window.shareBackup&&window.shareBackup()");
+        else if ("restore".equals(action)) chooseBackup(null);
+        else if (getIntent() != null && Intent.ACTION_SEND.equals(getIntent().getAction())) {
+            CharSequence shared = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (shared != null && shared.length() > 0) {
+                evalJs("window.receiveSharedText&&window.receiveSharedText(" + JSONObject.quote(shared.toString()) + ")");
+            }
+            setIntent(new Intent(this, MainActivity.class));
+        }
+        if (getIntent() != null) getIntent().removeExtra("native_action");
     }
-    @Override public void onBackPressed() {
-        if(webView==null){super.onBackPressed();return;}
-        webView.evaluateJavascript("window.handleBackFromAndroid?window.handleBackFromAndroid():false",value->{if(!"true".equals(value))MainActivity.this.finish();});
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        dispatchNativeIntent();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (!internalActivityPending) pausedOnce = true;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (internalActivityPending) {
+            internalActivityPending = false;
+            return;
+        }
+        if (pausedOnce && pageReady) {
+            pausedOnce = false;
+            evalJs("window.onAppResumeLockCheck&&window.onAppResumeLockCheck()");
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView == null) {
+            super.onBackPressed();
+            return;
+        }
+        webView.evaluateJavascript("window.handleBackFromAndroid?window.handleBackFromAndroid():false", value -> {
+            if (!"true".equals(value)) MainActivity.this.finish();
+        });
     }
 
     private WebResourceResponse intercept(Uri uri) {
-        if(!"https".equals(uri.getScheme())||!ASSET_HOST.equals(uri.getHost()))return null;
-        if("/local-attachment".equals(uri.getPath())) {
+        if (uri == null || !"https".equals(uri.getScheme()) || !ASSET_HOST.equals(uri.getHost())) return null;
+        if ("/local-attachment".equals(uri.getPath())) {
             try {
-                String path=uri.getQueryParameter("path");
-                byte[] bytes=bridge.attachmentBytes(path);
-                String mime=uri.getQueryParameter("mime");
-                return new WebResourceResponse(mime==null||mime.isEmpty()?"application/octet-stream":mime,null,new ByteArrayInputStream(bytes));
-            } catch(Exception error) { return notFound(); }
+                String path = uri.getQueryParameter("path");
+                byte[] bytes = bridge.attachmentBytes(path);
+                String mime = uri.getQueryParameter("mime");
+                return new WebResourceResponse(mime == null || mime.isEmpty() ? "application/octet-stream" : mime,
+                        null, new ByteArrayInputStream(bytes));
+            } catch (Exception error) {
+                return notFound();
+            }
         }
-        String prefix="/assets/notes/";
-        String path=uri.getPath();
-        if(path==null||!path.startsWith(prefix))return null;
-        String relative=path.substring(prefix.length());
-        if(relative.isEmpty()||relative.contains("..")||relative.startsWith("/"))return notFound();
+        String prefix = "/assets/notes/";
+        String path = uri.getPath();
+        if (path == null || !path.startsWith(prefix)) return null;
+        String relative = path.substring(prefix.length());
+        if (relative.isEmpty() || relative.contains("..") || relative.startsWith("/")) return notFound();
         try {
-            InputStream input=getAssets().open("web/notes/"+relative);
-            return new WebResourceResponse(mimeType(relative),"UTF-8",input);
-        } catch(Exception error) { return notFound(); }
+            InputStream input = getAssets().open("web/notes/" + relative);
+            return new WebResourceResponse(mimeType(relative), "UTF-8", input);
+        } catch (Exception error) {
+            return notFound();
+        }
     }
+
     private static String mimeType(String path) {
-        String extension=path.substring(path.lastIndexOf('.')+1).toLowerCase();
-        if("html".equals(extension))return "text/html";if("css".equals(extension))return "text/css";
-        if("js".equals(extension))return "application/javascript";if("json".equals(extension))return "application/json";
-        if("svg".equals(extension))return "image/svg+xml";if("png".equals(extension))return "image/png";
-        if("jpg".equals(extension)||"jpeg".equals(extension))return "image/jpeg";if("webp".equals(extension))return "image/webp";
+        int dot = path.lastIndexOf('.');
+        String extension = dot >= 0 ? path.substring(dot + 1).toLowerCase() : "";
+        if ("html".equals(extension)) return "text/html";
+        if ("css".equals(extension)) return "text/css";
+        if ("js".equals(extension)) return "application/javascript";
+        if ("json".equals(extension)) return "application/json";
+        if ("svg".equals(extension)) return "image/svg+xml";
+        if ("png".equals(extension)) return "image/png";
+        if ("jpg".equals(extension) || "jpeg".equals(extension)) return "image/jpeg";
+        if ("webp".equals(extension)) return "image/webp";
         return "application/octet-stream";
     }
-    private static WebResourceResponse notFound() { return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0])); }
-    private static String message(Exception error) { return error.getMessage()==null?"Something went wrong.":error.getMessage(); }
 
-    @Override protected void onDestroy() {
+    private static WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static String message(Exception error) {
+        return error.getMessage() == null ? "Something went wrong." : error.getMessage();
+    }
+
+    @Override
+    protected void onDestroy() {
         clearBackupPassword();
-        if(webView!=null){webView.removeJavascriptInterface("NativeNotes");webView.loadUrl("about:blank");webView.destroy();webView=null;}
-        fileExecutor.shutdownNow();super.onDestroy();
+        if (webView != null) {
+            webView.removeJavascriptInterface("NativeNotes");
+            webView.loadUrl("about:blank");
+            webView.destroy();
+            webView = null;
+        }
+        fileExecutor.shutdownNow();
+        super.onDestroy();
     }
 }
