@@ -28,16 +28,18 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 
-/** JavaScript-to-Android bridge for Private Vault, locks, notifications, ZIP/7z export/restore, and sharing. */
+/** JavaScript-to-Android bridge for AES-256 Private Gate, per-section locks, notifications, PDF/MD & ZIP/7z export. */
 public final class NotesBridge {
     private static final int MAX_ATTACHMENT_BYTES = WebAttachmentStorage.MAX_ATTACHMENT_BYTES;
     private static final int MAX_BACKUP_BYTES = 128 * 1024 * 1024;
     private static final String SETTINGS_PREFS = "unique_select_settings";
     private static final String LOCK_PREFS = "unique_select_locks";
     private static final String DEFAULT_THEME_HEX = "#4F8EF7";
+    private static final String[] SCOPES = {"app", "whole", "all", "folders", "pinned", "hidden", "archived", "trash"};
 
     private final MainActivity activity;
     private final Object backupLock = new Object();
@@ -51,11 +53,6 @@ public final class NotesBridge {
     private String exportFormat;
     private String attachmentReadToken;
     private String attachmentReadPayload;
-    private String attachmentWriteToken;
-    private StringBuilder attachmentWritePayload;
-    private String attachmentWriteKind;
-    private String attachmentWriteName;
-    private String attachmentWriteMime;
 
     NotesBridge(MainActivity activity) { this.activity = activity; }
 
@@ -87,7 +84,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.6.5")
+                    .put("versionName", "2.6.6")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -115,7 +112,7 @@ public final class NotesBridge {
         }
     }
 
-    // ---- Notifications (Quick Capture + Pinned Note Bar) ----
+    // ---- Notifications (Quick Capture + Multi-Pinned Sticky Bar) ----
 
     @JavascriptInterface
     public boolean isQuickNotificationEnabled() {
@@ -149,27 +146,52 @@ public final class NotesBridge {
         return NoteNotificationHelper.drainPendingNotifUnpins(activity);
     }
 
-    // ---- Encrypted Private Vault ----
+    // ---- AES-256 Private Space Gate & Legacy 2.6.5 Migration ----
 
     @JavascriptInterface
-    public boolean hasPrivateVault() {
-        return PrivateVaultStorage.hasVault(activity);
-    }
-
-    @JavascriptInterface
-    public String unlockPrivateVault() {
+    public String openPrivateGate() {
         try {
-            String json = PrivateVaultStorage.loadVault(activity);
-            return new JSONObject().put("ok", true).put("data", json).toString();
+            String gate = PrivateVaultStorage.openAccessGate(activity);
+            return new JSONObject().put("ok", true).put("gate", gate).toString();
         } catch (Exception e) {
             return errorJson(e);
         }
     }
 
     @JavascriptInterface
-    public String savePrivateVault(String json) {
+    public String sealPrivateGate() {
         try {
-            PrivateVaultStorage.saveVault(activity, json);
+            PrivateVaultStorage.sealAccessGate(activity, "{\"gate\":\"usn-private-266\",\"ts\":" + System.currentTimeMillis() + "}");
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String consumeLegacyPrivateVault() {
+        try {
+            if (!PrivateVaultStorage.hasLegacyVault(activity)) return "{\"ok\":true,\"hasData\":false}";
+            String json = PrivateVaultStorage.loadLegacyVault(activity);
+            PrivateVaultStorage.deleteLegacyVault(activity);
+            return new JSONObject().put("ok", true).put("hasData", true).put("data", json).toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    // ---- Wipe All Attachments on "Delete Everything" ----
+
+    @JavascriptInterface
+    public String wipeAllAppData() {
+        try {
+            File dir = WebAttachmentStorage.attachmentDirectory(activity);
+            if (dir.isDirectory()) {
+                File[] files = dir.listFiles();
+                if (files != null) for (File f : files) f.delete();
+            }
+            PrivateVaultStorage.deleteLegacyVault(activity);
+            NoteNotificationHelper.syncPinnedNotifications(activity, "[]");
             return okJson();
         } catch (Exception e) {
             return errorJson(e);
@@ -207,23 +229,41 @@ public final class NotesBridge {
         return okJson();
     }
 
-    // ---- App Lock & Private Space Security ----
+    // ---- App Lock & Per-Section PIN / Password / Biometric Security ----
+
+    private static String saltKey(String scope, String type) {
+        if ("app".equals(scope)) return ("pin".equals(type) ? "pin" : "pass") + "_salt";
+        return "sec_" + scope + "_" + type + "_salt";
+    }
+
+    private static String hashKey(String scope, String type) {
+        if ("app".equals(scope)) return ("pin".equals(type) ? "pin" : "pass") + "_hash";
+        return "sec_" + scope + "_" + type + "_hash";
+    }
 
     @JavascriptInterface
     public String getLockConfig() {
         try {
             SharedPreferences p = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE);
             JSONObject sections = new JSONObject();
-            String rawSec = p.getString("section_locks", "{}");
-            try { sections = new JSONObject(rawSec); } catch (Exception ignored) { }
+            try { sections = new JSONObject(p.getString("section_locks", "{}")); } catch (Exception ignored) { }
+
+            JSONObject secSecrets = new JSONObject();
+            for (String sc : SCOPES) {
+                secSecrets.put(sc, new JSONObject()
+                        .put("hasPin", p.contains(hashKey(sc, "pin")))
+                        .put("hasPass", p.contains(hashKey(sc, "password"))));
+            }
+
             return new JSONObject()
                     .put("appLock", p.getBoolean("app_lock", false))
                     .put("lockMethod", p.getString("lock_method", "pin"))
                     .put("useBiometric", p.getBoolean("use_biometric", false))
-                    .put("hasPin", p.contains("pin_hash"))
-                    .put("hasPassword", p.contains("pass_hash"))
+                    .put("hasPin", p.contains(hashKey("app", "pin")))
+                    .put("hasPassword", p.contains(hashKey("app", "password")))
                     .put("biometricAvailable", activity.isBiometricAvailable())
                     .put("sectionLocks", sections)
+                    .put("sectionSecrets", secSecrets)
                     .toString();
         } catch (Exception e) {
             return errorJson(e);
@@ -250,17 +290,17 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
-    public String setLockSecret(String type, String secret) {
+    public String setSectionSecret(String scope, String type, String secret) {
         try {
+            if (scope == null || scope.trim().isEmpty()) scope = "app";
             if (!"pin".equals(type) && !"password".equals(type)) throw new IllegalArgumentException("Unsupported secret type.");
             if (secret == null || secret.trim().length() < 4) throw new IllegalArgumentException("Enter at least 4 characters.");
             byte[] salt = new byte[16];
             new SecureRandom().nextBytes(salt);
             byte[] digest = hashSecret(secret, salt);
-            String keyPrefix = "pin".equals(type) ? "pin" : "pass";
             activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE).edit()
-                    .putString(keyPrefix + "_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-                    .putString(keyPrefix + "_hash", Base64.encodeToString(digest, Base64.NO_WRAP))
+                    .putString(saltKey(scope, type), Base64.encodeToString(salt, Base64.NO_WRAP))
+                    .putString(hashKey(scope, type), Base64.encodeToString(digest, Base64.NO_WRAP))
                     .commit();
             return okJson();
         } catch (Exception e) {
@@ -269,31 +309,52 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
-    public String verifyLockSecret(String type, String attempt) {
+    public String setLockSecret(String type, String secret) {
+        return setSectionSecret("app", type, secret);
+    }
+
+    @JavascriptInterface
+    public String verifySectionSecret(String scope, String type, String attempt) {
         try {
             if (attempt == null) return "{\"ok\":false}";
+            if (scope == null || scope.trim().isEmpty()) scope = "app";
             SharedPreferences p = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE);
-            String keyPrefix = "pin".equals(type) ? "pin" : "pass";
-            String s = p.getString(keyPrefix + "_salt", null);
-            String h = p.getString(keyPrefix + "_hash", null);
+            // If scope has its own secret of that type (or either pin/pass), verify against scope; else fallback to app
+            String useScope = (p.contains(hashKey(scope, "pin")) || p.contains(hashKey(scope, "password"))) ? scope : "app";
+            String s = p.getString(saltKey(useScope, type), null);
+            String h = p.getString(hashKey(useScope, type), null);
+            if (s == null || h == null) {
+                // Try the other credential type in that scope if only one is set
+                String alt = "pin".equals(type) ? "password" : "pin";
+                s = p.getString(saltKey(useScope, alt), null);
+                h = p.getString(hashKey(useScope, alt), null);
+            }
             if (s == null || h == null) return "{\"ok\":false}";
             byte[] salt = Base64.decode(s, Base64.NO_WRAP);
             byte[] expected = Base64.decode(h, Base64.NO_WRAP);
             byte[] actual = hashSecret(attempt, salt);
-            boolean match = MessageDigest.isEqual(expected, actual);
-            return new JSONObject().put("ok", match).toString();
+            return new JSONObject().put("ok", MessageDigest.isEqual(expected, actual)).toString();
         } catch (Exception e) {
             return "{\"ok\":false}";
         }
     }
 
     @JavascriptInterface
-    public String clearLockSecret(String type) {
-        String keyPrefix = "pin".equals(type) ? "pin" : "pass";
-        activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE).edit()
-                .remove(keyPrefix + "_salt")
-                .remove(keyPrefix + "_hash")
-                .commit();
+    public String verifyLockSecret(String type, String attempt) {
+        return verifySectionSecret("app", type, attempt);
+    }
+
+    @JavascriptInterface
+    public String clearSectionSecret(String scope, String type) {
+        if (scope == null || scope.trim().isEmpty()) scope = "app";
+        SharedPreferences.Editor ed = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE).edit();
+        if ("both".equals(type)) {
+            ed.remove(saltKey(scope, "pin")).remove(hashKey(scope, "pin"));
+            ed.remove(saltKey(scope, "password")).remove(hashKey(scope, "password"));
+        } else {
+            ed.remove(saltKey(scope, type)).remove(hashKey(scope, type));
+        }
+        ed.commit();
         return okJson();
     }
 
@@ -315,6 +376,35 @@ public final class NotesBridge {
             hash = md.digest(hash);
         }
         return hash;
+    }
+
+    // ---- Note Document Export (.pdf / .md with embedded images) ----
+
+    @JavascriptInterface
+    public void exportNoteDocument(final String noteJson, final String format, final String fileName, final String actionMode) {
+        activity.fileExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject note = new JSONObject(noteJson);
+                    File exportDir = new File(activity.getCacheDir(), "exports");
+                    final File out = NoteDocumentExporter.exportNote(activity, note, format, fileName, exportDir);
+                    final String mime = "md".equalsIgnoreCase(format) ? "text/markdown" : "application/pdf";
+                    if ("save".equals(actionMode)) {
+                        activity.runOnUiThread(new Runnable() {
+                            @Override public void run() { activity.saveExportToDevice(out, mime); }
+                        });
+                    } else {
+                        shareFiles(Collections.singletonList(out), mime);
+                    }
+                    String resultJson = new JSONObject().put("ok", true).put("name", out.getName()).toString();
+                    activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(resultJson) + ")");
+                } catch (Exception error) {
+                    String errJson = errorJson(error);
+                    activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(errJson) + ")");
+                }
+            }
+        });
     }
 
     // ---- Multi-Select Archive Export (ZIP normal/encrypted & 7z) ----
@@ -339,11 +429,8 @@ public final class NotesBridge {
                     } else {
                         shareFiles(res.files, res.mimeType);
                     }
-                    String resultJson = new JSONObject()
-                            .put("ok", true)
-                            .put("count", res.files.size())
-                            .put("name", res.files.get(0).getName())
-                            .toString();
+                    String resultJson = new JSONObject().put("ok", true).put("count", res.files.size())
+                            .put("name", res.files.get(0).getName()).toString();
                     activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(resultJson) + ")");
                 } catch (Exception error) {
                     String errJson = errorJson(error);
@@ -361,7 +448,7 @@ public final class NotesBridge {
                     .putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.runOnUiThread(new Runnable() {
-                @Override public void run() { activity.startActivity(Intent.createChooser(send, "Export Archive")); }
+                @Override public void run() { activity.startActivity(Intent.createChooser(send, "Export")); }
             });
             return;
         }
@@ -376,85 +463,7 @@ public final class NotesBridge {
         });
     }
 
-    // ---- Backup & Attachment Chunked APIs ----
-
-    @JavascriptInterface
-    public String shareBackup(String json, String format, String password) {
-        try {
-            if (password != null && !password.isEmpty()) throw new IllegalArgumentException("Use Export Archive for password-protected exports.");
-            return writeAndShareBackup(json, format);
-        } catch (Exception error) { return errorJson(error); }
-    }
-
-    @JavascriptInterface
-    public String beginBackupExport(String format, String password) {
-        try {
-            if (!"json".equals(format) && !"7z".equals(format)) throw new IllegalArgumentException("Choose JSON or 7z format.");
-            if (password != null && !password.isEmpty()) throw new IllegalArgumentException("Use Export Archive for password-protected exports.");
-            synchronized (exportLock) {
-                exportToken = UUID.randomUUID().toString();
-                exportPayload = new StringBuilder();
-                exportFormat = format;
-                return new JSONObject().put("ok", true).put("token", exportToken).toString();
-            }
-        } catch (Exception error) { return errorJson(error); }
-    }
-
-    @JavascriptInterface
-    public String appendBackupExportChunk(String token, String chunk) {
-        try {
-            synchronized (exportLock) {
-                if (exportPayload == null || exportToken == null || !exportToken.equals(token)) throw new IllegalArgumentException("Backup export expired.");
-                if (chunk == null || (long) exportPayload.length() + chunk.length() > MAX_BACKUP_BYTES) throw new IllegalArgumentException("Backup is too large.");
-                exportPayload.append(chunk);
-                return okJson();
-            }
-        } catch (Exception error) { return errorJson(error); }
-    }
-
-    @JavascriptInterface
-    public String finishBackupExport(String token) {
-        final String payload, format;
-        synchronized (exportLock) {
-            if (exportPayload == null || exportToken == null || !exportToken.equals(token)) return errorJson(new IllegalArgumentException("Backup export expired."));
-            payload = exportPayload.toString(); format = exportFormat;
-            exportToken = null; exportPayload = null; exportFormat = null;
-        }
-        return writeAndShareBackup(payload, format);
-    }
-
-    @JavascriptInterface
-    public void cancelBackupExport(String token) {
-        synchronized (exportLock) {
-            if (exportToken != null && exportToken.equals(token)) { exportToken = null; exportPayload = null; exportFormat = null; }
-        }
-    }
-
-    private String writeAndShareBackup(String json, String format) {
-        try {
-            if (json == null || utf8Length(json) > MAX_BACKUP_BYTES) throw new IllegalArgumentException("Backup is too large.");
-            File backups = new File(activity.getCacheDir(), "shared_backups");
-            backups.mkdirs();
-            File output;
-            String mime;
-            if ("7z".equals(format)) {
-                output = new File(backups, "unique-select-notes-backup-" + System.currentTimeMillis() + ".7z");
-                ArchiveExporter.writeSingleFile7z(json.getBytes(StandardCharsets.UTF_8), "notes-backup.json", output);
-                mime = "application/x-7z-compressed";
-            } else {
-                output = new File(backups, "unique-select-notes-backup-" + System.currentTimeMillis() + ".json");
-                try (Writer writer = new OutputStreamWriter(new FileOutputStream(output), StandardCharsets.UTF_8)) { writer.write(json); }
-                mime = "application/json";
-            }
-            final Uri uri = NativeFileProvider.expose(activity, output);
-            final Intent send = new Intent(Intent.ACTION_SEND).setType(mime)
-                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            activity.runOnUiThread(new Runnable() {
-                @Override public void run() { activity.startActivity(Intent.createChooser(send, "Save or share Notes backup")); }
-            });
-            return okJson();
-        } catch (Exception error) { return errorJson(error); }
-    }
+    // ---- Backup, Sharing & Attachment I/O ----
 
     @JavascriptInterface
     public String shareNote(final String title, String html) {
@@ -539,17 +548,6 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
-    public String saveAttachmentBase64(String kind, String name, String mimeType, String encoded) {
-        try {
-            byte[] bytes = Base64.decode(encoded, Base64.DEFAULT);
-            String prefix = "cover".equals(kind) ? "folder-cover" : ("image".equals(kind) ? "note-image" : "note-file");
-            String path = WebAttachmentStorage.saveBytes(activity, bytes, prefix);
-            return new JSONObject().put("ok", true).put("path", path).put("name", blank(name, "Attachment"))
-                    .put("mimeType", blank(mimeType, "application/octet-stream")).toString();
-        } catch (Exception error) { return errorJson(error); }
-    }
-
-    @JavascriptInterface
     public String getBackupChunk(String token, int offset, int length) {
         synchronized (backupLock) {
             if (backupPayload == null || !backupToken.equals(token) || offset < 0 || length < 1 || offset >= backupPayload.length()) return "";
@@ -566,9 +564,9 @@ public final class NotesBridge {
     }
 
     JSONObject savePickedAttachment(String kind, Uri uri) throws Exception {
-        if ("image".equals(kind) || "cover".equals(kind)) {
+        if ("image".equals(kind) || "cover".equals(kind) || "feature".equals(kind)) {
             WebAttachmentStorage.StoredFile stored = WebAttachmentStorage.saveNormalizedImage(
-                    activity, uri, "cover".equals(kind) ? "folder-cover" : "note-image");
+                    activity, uri, "cover".equals(kind) ? "folder-cover" : ("feature".equals(kind) ? "note-feature" : "note-image"));
             return new JSONObject().put("ok", true).put("kind", kind)
                     .put("path", stored.path).put("name", stored.name).put("mimeType", stored.mimeType);
         }
@@ -609,8 +607,6 @@ public final class NotesBridge {
             }
         }
         if (jsonStr == null) throw new IllegalArgumentException("No Notes JSON manifest was found in this ZIP.");
-
-        // Hydrate any archivePath assets directly into encrypted WebAttachmentStorage
         try {
             JSONObject root = new JSONObject(jsonStr);
             JSONObject st = root.optJSONObject("state");
@@ -633,6 +629,7 @@ public final class NotesBridge {
                 JSONArray atts = obj.optJSONArray("attachments");
                 if (atts != null) for (int j = 0; j < atts.length(); j++) hydrateSingleAsset(atts.optJSONObject(j), entries, "folder-file");
             } else {
+                hydrateSingleAsset(obj.optJSONObject("featureImage"), entries, "note-feature");
                 JSONArray assets = obj.optJSONArray("assets");
                 if (assets != null) for (int j = 0; j < assets.length(); j++) hydrateSingleAsset(assets.optJSONObject(j), entries, "note-file");
             }
@@ -703,16 +700,6 @@ public final class NotesBridge {
 
     private static String readUtf8(InputStream input, int limit) throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream(); copy(input, output, limit); return new String(output.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    private static long utf8Length(String value) {
-        long length = 0;
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            length += (c <= 0x7f) ? 1 : (c <= 0x7ff ? 2 : 3);
-            if (length > MAX_BACKUP_BYTES) return length;
-        }
-        return length;
     }
 
     private static String blank(String value, String fallback) { return value == null || value.trim().isEmpty() ? fallback : value; }

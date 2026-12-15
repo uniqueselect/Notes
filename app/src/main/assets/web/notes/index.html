@@ -15,7 +15,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name">NOTES <b id="appVersionBadge">2.6.5</b></div>
+          <div class="brand-name">NOTES <b id="appVersionBadge">2.6.6</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -116,6 +116,16 @@
         <button class="meta-toggle" id="editorPrivate" type="button">Normal</button>
         <button class="meta-toggle" id="editorTimer" type="button">Timer</button>
       </div>
+      <div class="editor-meta editor-meta-2">
+        <button class="meta-toggle" id="editorFeatureBtn" type="button">Cover</button>
+        <input class="meta-input-num" id="editorAssignNum" type="number" min="1" placeholder="# No." title="Assigned Count">
+        <input class="meta-input" id="editorCategory" maxlength="32" placeholder="Category">
+        <input class="meta-input" id="editorTags" maxlength="80" placeholder="Tags (a, b)">
+      </div>
+      <div id="editorFeatureBar" class="editor-feature-bar hidden">
+        <img id="editorFeaturePreview" alt="Feature image">
+        <button class="meta-toggle" id="editorFeatureRemove" type="button">Remove Cover</button>
+      </div>
       <input class="title-input" id="noteTitle" maxlength="180" placeholder="Note title" autocomplete="off">
       <div class="format-bar" aria-label="Text formatting">
         <button data-command="bold" type="button" title="Bold"><b>B</b></button>
@@ -129,8 +139,9 @@
         <button data-command="insertOrderedList" type="button" title="Numbered list">1.</button>
         <span class="format-divider"></span>
         <button id="insertLink" type="button" title="Link">&#8599;</button>
-        <button id="attachImage" type="button" title="Image">&#9635;</button>
-        <button id="attachFile" type="button" title="File">&#8613;</button>
+        <button id="attachImage" type="button" title="Insert Article Image">&#9635;</button>
+        <button id="attachFile" type="button" title="Attach File">&#8613;</button>
+        <button id="exportCurrentBtn" type="button" title="Export PDF / MD">PDF/MD</button>
         <button id="shareCurrent" type="button" title="Share">&#8679;</button>
       </div>
       <div class="editor-scroll">

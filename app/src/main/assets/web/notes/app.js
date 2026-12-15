@@ -35,11 +35,12 @@
   function pad2(n) { return n < 10 ? ('0' + n) : String(n); }
 
   var db = null;
-  // Standard Space (IndexedDB)
-  var state = { notes: [], folders: [], prefs: { sort: 'recent', theme: 'DARK', themeHex: DEFAULT_HEX } };
-  // Encrypted Private Space (PrivateVaultStorage on disk, loaded only when unlocked)
-  var privateState = { notes: [], folders: [] };
-  var privateVaultLoaded = false;
+  var state = {
+    notes: [],
+    folders: [],
+    prefs: { sort: 'recent', theme: 'DARK', themeHex: DEFAULT_HEX, timeFormat: '12h' }
+  };
+  var advFilter = { category: '', tag: '', dateMode: 'all', customDate: '', timeWindow: 'all', onlyAssigned: false };
 
   var view = 'notes';
   var filter = 'all';
@@ -48,26 +49,23 @@
   var folderSubTab = 'all';
   var page = 0;
   var query = '';
-  var sortOrder = ['recent', 'alpha', 'created'];
 
   var wholePrivate = false;
   var sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
   var lockConfig = {
-    appLock: false,
-    lockMethod: 'pin',
-    useBiometric: false,
-    hasPin: false,
-    hasPassword: false,
-    biometricAvailable: false,
-    sectionLocks: { whole: false, all: false, folders: false, pinned: false, hidden: false, archived: false, trash: false }
+    appLock: false, lockMethod: 'pin', useBiometric: false,
+    hasPin: false, hasPassword: false, biometricAvailable: false,
+    sectionLocks: {}, sectionSecrets: {}
   };
   var sessionUnlocked = { app: false, whole: false, all: false, folders: false, pinned: false, hidden: false, archived: false, trash: false };
+  var activeLockScope = 'app';
   var lockCallback = null;
   var lockCancelable = false;
   var secDraft = null;
 
   var selectMode = false;
   var selectedKeys = {};
+  var swapPickedId = null;
 
   var editingId = null;
   var editorNote = null;
@@ -78,15 +76,13 @@
 
   function hasNative() { return typeof window.NativeNotes !== 'undefined' && window.NativeNotes !== null; }
 
-  // ---- Standard & Encrypted Private Storage ----
+  // ---- Storage ----
   function openDb(cb) {
     var idb = window.indexedDB || window.webkitIndexedDB;
     if (!idb) { cb(new Error('Local storage is unavailable.')); return; }
     var req = idb.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = function () {
-      if (!req.result.objectStoreNames.contains('workspace')) {
-        req.result.createObjectStore('workspace', { keyPath: 'id' });
-      }
+      if (!req.result.objectStoreNames.contains('workspace')) req.result.createObjectStore('workspace', { keyPath: 'id' });
     };
     req.onsuccess = function () { db = req.result; cb(null); };
     req.onerror = function () { cb(req.error || new Error('Could not open workspace.')); };
@@ -107,83 +103,28 @@
     tx.onerror = function () { if (cb) cb(tx.error || new Error('Could not save changes.')); };
   }
 
-  function savePrivateVaultToDisk() {
-    if (!hasNative() || !window.NativeNotes.savePrivateVault) return;
-    window.NativeNotes.savePrivateVault(JSON.stringify(privateState));
-  }
-
-  function loadPrivateVaultFromDisk() {
-    if (privateVaultLoaded) return true;
-    if (!hasNative() || !window.NativeNotes.unlockPrivateVault) {
-      privateVaultLoaded = true;
-      return true;
-    }
+  function migrateLegacyVaultIfPresent() {
+    if (!hasNative() || !window.NativeNotes.consumeLegacyPrivateVault) return;
     try {
-      var res = JSON.parse(window.NativeNotes.unlockPrivateVault());
-      if (res.ok && res.data) {
+      var res = JSON.parse(window.NativeNotes.consumeLegacyPrivateVault());
+      if (res.ok && res.hasData && res.data) {
         var parsed = JSON.parse(res.data);
-        privateState.notes = parsed.notes || [];
-        privateState.folders = parsed.folders || [];
-        privateVaultLoaded = true;
-        return true;
+        var pNotes = parsed.notes || [];
+        var pFolders = parsed.folders || [];
+        for (var i = 0; i < pFolders.length; i++) {
+          pFolders[i].isPrivate = true;
+          if (!currentFolder(pFolders[i].id)) state.folders.push(pFolders[i]);
+        }
+        for (var j = 0; j < pNotes.length; j++) {
+          pNotes[j].isPrivate = true;
+          state.notes.push(pNotes[j]);
+        }
+        writeWorkspace();
       }
     } catch (e) { }
-    return false;
-  }
-
-  function wipePrivateFromMemory() {
-    privateState = { notes: [], folders: [] };
-    privateVaultLoaded = false;
-  }
-
-  function migrateLegacyPrivateItems() {
-    var moved = false;
-    var privNotes = [];
-    var stdNotes = [];
-    var i, j;
-    for (i = 0; i < state.notes.length; i++) {
-      if (state.notes[i].isPrivate) { privNotes.push(state.notes[i]); moved = true; }
-      else stdNotes.push(state.notes[i]);
-    }
-    var privFolders = [];
-    var stdFolders = [];
-    for (j = 0; j < state.folders.length; j++) {
-      var f = state.folders[j];
-      if (f.isPrivate) { privFolders.push(f); moved = true; }
-      else {
-        // Also extract any private files inside standard folders
-        if (f.attachments && f.attachments.length) {
-          var pFiles = [];
-          var sFiles = [];
-          for (var a = 0; a < f.attachments.length; a++) {
-            if (f.attachments[a].isPrivate) pFiles.push(f.attachments[a]);
-            else sFiles.push(f.attachments[a]);
-          }
-          if (pFiles.length) {
-            moved = true;
-            f.attachments = sFiles;
-            var mirrorF = clone(f);
-            mirrorF.isPrivate = true;
-            mirrorF.attachments = pFiles;
-            privFolders.push(mirrorF);
-          }
-        }
-        stdFolders.push(f);
-      }
-    }
-    if (moved) {
-      loadPrivateVaultFromDisk();
-      privateState.notes = privNotes.concat(privateState.notes);
-      privateState.folders = privFolders.concat(privateState.folders);
-      savePrivateVaultToDisk();
-      state.notes = stdNotes;
-      state.folders = stdFolders;
-      writeWorkspace();
-    }
   }
 
   function persist(message) {
-    if (privateVaultLoaded) savePrivateVaultToDisk();
     writeWorkspace(function (err) {
       if (err) { showToast(err.message || 'Could not save changes.'); return; }
       syncNotificationsToNative();
@@ -193,17 +134,12 @@
     });
   }
 
-  function activeStore() {
-    return isPrivateActive() ? privateState : state;
-  }
-
-  function currentFolder(id, store) {
-    var list = (store || activeStore()).folders;
-    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  function currentFolder(id) {
+    for (var i = 0; i < state.folders.length; i++) if (state.folders[i].id === id) return state.folders[i];
     return null;
   }
 
-  // ---- Theme & Dynamic HEX ----
+  // ---- Theme & Time Formatting ----
   function validHex(val) {
     var s = String(val || '').replace(/\s/g, '');
     if (s && s.charAt(0) !== '#') s = '#' + s;
@@ -215,12 +151,9 @@
     document.body.setAttribute('data-theme', mode);
     var hex = validHex(state.prefs.themeHex) || DEFAULT_HEX;
     state.prefs.themeHex = hex;
-    var r = parseInt(hex.substr(1, 2), 16);
-    var g = parseInt(hex.substr(3, 2), 16);
-    var b = parseInt(hex.substr(5, 2), 16);
+    var r = parseInt(hex.substr(1, 2), 16), g = parseInt(hex.substr(3, 2), 16), b = parseInt(hex.substr(5, 2), 16);
     var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     var onColor = lum > 0.62 ? '#11161f' : '#ffffff';
-
     var style = $('#dynamicTheme');
     if (!style) {
       style = document.createElement('style');
@@ -230,19 +163,61 @@
     style.textContent =
       '.brand-mark span,.page-dot.active,.live-pill i{background:' + hex + ' !important;}' +
       '.primary-action,.save-button,.sel-btn.accent-fill,.dialog-actions button.primary,.card-selected .sel-check{background:' + hex + ' !important;border-color:' + hex + ' !important;color:' + onColor + ' !important;}' +
-      '.more-icon,.more-card .value,.secondary-action span,.crypto-coin-badge{color:' + hex + ' !important;}' +
-      '.segment.active,.filter-chip.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.card-selected,.pill-btn{border-color:' + hex + ' !important;background:rgba(' + r + ',' + g + ',' + b + ',0.18) !important;}' +
+      '.more-icon,.more-card .value,.secondary-action span,.crypto-coin-badge,.swap-rank{color:' + hex + ' !important;}' +
+      '.segment.active,.filter-chip.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.card-selected,.pill-btn,.swap-row.swap-picked{border-color:' + hex + ' !important;background:rgba(' + r + ',' + g + ',' + b + ',0.18) !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.13) !important;}' +
       '.overview-card{border-color:rgba(' + r + ',' + g + ',' + b + ',0.32) !important;}' +
       '.dialog-input:focus,.dialog-select:focus,.search-box:focus-within{border-color:' + hex + ' !important;}';
-
     if (saveHex && hasNative()) {
       if (window.NativeNotes.setThemeHex) window.NativeNotes.setThemeHex(hex);
       if (window.NativeNotes.setTheme) window.NativeNotes.setTheme(state.prefs.theme);
     }
   }
 
-  // ---- HTML Sanitizer & Exact Timestamps (with Seconds) ----
+  function formatDateTimeSec(ts) {
+    if (!ts) return '--';
+    var d = new Date(ts);
+    var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var h = d.getHours();
+    var m = pad2(d.getMinutes());
+    var s = pad2(d.getSeconds());
+    var prefix = months[d.getMonth()] + ' ' + pad2(d.getDate()) + ', ';
+    if ((state.prefs.timeFormat || '12h') === '12h') {
+      var ap = h >= 12 ? 'PM' : 'AM';
+      var h12 = h % 12; if (h12 === 0) h12 = 12;
+      return prefix + pad2(h12) + ':' + m + ':' + s + ' ' + ap;
+    }
+    return prefix + pad2(h) + ':' + m + ':' + s;
+  }
+
+  function timeLeftLabel(expiresAt) {
+    var leftSec = Math.max(0, Math.ceil((expiresAt - now()) / 1000));
+    if (leftSec < 60) return leftSec + 's';
+    if (leftSec < 3600) return Math.floor(leftSec / 60) + 'm ' + pad2(leftSec % 60) + 's';
+    if (leftSec < 86400) return Math.floor(leftSec / 3600) + 'h ' + pad2(Math.floor((leftSec % 3600) / 60)) + 'm';
+    return Math.ceil(leftSec / 86400) + 'd';
+  }
+
+  function processExpiredItems() {
+    var changed = false;
+    var list = state.notes.concat(state.folders);
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item.expiresAt || item.expiresAt > now() || item.trashedAt) continue;
+      if (item.expireAction === 'hide') item.hidden = true;
+      else if (item.expireAction === 'delete') item.trashedAt = now();
+      else item.archived = true;
+      item.expiresAt = null;
+      item.updatedAt = now();
+      changed = true;
+    }
+    if (changed) { persist('Timer finished and moved item.'); return; }
+    for (var j = 0; j < list.length; j++) {
+      if (list[j].expiresAt && list[j].expiresAt > now() && !list[j].trashedAt) { render(); break; }
+    }
+  }
+
+  // ---- HTML Sanitizer (Preserves Blogger/WordPress data-align & data-width) ----
   function sanitizeHtml(input) {
     var holder = document.createElement('div');
     holder.innerHTML = String(input || '');
@@ -267,7 +242,7 @@
             var name = attrs[k].toLowerCase();
             var val = child.getAttribute(attrs[k]) || '';
             if (name === 'data-asset-id' && (tag === 'IMG' || tag === 'A')) continue;
-            if (name === 'alt' && tag === 'IMG') continue;
+            if ((name === 'data-align' || name === 'data-width' || name === 'alt') && tag === 'IMG') continue;
             if (name === 'href' && tag === 'A' && /^(https?:|mailto:)/i.test(val)) continue;
             child.removeAttribute(attrs[k]);
           }
@@ -289,59 +264,6 @@
     return (d.innerText || d.textContent || '').replace(/\s+/g, ' ').trim();
   }
 
-  function formatDateTimeSec(ts) {
-    if (!ts) return '--';
-    var d = new Date(ts);
-    var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    return months[d.getMonth()] + ' ' + pad2(d.getDate()) + ', ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
-  }
-
-  function timeLeftLabel(expiresAt) {
-    var leftSec = Math.max(0, Math.ceil((expiresAt - now()) / 1000));
-    if (leftSec < 60) return leftSec + 's';
-    if (leftSec < 3600) {
-      var m = Math.floor(leftSec / 60);
-      var s = leftSec % 60;
-      return m + 'm ' + pad2(s) + 's';
-    }
-    if (leftSec < 86400) {
-      var h = Math.floor(leftSec / 3600);
-      var remM = Math.floor((leftSec % 3600) / 60);
-      return h + 'h ' + pad2(remM) + 'm';
-    }
-    return Math.ceil(leftSec / 86400) + 'd';
-  }
-
-  function processExpiredItems() {
-    var changed = false;
-    var stores = privateVaultLoaded ? [state, privateState] : [state];
-    for (var s = 0; s < stores.length; s++) {
-      var list = stores[s].notes.concat(stores[s].folders);
-      for (var i = 0; i < list.length; i++) {
-        var item = list[i];
-        if (!item.expiresAt || item.expiresAt > now() || item.trashedAt) continue;
-        if (item.expireAction === 'hide') item.hidden = true;
-        else if (item.expireAction === 'delete') item.trashedAt = now();
-        else item.archived = true;
-        item.expiresAt = null;
-        item.updatedAt = now();
-        changed = true;
-      }
-    }
-    if (changed) persist('Timer finished and item was moved.');
-    else {
-      // Live 1s countdown refresh if any visible item has an active timer
-      var store = activeStore();
-      var all = store.notes.concat(store.folders);
-      for (var j = 0; j < all.length; j++) {
-        if (all[j].expiresAt && all[j].expiresAt > now() && !all[j].trashedAt) {
-          render();
-          break;
-        }
-      }
-    }
-  }
-
   function showToast(msg) {
     var el = $('#toast');
     el.textContent = msg;
@@ -350,18 +272,19 @@
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2200);
   }
 
-  // ---- Notifications Sync (Quick Capture + Pinned Bar) ----
+  // ---- Notifications Sync (Multiple Pinned + Sticky + Quick Capture) ----
   function syncNotificationsToNative() {
     if (!hasNative() || !window.NativeNotes.syncNotifications) return;
     var quickOn = window.NativeNotes.isQuickNotificationEnabled ? window.NativeNotes.isQuickNotificationEnabled() : true;
     var pinnedList = [];
     for (var i = 0; i < state.notes.length; i++) {
       var n = state.notes[i];
-      if (n.pinnedNotif && !n.trashedAt && !n.archived && !n.hidden) {
+      if (n.pinnedNotif && !n.trashedAt && !n.archived && !n.hidden && !n.isPrivate) {
         pinnedList.push({
           id: n.id,
           title: n.title || 'Pinned note',
-          body: plainText(n.content) || 'Tap to open'
+          body: plainText(n.content) || 'Tap to open',
+          sticky: n.notifSticky !== false
         });
       }
     }
@@ -375,25 +298,15 @@
       try {
         var arr = JSON.parse(window.NativeNotes.drainPendingQuickNotes());
         for (var i = 0; i < arr.length; i++) {
-          var qn = arr[i];
-          var ts = qn.createdAt || now();
+          var qn = arr[i], ts = qn.createdAt || now();
           state.notes.unshift({
-            id: uid(),
-            title: qn.title || 'Quick Note',
+            id: uid(), title: qn.title || 'Quick Note',
             content: '<p>' + esc(qn.body || '').replace(/\n/g, '</p><p>') + '</p>',
-            createdAt: ts,
-            updatedAt: ts,
-            folderId: null,
-            pinned: false,
-            pinnedNotif: false,
-            pinOrder: 999,
-            archived: false,
-            hidden: false,
-            isPrivate: false,
-            trashedAt: null,
-            expiresAt: null,
-            expireAction: 'archive',
-            assets: []
+            createdAt: ts, updatedAt: ts, folderId: null,
+            pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+            assignedNumber: null, category: '', tags: '', featureImage: null,
+            archived: false, hidden: false, isPrivate: false, trashedAt: null,
+            expiresAt: null, expireAction: 'archive', assets: []
           });
           changed = true;
         }
@@ -404,11 +317,7 @@
         var ids = JSON.parse(window.NativeNotes.drainPendingNotifUnpins());
         for (var j = 0; j < ids.length; j++) {
           for (var k = 0; k < state.notes.length; k++) {
-            if (state.notes[k].id === ids[j]) {
-              state.notes[k].pinnedNotif = false;
-              state.notes[k].updatedAt = now();
-              changed = true;
-            }
+            if (state.notes[k].id === ids[j]) { state.notes[k].pinnedNotif = false; state.notes[k].updatedAt = now(); changed = true; }
           }
         }
       } catch (e) { }
@@ -417,11 +326,8 @@
   };
 
   window.openNoteById = function (id) {
-    for (var i = 0; i < state.notes.length; i++) {
-      if (state.notes[i].id === id) { openEditor(state.notes[i]); return; }
-    }
+    for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === id) { openEditor(state.notes[i]); return; }
   };
-
   window.openNewNoteFromNotif = function () {
     wholePrivate = false;
     sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
@@ -429,44 +335,41 @@
   };
 
   // ---- Space & Filter Helpers ----
-  function activeFilterKey() {
-    return view === 'folders' ? folderFilter : filter;
-  }
-
+  function activeFilterKey() { return view === 'folders' ? folderFilter : filter; }
   function isPrivateActive() {
     if (wholePrivate) return true;
     if (view === 'folders') return !!sectionPrivate.folders || !!sectionPrivate[folderFilter];
     return !!sectionPrivate[filter];
   }
 
-  function countAllFiles(store) {
+  function countAllFiles(privOnly) {
     var total = 0;
-    for (var i = 0; i < store.folders.length; i++) {
-      var f = store.folders[i];
+    for (var i = 0; i < state.folders.length; i++) {
+      var f = state.folders[i];
       if (f.trashedAt) continue;
-      total += (f.attachments || []).length;
+      var atts = f.attachments || [];
+      for (var j = 0; j < atts.length; j++) if (!!atts[j].isPrivate === privOnly) total++;
     }
     return total;
   }
 
   function updateOverview() {
     var priv = isPrivateActive();
-    var store = activeStore();
     var visNotes = 0, visFolders = 0;
-    for (var i = 0; i < store.notes.length; i++) {
-      var n = store.notes[i];
-      if (!n.trashedAt && !n.archived && !n.hidden) visNotes++;
+    for (var i = 0; i < state.notes.length; i++) {
+      var n = state.notes[i];
+      if (!!n.isPrivate === priv && !n.trashedAt && !n.archived && !n.hidden) visNotes++;
     }
-    for (var j = 0; j < store.folders.length; j++) {
-      var f = store.folders[j];
-      if (!f.trashedAt && !f.archived && !f.hidden) visFolders++;
+    for (var j = 0; j < state.folders.length; j++) {
+      var f = state.folders[j];
+      if (!!f.isPrivate === priv && !f.trashedAt && !f.archived && !f.hidden) visFolders++;
     }
     $('#statNotes').textContent = String(visNotes);
     $('#statFolders').textContent = String(visFolders);
-    $('#statFiles').textContent = String(countAllFiles(store));
+    $('#statFiles').textContent = String(countAllFiles(priv));
 
     var labelMap = { all: 'All', pinned: 'Pinned', hidden: 'Hidden', archived: 'Archive', trash: 'Trash' };
-    var selFolder = currentFolder(folderId, store);
+    var selFolder = currentFolder(folderId);
     var titleText = 'Notes';
     if (view === 'more') titleText = 'Settings & Tools';
     else if (view === 'folders') titleText = labelMap[folderFilter] + ' Folders';
@@ -474,13 +377,12 @@
     else titleText = labelMap[filter] + ' Notes';
 
     $('#greetingTitle').textContent = (priv ? 'Private · ' : '') + titleText;
-    $('#overviewEyebrow').textContent = priv ? 'AES-256 PRIVATE VAULT' : 'STANDARD WORKSPACE';
+    $('#overviewEyebrow').textContent = priv ? 'SECURE PRIVATE SPACE (AES-256 GATE)' : 'STANDARD WORKSPACE';
     $('#spacePillLabel').textContent = priv ? 'PRIVATE' : 'STANDARD';
-    $('#spaceSubtitle').textContent = (priv ? 'Encrypted Private Space' : 'Standard Space') + ' · On Device';
+    $('#spaceSubtitle').textContent = (priv ? 'Private Space' : 'Standard Space') + ' · On Device';
     $('#btnSpaceExit').classList.toggle('hidden', !priv);
     $('#btnLockNow').classList.toggle('hidden', !(lockConfig.appLock || hasAnySectionLock() || priv));
     $('#overviewHint').textContent = selectMode ? (selectedCount() + ' selected') : 'Long-press tabs for Private';
-
     syncFilterCounts();
   }
 
@@ -489,14 +391,14 @@
     var isF = view === 'folders';
     var counts = { all: 0, pinned: 0, hidden: 0, archived: 0, trash: 0 };
     var keys = ['all', 'pinned', 'hidden', 'archived', 'trash'];
+    var list = isF ? state.folders : state.notes;
 
     for (var k = 0; k < keys.length; k++) {
       var key = keys[k];
       var secPriv = wholePrivate || !!sectionPrivate[key] || (isF && !!sectionPrivate.folders);
-      var st = secPriv ? privateState : state;
-      var list = isF ? st.folders : st.notes;
       for (var i = 0; i < list.length; i++) {
         var item = list[i];
+        if (!!item.isPrivate !== secPriv) continue;
         if (!isF && folderId && item.folderId !== folderId) continue;
         if (key === 'trash') { if (item.trashedAt) counts.trash++; }
         else if (key === 'archived') { if (!item.trashedAt && item.archived) counts.archived++; }
@@ -508,8 +410,7 @@
 
     var active = activeFilterKey();
     for (var c = 0; c < chips.length; c++) {
-      var chip = chips[c];
-      var ck = chip.getAttribute('data-filter');
+      var chip = chips[c], ck = chip.getAttribute('data-filter');
       chip.classList.toggle('active', ck === active);
       chip.classList.toggle('priv-sec', !!sectionPrivate[ck] && !wholePrivate);
       var b = chip.querySelector('b');
@@ -517,15 +418,148 @@
     }
   }
 
+  // ---- Chronological Rank (#1 = Latest Note) + Filtering & Sorting ----
+  function computeChronologicalRanks(priv) {
+    var arr = [];
+    for (var i = 0; i < state.notes.length; i++) {
+      var n = state.notes[i];
+      if (!!n.isPrivate === priv && !n.trashedAt) arr.push(n);
+    }
+    arr.sort(function (a, b) { return (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0); });
+    var map = {};
+    for (var k = 0; k < arr.length; k++) map[arr[k].id] = k + 1;
+    return map;
+  }
+
+  function noteMatchesFilter(note, fKey, priv) {
+    if (!!note.isPrivate !== priv) return false;
+    if (fKey === 'trash') return !!note.trashedAt;
+    if (note.trashedAt) return false;
+    if (fKey === 'archived') return !!note.archived;
+    if (fKey === 'hidden') return !!note.hidden && !note.archived;
+    if (note.archived || note.hidden) return false;
+    if (fKey === 'pinned' && !note.pinned) return false;
+
+    if (advFilter.category && (note.category || '').toLowerCase().indexOf(advFilter.category.toLowerCase()) < 0) return false;
+    if (advFilter.tag && (note.tags || '').toLowerCase().indexOf(advFilter.tag.toLowerCase()) < 0) return false;
+    if (advFilter.onlyAssigned && !(typeof note.assignedNumber === 'number' && note.assignedNumber > 0)) return false;
+    var ts = note.createdAt || note.updatedAt || 0;
+    if (advFilter.dateMode === 'today') {
+      if (new Date(ts).toDateString() !== new Date().toDateString()) return false;
+    } else if (advFilter.dateMode === 'week') {
+      if (now() - ts > 7 * 86400000) return false;
+    } else if (advFilter.dateMode === 'custom' && advFilter.customDate) {
+      var d = new Date(ts);
+      var iso = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+      if (iso !== advFilter.customDate) return false;
+    }
+    if (advFilter.timeWindow !== 'all') {
+      var hr = new Date(ts).getHours();
+      if (advFilter.timeWindow === 'morning' && (hr < 6 || hr >= 12)) return false;
+      if (advFilter.timeWindow === 'afternoon' && (hr < 12 || hr >= 18)) return false;
+      if (advFilter.timeWindow === 'evening' && (hr >= 6 && hr < 18)) return false;
+    }
+    return true;
+  }
+
+  function comparePinnedOrder(a, b) {
+    var oa = typeof a.pinOrder === 'number' ? a.pinOrder : 999999;
+    var ob = typeof b.pinOrder === 'number' ? b.pinOrder : 999999;
+    if (oa !== ob) return oa - ob;
+    return (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0);
+  }
+
+  function computeNotesOrFolderItems() {
+    var priv = isPrivateActive();
+    var selFolder = currentFolder(folderId);
+    var items = [];
+
+    if (selFolder && folderSubTab !== 'notes') {
+      var files = selFolder.attachments || [];
+      for (var fi = 0; fi < files.length; fi++) {
+        var f = files[fi];
+        if (!!f.isPrivate !== priv) continue;
+        if (query && (f.name || '').toLowerCase().indexOf(query.toLowerCase()) < 0) continue;
+        items.push({ kind: 'file', key: 'file:' + selFolder.id + ':' + f.id, folder: selFolder, file: f, updatedAt: f.addedAt || selFolder.updatedAt || 0, createdAt: f.addedAt || 0, title: f.name || 'File' });
+      }
+    }
+
+    if (!selFolder || folderSubTab !== 'files') {
+      for (var ni = 0; ni < state.notes.length; ni++) {
+        var n = state.notes[ni];
+        if (folderId && n.folderId !== folderId) continue;
+        if (!noteMatchesFilter(n, filter, priv)) continue;
+        if (query) {
+          var nf = currentFolder(n.folderId);
+          var hay = ((n.title || '') + ' ' + plainText(n.content) + ' ' + (n.category || '') + ' ' + (n.tags || '') + ' ' + (nf ? nf.name : '') + ' ' + (n.assignedNumber || '')).toLowerCase();
+          if (hay.indexOf(query.toLowerCase()) < 0) continue;
+        }
+        items.push({ kind: 'note', key: 'note:' + n.id, note: n, updatedAt: n.updatedAt || n.createdAt || 0, createdAt: n.createdAt || 0, title: n.title || '' });
+      }
+    }
+
+    var sortMode = state.prefs.sort || 'recent';
+    items.sort(function (a, b) {
+      if (a.kind === 'note' && b.kind === 'note') {
+        if (filter === 'pinned') return comparePinnedOrder(a.note, b.note);
+        if (sortMode === 'recent' && filter === 'all' && !folderId) {
+          if (!!a.note.pinned !== !!b.note.pinned) return a.note.pinned ? -1 : 1;
+          if (a.note.pinned && b.note.pinned) return comparePinnedOrder(a.note, b.note);
+        }
+      }
+      if (sortMode === 'alpha') return (a.title || '').localeCompare(b.title || '');
+      if (sortMode === 'alpha_desc') return (b.title || '').localeCompare(a.title || '');
+      if (sortMode === 'created') return (a.createdAt || 0) - (b.createdAt || 0);
+      if (sortMode === 'count_asc' || sortMode === 'count_desc') {
+        var ca = (a.note && typeof a.note.assignedNumber === 'number') ? a.note.assignedNumber : 9999999;
+        var cb = (b.note && typeof b.note.assignedNumber === 'number') ? b.note.assignedNumber : 9999999;
+        if (ca !== cb) return sortMode === 'count_asc' ? (ca - cb) : (cb - ca);
+      }
+      return (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0);
+    });
+    return items;
+  }
+
+  function computeFolderItems() {
+    var priv = isPrivateActive();
+    var list = [];
+    for (var i = 0; i < state.folders.length; i++) {
+      var f = state.folders[i];
+      if (!!f.isPrivate !== priv) continue;
+      if (folderFilter === 'trash') { if (!f.trashedAt) continue; }
+      else {
+        if (f.trashedAt) continue;
+        if (folderFilter === 'hidden' && (!f.hidden || f.archived)) continue;
+        if (folderFilter === 'archived' && !f.archived) continue;
+        if (folderFilter === 'all' && (f.hidden || f.archived)) continue;
+        if (folderFilter === 'pinned' && (f.hidden || f.archived || !f.pinned)) continue;
+      }
+      if (query) {
+        var hay = ((f.name || '') + ' ' + (f.description || '')).toLowerCase();
+        if (hay.indexOf(query.toLowerCase()) < 0) continue;
+      }
+      list.push(f);
+    }
+    var sortMode = state.prefs.sort || 'recent';
+    list.sort(function (a, b) {
+      if (folderFilter === 'pinned' || (folderFilter === 'all' && !!a.pinned !== !!b.pinned)) {
+        if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+        if (a.pinned && b.pinned) return comparePinnedOrder(a, b);
+      }
+      if (sortMode === 'alpha') return (a.name || '').localeCompare(b.name || '');
+      if (sortMode === 'alpha_desc') return (b.name || '').localeCompare(a.name || '');
+      if (sortMode === 'created') return (a.createdAt || 0) - (b.createdAt || 0);
+      return (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0);
+    });
+    return list;
+  }
+
   // ---- Rendering ----
   function render() {
     var shell = $('#appShell');
     shell.setAttribute('data-view', view);
-
     var segs = $$('.segment');
-    for (var i = 0; i < segs.length; i++) {
-      segs[i].classList.toggle('active', segs[i].getAttribute('data-view') === view);
-    }
+    for (var i = 0; i < segs.length; i++) segs[i].classList.toggle('active', segs[i].getAttribute('data-view') === view);
 
     var isMore = view === 'more';
     $('#toolbar').classList.toggle('hidden', isMore);
@@ -534,10 +568,13 @@
     $('#bottomActions').classList.toggle('hidden', isMore || selectMode);
     $('#selectActions').classList.toggle('hidden', isMore || !selectMode);
     $('#selectToggleBtn').classList.toggle('active', selectMode);
-    $('#searchInput').placeholder = view === 'folders' ? 'Search folders' : (folderId ? 'Search notes & files' : 'Search notes');
+    $('#searchInput').placeholder = view === 'folders' ? 'Search folders' : (folderId ? 'Search notes & files' : 'Search notes, tags, #');
     $('#searchInput').value = query;
     $('#clearSearch').classList.toggle('hidden', !query);
-    $('#sortLabel').textContent = ({ recent: 'Recent', alpha: 'A-Z', created: 'Oldest' })[state.prefs.sort || 'recent'];
+
+    var sortNames = { recent: 'Latest', created: 'Oldest', alpha: 'A-Z', alpha_desc: 'Z-A', count_asc: '# Low', count_desc: '# High' };
+    $('#sortLabel').textContent = sortNames[state.prefs.sort || 'recent'] || 'Filter';
+    $('#sortButton').classList.toggle('active', hasActiveAdvFilter() || (state.prefs.sort && state.prefs.sort !== 'recent'));
 
     updateBottomButtons();
     updateOverview();
@@ -547,76 +584,22 @@
     else renderMore();
   }
 
+  function hasActiveAdvFilter() {
+    return !!(advFilter.category || advFilter.tag || advFilter.dateMode !== 'all' || advFilter.timeWindow !== 'all' || advFilter.onlyAssigned);
+  }
+
   function updateBottomButtons() {
-    var sec = $('#btnSecondaryAction');
-    var pri = $('#btnPrimaryAction');
-    if (view === 'folders') {
-      sec.innerHTML = '<span>&#8613;</span> Import File';
-      pri.innerHTML = '<span>+</span> New Folder';
-    } else if (folderId) {
-      sec.innerHTML = '<span>&#8613;</span> Import File';
-      pri.innerHTML = '<span>+</span> New Note';
-    } else {
-      sec.innerHTML = '<span>+</span> New Folder';
-      pri.innerHTML = '<span>+</span> New Note';
-    }
-  }
-
-  function noteMatchesFilter(note, fKey) {
-    if (fKey === 'trash') return !!note.trashedAt;
-    if (note.trashedAt) return false;
-    if (fKey === 'archived') return !!note.archived;
-    if (fKey === 'hidden') return !!note.hidden && !note.archived;
-    if (note.archived || note.hidden) return false;
-    return fKey !== 'pinned' || !!note.pinned;
-  }
-
-  function comparePinnedOrder(a, b) {
-    var oa = typeof a.pinOrder === 'number' ? a.pinOrder : 999999;
-    var ob = typeof b.pinOrder === 'number' ? b.pinOrder : 999999;
-    if (oa !== ob) return oa - ob;
-    return (b.updatedAt || 0) - (a.updatedAt || 0);
+    var sec = $('#btnSecondaryAction'), pri = $('#btnPrimaryAction');
+    if (view === 'folders') { sec.innerHTML = '<span>&#8613;</span> Import File'; pri.innerHTML = '<span>+</span> New Folder'; }
+    else if (folderId) { sec.innerHTML = '<span>&#8613;</span> Import File'; pri.innerHTML = '<span>+</span> New Note'; }
+    else { sec.innerHTML = '<span>+</span> New Folder'; pri.innerHTML = '<span>+</span> New Note'; }
   }
 
   function renderNotesOrFolder() {
     var priv = isPrivateActive();
-    var store = activeStore();
-    var selFolder = currentFolder(folderId, store);
-    var items = [];
-
-    if (selFolder && folderSubTab !== 'notes') {
-      var files = selFolder.attachments || [];
-      for (var fi = 0; fi < files.length; fi++) {
-        var f = files[fi];
-        if (query && (f.name || '').toLowerCase().indexOf(query.toLowerCase()) < 0) continue;
-        items.push({ kind: 'file', folder: selFolder, file: f, updatedAt: f.addedAt || selFolder.updatedAt || 0, createdAt: f.addedAt || 0, title: f.name || 'File' });
-      }
-    }
-
-    if (!selFolder || folderSubTab !== 'files') {
-      for (var ni = 0; ni < store.notes.length; ni++) {
-        var n = store.notes[ni];
-        if (folderId && n.folderId !== folderId) continue;
-        if (!noteMatchesFilter(n, filter)) continue;
-        if (query) {
-          var nf = currentFolder(n.folderId, store);
-          var hay = ((n.title || '') + ' ' + plainText(n.content) + ' ' + (nf ? nf.name : '')).toLowerCase();
-          if (hay.indexOf(query.toLowerCase()) < 0) continue;
-        }
-        items.push({ kind: 'note', note: n, updatedAt: n.updatedAt || n.createdAt || 0, createdAt: n.createdAt || 0, title: n.title || '' });
-      }
-    }
-
-    items.sort(function (a, b) {
-      if (a.kind === 'note' && b.kind === 'note') {
-        if (filter === 'pinned') return comparePinnedOrder(a.note, b.note);
-        if (filter === 'all' && !folderId && !!a.note.pinned !== !!b.note.pinned) return a.note.pinned ? -1 : 1;
-        if (filter === 'all' && !folderId && a.note.pinned && b.note.pinned) return comparePinnedOrder(a.note, b.note);
-      }
-      if (state.prefs.sort === 'alpha') return (a.title || '').localeCompare(b.title || '');
-      if (state.prefs.sort === 'created') return (a.createdAt || a.updatedAt || 0) - (b.createdAt || b.updatedAt || 0);
-      return (b.updatedAt || 0) - (a.updatedAt || 0);
-    });
+    var selFolder = currentFolder(folderId);
+    var items = computeNotesOrFolderItems();
+    var ranks = computeChronologicalRanks(priv);
 
     var pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
     if (page >= pages) page = pages - 1;
@@ -631,7 +614,6 @@
       '<button class="subtab-btn' + (folderSubTab === 'files' ? ' active' : '') + '" data-subtab="files">Files</button>' +
       '</div>'
     ) : '';
-
     var reorderBtnHtml = (filter === 'pinned' && items.length > 1) ? '<button class="subtab-btn" id="btnReorderPinned" style="margin-left:8px">Reorder</button>' : '';
     var rangeText = items.length ? ((page * PAGE_SIZE + 1) + '-' + Math.min((page + 1) * PAGE_SIZE, items.length) + ' of ' + items.length) : '0 items';
     area.innerHTML =
@@ -645,7 +627,9 @@
       grid.className = 'note-grid';
       var html = '';
       for (var k = 0; k < pageItems.length; k++) {
-        html += pageItems[k].kind === 'file' ? renderFileCard(pageItems[k].folder, pageItems[k].file, priv) : renderNoteCard(pageItems[k].note, store, priv);
+        html += pageItems[k].kind === 'file'
+          ? renderFileCard(pageItems[k].folder, pageItems[k].file, priv)
+          : renderNoteCard(pageItems[k].note, priv, ranks);
       }
       grid.innerHTML = html;
       area.appendChild(grid);
@@ -654,7 +638,7 @@
       empty.className = 'empty-state';
       empty.innerHTML =
         '<div class="empty-icon">' + (priv ? '&#128274;' : '&#10035;') + '</div>' +
-        '<h3>' + (query ? 'No matching items' : (priv ? 'Encrypted Private Space is empty' : 'Nothing here yet')) + '</h3>' +
+        '<h3>' + (query || hasActiveAdvFilter() ? 'No matching items' : (priv ? 'Private Space is empty' : 'Nothing here yet')) + '</h3>' +
         '<p>' + (selFolder ? 'Create a note or import any file into this folder.' : 'Tap + New Note below or long-press tabs/filters for Private Space.') + '</p>' +
         (selFolder ? '<button id="emptyImportBtn">Import File</button>' : '<button id="emptyCreateBtn">Create Note</button>');
       area.appendChild(empty);
@@ -671,32 +655,34 @@
     }
   }
 
-  function renderNoteCard(note, store, priv) {
+  function renderNoteCard(note, priv, ranks) {
     var key = 'note:' + note.id;
     var selected = !!selectedKeys[key];
-    var f = currentFolder(note.folderId, store);
+    var f = currentFolder(note.folderId);
+    var numLabel = (typeof note.assignedNumber === 'number' && note.assignedNumber > 0) ? ('#' + note.assignedNumber) : (ranks[note.id] ? ('#' + ranks[note.id]) : '');
     var badges = '';
-    if (priv) badges += '<span class="badge priv">AES</span>';
+    if (numLabel) badges += '<span class="badge num">' + esc(numLabel) + '</span>';
+    if (priv) badges += '<span class="badge priv">PRIV</span>';
     if (note.pinned) badges += '<span class="badge pin">TOP</span>';
     if (note.pinnedNotif) badges += '<span class="badge notif">BAR</span>';
-    if (f && !folderId) badges += '<span class="badge">' + esc(f.name) + '</span>';
+    if (note.category) badges += '<span class="badge cat">' + esc(note.category) + '</span>';
+    if (f && !folderId && !note.category) badges += '<span class="badge">' + esc(f.name) + '</span>';
 
-    var img = null;
+    var img = (note.featureImage && note.featureImage.path) ? note.featureImage : null;
     var assets = note.assets || [];
-    for (var i = 0; i < assets.length; i++) {
-      if (assets[i].kind === 'image' && assets[i].path) { img = assets[i]; break; }
+    if (!img) {
+      for (var i = 0; i < assets.length; i++) if (assets[i].kind === 'image' && assets[i].path) { img = assets[i]; break; }
     }
-    var preview = plainText(note.content) || (assets.length ? (assets.length + ' attachment(s)') : 'Tap to edit...');
+    var preview = plainText(note.content) || (note.tags ? ('Tags: ' + note.tags) : (assets.length ? (assets.length + ' attachment(s)') : 'Tap to edit...'));
     var imgHtml = img ? '<img class="card-image" src="' + esc(attachmentUrl(img)) + '" alt="">' : '';
-    var footerRight = note.expiresAt ? ('T ' + timeLeftLabel(note.expiresAt)) : (assets.length ? (assets.length + ' file' + (assets.length === 1 ? '' : 's')) : '');
-    var tsLabel = formatDateTimeSec(note.createdAt || note.updatedAt);
+    var footerRight = note.expiresAt ? ('T ' + timeLeftLabel(note.expiresAt)) : (note.tags ? ('#' + esc(note.tags.split(',')[0].trim())) : (assets.length ? (assets.length + ' file' + (assets.length === 1 ? '' : 's')) : ''));
 
     return '<article class="note-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-note-id="' + esc(note.id) + '">' +
       '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
       (selectMode ? '<span class="sel-check">' + (selected ? '&#10003;' : '') + '</span>' : '<button class="card-menu" data-note-menu="' + esc(note.id) + '" aria-label="Note actions">&#8942;</button>') +
       '</div><h3>' + esc(note.title || 'Untitled note') + '</h3>' + imgHtml +
       '<div class="note-preview">' + esc(preview) + '</div>' +
-      '<div class="card-bottom"><span>' + esc(tsLabel) + '</span><span>' + esc(footerRight) + '</span></div></article>';
+      '<div class="card-bottom"><span>' + esc(formatDateTimeSec(note.createdAt || note.updatedAt)) + '</span><span>' + esc(footerRight) + '</span></div></article>';
   }
 
   function renderFileCard(folder, file, priv) {
@@ -705,7 +691,7 @@
     var name = file.name || 'File';
     var dot = name.lastIndexOf('.');
     var ext = dot > 0 ? name.slice(dot + 1).toUpperCase().slice(0, 6) : 'FILE';
-    var badges = (priv ? '<span class="badge priv">AES</span>' : '') + '<span class="badge file">' + esc(ext) + '</span>';
+    var badges = (priv ? '<span class="badge priv">PRIV</span>' : '') + '<span class="badge file">' + esc(ext) + '</span>';
 
     return '<article class="note-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-file-id="' + esc(file.id) + '" data-file-folder="' + esc(folder.id) + '">' +
       '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
@@ -717,34 +703,7 @@
 
   function renderFolders() {
     var priv = isPrivateActive();
-    var store = activeStore();
-    var list = [];
-    for (var i = 0; i < store.folders.length; i++) {
-      var f = store.folders[i];
-      if (folderFilter === 'trash') { if (!f.trashedAt) continue; }
-      else {
-        if (f.trashedAt) continue;
-        if (folderFilter === 'hidden' && (!f.hidden || f.archived)) continue;
-        if (folderFilter === 'archived' && !f.archived) continue;
-        if (folderFilter === 'all' && (f.hidden || f.archived)) continue;
-        if (folderFilter === 'pinned' && (f.hidden || f.archived || !f.pinned)) continue;
-      }
-      if (query) {
-        var hay = ((f.name || '') + ' ' + (f.description || '')).toLowerCase();
-        if (hay.indexOf(query.toLowerCase()) < 0) continue;
-      }
-      list.push(f);
-    }
-    list.sort(function (a, b) {
-      if (folderFilter === 'pinned' || (folderFilter === 'all' && !!a.pinned !== !!b.pinned)) {
-        if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
-        if (a.pinned && b.pinned) return comparePinnedOrder(a, b);
-      }
-      if (state.prefs.sort === 'alpha') return (a.name || '').localeCompare(b.name || '');
-      if (state.prefs.sort === 'created') return (a.createdAt || 0) - (b.createdAt || 0);
-      return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
-    });
-
+    var list = computeFolderItems();
     var pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
     if (page >= pages) page = pages - 1;
     var shown = list.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -759,16 +718,16 @@
       grid.className = 'folder-grid';
       var html = '';
       for (var k = 0; k < shown.length; k++) {
-        var fld = shown[k];
-        var key = 'folder:' + fld.id;
-        var selected = !!selectedKeys[key];
+        var fld = shown[k], key = 'folder:' + fld.id, selected = !!selectedKeys[key];
         var noteCount = 0;
-        for (var ni = 0; ni < store.notes.length; ni++) {
-          if (store.notes[ni].folderId === fld.id && !store.notes[ni].trashedAt) noteCount++;
+        for (var ni = 0; ni < state.notes.length; ni++) {
+          if (state.notes[ni].folderId === fld.id && !state.notes[ni].trashedAt && !!state.notes[ni].isPrivate === priv) noteCount++;
         }
-        var fileCount = (fld.attachments || []).length;
+        var fileCount = 0;
+        var atts = fld.attachments || [];
+        for (var ai = 0; ai < atts.length; ai++) if (!!atts[ai].isPrivate === priv) fileCount++;
         var cover = (fld.cover && fld.cover.path) ? '<img class="folder-cover" src="' + esc(attachmentUrl(fld.cover)) + '" alt="">' : '<div class="folder-symbol">&#9635;</div>';
-        var badges = (priv ? '<span class="badge priv">AES</span>' : '') + (fld.pinned ? '<span class="badge pin">TOP</span>' : '');
+        var badges = (priv ? '<span class="badge priv">PRIV</span>' : '') + (fld.pinned ? '<span class="badge pin">TOP</span>' : '');
         html += '<article class="folder-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-folder-id="' + esc(fld.id) + '">' +
           cover + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
           (selectMode ? '<span class="sel-check">' + (selected ? '&#10003;' : '') + '</span>' : '<button class="card-menu" data-folder-menu="' + esc(fld.id) + '" aria-label="Folder actions">&#8942;</button>') +
@@ -792,20 +751,17 @@
 
   function renderMore() {
     var area = $('#contentArea');
-    var trashed = 0;
-    for (var i = 0; i < state.notes.length; i++) if (state.notes[i].trashedAt) trashed++;
-    for (var j = 0; j < state.folders.length; j++) if (state.folders[j].trashedAt) trashed++;
     var quickOn = hasNative() && window.NativeNotes.isQuickNotificationEnabled ? window.NativeNotes.isQuickNotificationEnabled() : false;
     var lockText = lockConfig.appLock ? ('App Lock: ' + (lockConfig.useBiometric ? 'Bio+' : '') + lockConfig.lockMethod.toUpperCase()) : (hasAnySectionLock() ? 'Section locks on' : 'Unlocked');
     var cards = [
-      ['locks', '&#128274;', 'Security & Locks', 'App lock, Private Vault & biometrics', lockText],
-      ['theme', '&#9681;', 'Appearance & HEX', 'Dark/Light mode & custom HEX theme', (state.prefs.themeHex || DEFAULT_HEX)],
-      ['notif', '&#128276;', 'Notification Bar', 'Quick capture with title & pinned bar', quickOn ? 'Quick Bar: ON' : 'Quick Bar: OFF'],
-      ['backup', '&#8681;', 'Backup & Restore', 'Full workspace backup / ZIP / JSON restore', 'Reliable'],
-      ['trash', '&#9003;', 'Trash & Storage', trashed + ' deleted · ' + state.notes.length + ' std notes', 'Manage'],
-      ['about', '#', 'About & Support', 'Unique Select · Repo & crypto support', 'Notes 2.6.5']
+      ['locks', '&#128274;', 'Security & Locks', 'App/section PINs, reset, biometrics & wipe', lockText],
+      ['theme', '&#9681;', 'Theme & Time', '12h/24h clock, Dark/Light & HEX color', (state.prefs.timeFormat || '12h').toUpperCase() + ' · ' + (state.prefs.themeHex || DEFAULT_HEX)],
+      ['notif', '&#128276;', 'Notification Bar', 'Quick capture with title & sticky pinned', quickOn ? 'Quick Bar: ON' : 'Quick Bar: OFF'],
+      ['backup', '&#8681;', 'Backup & Restore', 'Export/restore JSON or encrypted ZIP', 'On device'],
+      ['faq', '?', 'FAQ & Guide', 'How to use every Notes feature (Q&A)', 'Help'],
+      ['about', '#', 'About & Support', 'Unique Select · Repo & crypto support', 'Notes 2.6.6']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>Settings &amp; Tools</h2></div><span class="result-total">Notes 2.6.5</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>Settings &amp; Tools</h2></div><span class="result-total">Notes 2.6.6</span></div>';
     var grid = document.createElement('div');
     grid.className = 'more-grid';
     var html = '';
@@ -821,8 +777,7 @@
     var show = view !== 'more' && total > PAGE_SIZE;
     $('#pager').classList.toggle('hidden', !show);
     if (!show) return;
-    var dots = Math.min(pages, 7);
-    var html = '';
+    var dots = Math.min(pages, 7), html = '';
     for (var i = 0; i < dots; i++) html += '<i class="page-dot' + (i === page ? ' active' : '') + '"></i>';
     $('#pageTrack').innerHTML = html;
     $('#pageLabel').textContent = (page + 1) + ' / ' + pages;
@@ -835,7 +790,7 @@
     return window.NativeNotes.attachmentUrl(asset.path, asset.mimeType || 'application/octet-stream');
   }
 
-  // ---- Security, App Lock & Private Vault ----
+  // ---- Security, Per-Section PIN/Password & Single-Prompt Biometrics ----
   function refreshLockConfig() {
     if (hasNative() && window.NativeNotes.getLockConfig) {
       try { lockConfig = JSON.parse(window.NativeNotes.getLockConfig()); } catch (e) { }
@@ -849,43 +804,53 @@
     return false;
   }
 
+  function scopeHasSecret(scope) {
+    var map = lockConfig.sectionSecrets || {};
+    var sc = map[scope] || {};
+    return !!(sc.hasPin || sc.hasPass || lockConfig.hasPin || lockConfig.hasPassword);
+  }
+
   function promptUnlock(scopeKey, title, subtitle, cancelable, onGranted) {
-    var hasPin = !!lockConfig.hasPin;
-    var hasPass = !!lockConfig.hasPassword;
+    activeLockScope = scopeKey || 'app';
+    var map = lockConfig.sectionSecrets || {};
+    var sc = map[activeLockScope] || {};
+    var hasSecCustom = !!(sc.hasPin || sc.hasPass);
+    var hasPin = hasSecCustom ? !!sc.hasPin : !!lockConfig.hasPin;
+    var hasPass = hasSecCustom ? !!sc.hasPass : !!lockConfig.hasPassword;
+    var hasAnyCred = hasPin || hasPass;
     var bioAvail = !!lockConfig.biometricAvailable;
     var method = lockConfig.lockMethod || 'pin';
     var tryBio = (lockConfig.useBiometric || method === 'biometric') && bioAvail;
 
-    if (!hasPin && !hasPass && !tryBio) {
-      // Nothing configured to verify against
-      onGranted();
-      return;
-    }
+    if (!hasAnyCred && !tryBio) { onGranted(); return; }
 
     lockCallback = function () {
-      sessionUnlocked[scopeKey] = true;
+      sessionUnlocked[activeLockScope] = true;
       closeLockScreen();
       onGranted();
     };
     lockCancelable = cancelable;
 
-    $('#lockEyebrow').textContent = scopeKey === 'app' ? 'APP LOCK' : 'ENCRYPTED PRIVATE VAULT';
+    $('#lockEyebrow').textContent = activeLockScope === 'app' ? 'APP LOCK' : 'PRIVATE SPACE LOCK';
     $('#lockTitle').textContent = title || 'Unlock Notes';
-    $('#lockSubtitle').textContent = subtitle || 'Authenticate to continue.';
     $('#lockSecretInput').value = '';
-    $('#lockSecretInput').type = (method === 'password' || (!hasPin && hasPass)) ? 'password' : 'tel';
-    $('#lockSecretInput').placeholder = (method === 'password' || (!hasPin && hasPass)) ? 'Enter Password' : 'Enter PIN';
-
-    var showTextField = hasPin || hasPass;
-    $('#lockInputWrap').classList.toggle('hidden', !showTextField);
-    $('#lockUnlockBtn').classList.toggle('hidden', !showTextField);
+    var usePass = hasSecCustom ? (!sc.hasPin && sc.hasPass) : (method === 'password' && hasPass);
+    $('#lockSecretInput').type = usePass ? 'password' : 'tel';
+    $('#lockSecretInput').placeholder = usePass ? 'Enter Password' : 'Enter PIN';
     $('#lockBioBtn').classList.toggle('hidden', !bioAvail);
     $('#lockCancelBtn').classList.toggle('hidden', !cancelable);
     $('#lockScrim').classList.remove('hidden');
 
     if (tryBio && hasNative() && window.NativeNotes.requestBiometric) {
-      window.NativeNotes.requestBiometric(title || 'Unlock Notes', subtitle || 'Verify your identity', showTextField);
-    } else if (showTextField) {
+      // Do NOT show PIN/Password fields in background while Biometric is active!
+      $('#lockSubtitle').textContent = 'Waiting for Biometric verification...';
+      $('#lockInputWrap').classList.add('hidden');
+      $('#lockUnlockBtn').classList.add('hidden');
+      window.NativeNotes.requestBiometric(title || 'Unlock Notes', subtitle || 'Verify your identity', hasAnyCred);
+    } else {
+      $('#lockSubtitle').textContent = subtitle || 'Enter PIN or Password to unlock.';
+      $('#lockInputWrap').classList.remove('hidden');
+      $('#lockUnlockBtn').classList.remove('hidden');
       setTimeout(function () { $('#lockSecretInput').focus(); }, 60);
     }
   }
@@ -898,15 +863,18 @@
 
   window.onBiometricResult = function (ok, reason) {
     if (ok && lockCallback) { lockCallback(); return; }
-    if (reason === 'unavailable' || reason === 'fallback') {
-      if (lockConfig.hasPin || lockConfig.hasPassword) {
-        $('#lockInputWrap').classList.remove('hidden');
-        $('#lockUnlockBtn').classList.remove('hidden');
-        setTimeout(function () { $('#lockSecretInput').focus(); }, 60);
-      } else {
-        showToast('Biometric unavailable.');
-        if (lockCancelable) closeLockScreen();
-      }
+    // Biometric was dismissed/ignored once: reveal clean PIN/Password screen (no second biometric prompt!)
+    var map = lockConfig.sectionSecrets || {};
+    var sc = map[activeLockScope] || {};
+    var hasAnyCred = !!(sc.hasPin || sc.hasPass || lockConfig.hasPin || lockConfig.hasPassword);
+    if (hasAnyCred) {
+      $('#lockSubtitle').textContent = 'Enter PIN or Password to continue.';
+      $('#lockInputWrap').classList.remove('hidden');
+      $('#lockUnlockBtn').classList.remove('hidden');
+      setTimeout(function () { $('#lockSecretInput').focus(); }, 60);
+    } else {
+      showToast('Set a backup PIN or Password in Security.');
+      if (lockCancelable) closeLockScreen();
     }
   };
 
@@ -917,43 +885,31 @@
       if (isPrivateActive()) {
         wholePrivate = false;
         sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
-        wipePrivateFromMemory();
       }
-      if (lockConfig.appLock) {
-        promptUnlock('app', 'Notes Locked', 'App Lock is enabled.', false, function () { render(); });
-      } else {
-        render();
-      }
+      if (lockConfig.appLock) promptUnlock('app', 'Notes Locked', 'App Lock is enabled.', false, function () { render(); });
+      else render();
     }
   };
 
   function enterPrivateScope(scopeKey, title, onReady) {
     var needLock = lockConfig.sectionLocks && lockConfig.sectionLocks[scopeKey];
     var proceed = function () {
-      if (!loadPrivateVaultFromDisk()) {
-        showToast('Could not decrypt Private Vault.');
-        return;
+      if (hasNative() && window.NativeNotes.openPrivateGate) {
+        try {
+          var gateRes = JSON.parse(window.NativeNotes.openPrivateGate());
+          if (!gateRes.ok) { showToast(gateRes.error || 'AES-256 gate unlock failed.'); return; }
+        } catch (e) { }
       }
       onReady();
     };
-    if (needLock && !sessionUnlocked[scopeKey]) {
-      promptUnlock(scopeKey, title, 'Verify to decrypt Private Space.', true, proceed);
-    } else {
-      proceed();
-    }
-  }
-
-  function exitPrivateIfAllOff() {
-    if (wholePrivate) return;
-    for (var k in sectionPrivate) if (sectionPrivate.hasOwnProperty(k) && sectionPrivate[k]) return;
-    wipePrivateFromMemory();
+    if (needLock && !sessionUnlocked[scopeKey]) promptUnlock(scopeKey, title, 'Verify to open Private Space.', true, proceed);
+    else proceed();
   }
 
   function toggleWholePrivate(targetView) {
     if (wholePrivate) {
       wholePrivate = false;
       sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
-      wipePrivateFromMemory();
       if (targetView) view = targetView;
       folderId = null; page = 0; clearSelection(); render();
       showToast('Returned to Standard Space');
@@ -964,18 +920,14 @@
       wholePrivate = true;
       if (targetView) view = targetView;
       folderId = null; page = 0; clearSelection(); render();
-      showToast('Encrypted Private Space active');
+      showToast('Private Space active');
     });
   }
 
   function toggleSectionPrivate(secKey) {
-    if (wholePrivate) {
-      showToast('Whole Private Space is active. Tap Private × to exit.');
-      return;
-    }
+    if (wholePrivate) { showToast('Whole Private Space is active. Tap Private × to exit.'); return; }
     if (sectionPrivate[secKey]) {
       sectionPrivate[secKey] = false;
-      exitPrivateIfAllOff();
       if (view === 'folders') folderFilter = secKey; else filter = secKey;
       page = 0; clearSelection(); render();
       showToast('Standard ' + secKey);
@@ -989,17 +941,17 @@
     });
   }
 
-  // ---- Pinning (Top, Notification Bar, Both) & Ordering/Swapping ----
+  // ---- Pinning (Multiple Pinned Notification Bar + Sticky + Tap-to-Swap Reorder) ----
   function nextPinOrder(list) {
     var max = 0;
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].pinned && typeof list[i].pinOrder === 'number' && list[i].pinOrder >= max) max = list[i].pinOrder + 1;
-    }
+    for (var i = 0; i < list.length; i++) if (list[i].pinned && typeof list[i].pinOrder === 'number' && list[i].pinOrder >= max) max = list[i].pinOrder + 1;
     return max;
   }
 
   function openPinOptionsDialog(item, isFolder) {
+    var stickyChecked = item.notifSticky !== false ? ' checked' : '';
     var body =
+      (!isFolder ? '<label class="toggle-row"><span>Sticky Notification (Non-dismissible)</span><input type="checkbox" id="pinStickyChk"' + stickyChecked + '></label>' : '') +
       '<div class="action-list">' +
         '<button class="primary" data-pinopt="top">Pin to Top</button>' +
         (!isFolder ? '<button class="primary" data-pinopt="notif">Pin to Notification</button>' : '') +
@@ -1011,18 +963,19 @@
     for (var i = 0; i < btns.length; i++) {
       btns[i].onclick = function () {
         var opt = this.getAttribute('data-pinopt');
-        var list = isFolder ? activeStore().folders : activeStore().notes;
+        var list = isFolder ? state.folders : state.notes;
+        var isSticky = $('#pinStickyChk') ? $('#pinStickyChk').checked : true;
         if (opt === 'top') {
           if (!item.pinned) item.pinOrder = nextPinOrder(list);
           item.pinned = true; if (!isFolder) item.pinnedNotif = false;
         } else if (opt === 'notif') {
           if (isPrivateActive() || item.isPrivate) { showToast('Private items stay off the notification bar.'); return; }
-          item.pinned = false; item.pinnedNotif = true;
+          item.pinned = false; item.pinnedNotif = true; item.notifSticky = isSticky;
           if (hasNative() && window.NativeNotes.requestNotificationPermission) window.NativeNotes.requestNotificationPermission();
         } else if (opt === 'both') {
           if (isPrivateActive() || item.isPrivate) { showToast('Private items stay off the notification bar.'); return; }
           if (!item.pinned) item.pinOrder = nextPinOrder(list);
-          item.pinned = true; item.pinnedNotif = true;
+          item.pinned = true; item.pinnedNotif = true; item.notifSticky = isSticky;
           if (hasNative() && window.NativeNotes.requestNotificationPermission) window.NativeNotes.requestNotificationPermission();
         } else {
           item.pinned = false; if (!isFolder) item.pinnedNotif = false;
@@ -1040,98 +993,130 @@
     }
   }
 
-  function swapPinOrder(kind, id, dir) {
-    var store = activeStore();
-    var raw = kind === 'folders' ? store.folders : store.notes;
+  function getPinnedList(kind) {
+    var priv = isPrivateActive();
+    var raw = kind === 'folders' ? state.folders : state.notes;
     var pinned = [];
     for (var i = 0; i < raw.length; i++) {
-      if (raw[i].pinned && !raw[i].trashedAt && !raw[i].archived && !raw[i].hidden) pinned.push(raw[i]);
+      if (!!raw[i].isPrivate === priv && raw[i].pinned && !raw[i].trashedAt && !raw[i].archived && !raw[i].hidden) pinned.push(raw[i]);
     }
     pinned.sort(comparePinnedOrder);
     for (var n = 0; n < pinned.length; n++) pinned[n].pinOrder = n;
-    var idx = -1;
-    for (var k = 0; k < pinned.length; k++) if (pinned[k].id === id) { idx = k; break; }
-    var target = idx + dir;
-    if (idx < 0 || target < 0 || target >= pinned.length) return false;
-    var tmp = pinned[idx].pinOrder;
-    pinned[idx].pinOrder = pinned[target].pinOrder;
-    pinned[target].pinOrder = tmp;
-    pinned[idx].updatedAt = now();
-    pinned[target].updatedAt = now();
-    return true;
+    return pinned;
   }
 
   function openReorderPinnedDialog(kind) {
-    var store = activeStore();
-    var raw = kind === 'folders' ? store.folders : store.notes;
-    var pinned = [];
-    for (var i = 0; i < raw.length; i++) {
-      if (raw[i].pinned && !raw[i].trashedAt && !raw[i].archived && !raw[i].hidden) pinned.push(raw[i]);
-    }
-    pinned.sort(comparePinnedOrder);
+    var pinned = getPinnedList(kind);
     var rows = '';
     for (var k = 0; k < pinned.length; k++) {
       var it = pinned[k];
-      rows += '<div class="trash-folder-row"><span>' + (k + 1) + '. ' + esc(it.title || it.name || 'Untitled') + '</span>' +
-        '<div><button data-swap-up="' + esc(it.id) + '">&#9650;</button><button data-swap-dn="' + esc(it.id) + '">&#9660;</button></div></div>';
+      var pickedCls = swapPickedId === it.id ? ' swap-picked' : '';
+      rows += '<div class="swap-row' + pickedCls + '" data-swap-pick="' + esc(it.id) + '">' +
+        '<div class="swap-row-main"><span class="swap-rank">#' + (k + 1) + '</span><span class="swap-title">' + esc(it.title || it.name || 'Untitled') + '</span></div>' +
+        '<div class="swap-btns">' +
+          '<button type="button" data-swap-top="' + esc(it.id) + '">Top</button>' +
+          '<button type="button" data-swap-up="' + esc(it.id) + '">&#9650;</button>' +
+          '<button type="button" data-swap-dn="' + esc(it.id) + '">&#9660;</button>' +
+        '</div></div>';
     }
     showDialog({
-      icon: '&#8645;', eyebrow: 'REORDER PINNED', title: 'Swap Pin Order',
-      body: '<div class="trash-folder-list">' + (rows || '<p class="dialog-copy">No pinned items.</p>') + '</div>',
-      actions: [{ label: 'Done', primary: true, onClick: function () { closeDialog(); persist(); } }]
+      icon: '&#8645;', eyebrow: 'TAP TO SWAP OR MOVE', title: 'Reorder Pinned',
+      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions with it.' : 'Tap any row to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list">' + (rows || '<p class="dialog-copy">No pinned items.</p>') + '</div>',
+      actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Pinned order saved.'); } }]
     });
+
+    function swapIds(idA, idB) {
+      var a = null, b = null;
+      for (var i = 0; i < pinned.length; i++) {
+        if (pinned[i].id === idA) a = pinned[i];
+        if (pinned[i].id === idB) b = pinned[i];
+      }
+      if (!a || !b) return;
+      var t = a.pinOrder; a.pinOrder = b.pinOrder; b.pinOrder = t;
+    }
+
+    var picks = $$('[data-swap-pick]');
+    for (var p = 0; p < picks.length; p++) {
+      picks[p].onclick = function (e) {
+        if (e.target.tagName === 'BUTTON') return;
+        var id = this.getAttribute('data-swap-pick');
+        if (!swapPickedId) { swapPickedId = id; openReorderPinnedDialog(kind); }
+        else if (swapPickedId === id) { swapPickedId = null; openReorderPinnedDialog(kind); }
+        else { swapIds(swapPickedId, id); swapPickedId = null; openReorderPinnedDialog(kind); }
+      };
+    }
+    var tops = $$('[data-swap-top]');
+    for (var t = 0; t < tops.length; t++) {
+      tops[t].onclick = function (e) {
+        e.stopPropagation();
+        var id = this.getAttribute('data-swap-top');
+        for (var i = 0; i < pinned.length; i++) pinned[i].pinOrder = (pinned[i].id === id) ? -1 : i + 1;
+        swapPickedId = null; openReorderPinnedDialog(kind);
+      };
+    }
     var ups = $$('[data-swap-up]');
     for (var u = 0; u < ups.length; u++) {
-      ups[u].onclick = function () { if (swapPinOrder(kind, this.getAttribute('data-swap-up'), -1)) openReorderPinnedDialog(kind); };
+      ups[u].onclick = function (e) {
+        e.stopPropagation();
+        var id = this.getAttribute('data-swap-up');
+        for (var i = 1; i < pinned.length; i++) if (pinned[i].id === id) { swapIds(id, pinned[i - 1].id); break; }
+        swapPickedId = null; openReorderPinnedDialog(kind);
+      };
     }
     var dns = $$('[data-swap-dn]');
     for (var d = 0; d < dns.length; d++) {
-      dns[d].onclick = function () { if (swapPinOrder(kind, this.getAttribute('data-swap-dn'), 1)) openReorderPinnedDialog(kind); };
+      dns[d].onclick = function (e) {
+        e.stopPropagation();
+        var id = this.getAttribute('data-swap-dn');
+        for (var i = 0; i < pinned.length - 1; i++) if (pinned[i].id === id) { swapIds(id, pinned[i + 1].id); break; }
+        swapPickedId = null; openReorderPinnedDialog(kind);
+      };
     }
   }
 
-  // ---- Multi-Select Actions ----
+  // ---- Multi-Select (Select All Across Entire Section) ----
   function selectedCount() {
     var c = 0;
     for (var k in selectedKeys) if (selectedKeys.hasOwnProperty(k) && selectedKeys[k]) c++;
     return c;
   }
-
   function clearSelection() { selectedKeys = {}; selectMode = false; }
-
   function toggleKeySelected(key) {
-    if (selectedKeys[key]) delete selectedKeys[key];
-    else selectedKeys[key] = true;
+    if (selectedKeys[key]) delete selectedKeys[key]; else selectedKeys[key] = true;
     render();
   }
 
-  function selectAllVisible() {
-    var cards = $$('#contentArea [data-item-key]');
-    if (!cards.length) return;
-    var allSelected = true;
-    for (var i = 0; i < cards.length; i++) if (!selectedKeys[cards[i].getAttribute('data-item-key')]) { allSelected = false; break; }
-    for (var j = 0; j < cards.length; j++) {
-      var k = cards[j].getAttribute('data-item-key');
-      if (allSelected) delete selectedKeys[k]; else selectedKeys[k] = true;
+  function selectAllInSection() {
+    var keys = [];
+    if (view === 'folders') {
+      var folders = computeFolderItems();
+      for (var i = 0; i < folders.length; i++) keys.push('folder:' + folders[i].id);
+    } else if (view === 'notes') {
+      var items = computeNotesOrFolderItems();
+      for (var j = 0; j < items.length; j++) keys.push(items[j].key);
+    }
+    if (!keys.length) return;
+    var allSel = true;
+    for (var a = 0; a < keys.length; a++) if (!selectedKeys[keys[a]]) { allSel = false; break; }
+    for (var b = 0; b < keys.length; b++) {
+      if (allSel) delete selectedKeys[keys[b]]; else selectedKeys[keys[b]] = true;
     }
     render();
+    showToast(allSel ? 'Cleared selection' : ('Selected all ' + keys.length + ' in section'));
   }
 
   function gatherSelectedItems() {
-    var store = activeStore();
     var notes = [], folders = [], files = [];
     for (var k in selectedKeys) {
       if (!selectedKeys.hasOwnProperty(k) || !selectedKeys[k]) continue;
       var parts = k.split(':');
       if (parts[0] === 'note') {
-        for (var i = 0; i < store.notes.length; i++) if (store.notes[i].id === parts[1]) notes.push(store.notes[i]);
+        for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === parts[1]) notes.push(state.notes[i]);
       } else if (parts[0] === 'folder') {
-        for (var j = 0; j < store.folders.length; j++) if (store.folders[j].id === parts[1]) folders.push(store.folders[j]);
+        for (var j = 0; j < state.folders.length; j++) if (state.folders[j].id === parts[1]) folders.push(state.folders[j]);
       } else if (parts[0] === 'file') {
-        var f = currentFolder(parts[1], store);
-        if (f && f.attachments) {
-          for (var a = 0; a < f.attachments.length; a++) if (f.attachments[a].id === parts[2]) files.push({ folder: f, file: f.attachments[a] });
-        }
+        var f = currentFolder(parts[1]);
+        if (f && f.attachments) for (var a = 0; a < f.attachments.length; a++) if (f.attachments[a].id === parts[2]) files.push({ folder: f, file: f.attachments[a] });
       }
     }
     return { notes: notes, folders: folders, files: files };
@@ -1140,11 +1125,11 @@
   function bulkMoveSelected() {
     var sel = gatherSelectedItems();
     if (!sel.notes.length && !sel.files.length) { showToast('Select notes or files to move.'); return; }
-    var store = activeStore();
+    var priv = isPrivateActive();
     var opts = '<option value="">No folder (Notes root)</option>';
-    for (var i = 0; i < store.folders.length; i++) {
-      var f = store.folders[i];
-      if (!f.trashedAt) opts += '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>';
+    for (var i = 0; i < state.folders.length; i++) {
+      var f = state.folders[i];
+      if (!f.trashedAt && !!f.isPrivate === priv) opts += '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>';
     }
     showDialog({
       icon: '&#9635;', eyebrow: 'MOVE SELECTED', title: 'Move to Folder',
@@ -1156,7 +1141,7 @@
           for (var i = 0; i < sel.notes.length; i++) { sel.notes[i].folderId = targetId; sel.notes[i].updatedAt = now(); }
           if (sel.files.length) {
             if (!targetId) { showToast('Files require a destination folder.'); return; }
-            var tf = currentFolder(targetId, store);
+            var tf = currentFolder(targetId);
             if (tf) {
               tf.attachments = tf.attachments || [];
               for (var j = 0; j < sel.files.length; j++) {
@@ -1175,60 +1160,16 @@
     });
   }
 
-  function moveItemsBetweenVaults(sel, toPrivate) {
-    loadPrivateVaultFromDisk();
-    var src = toPrivate ? state : privateState;
-    var dst = toPrivate ? privateState : state;
-
-    for (var i = 0; i < sel.notes.length; i++) {
-      var n = sel.notes[i];
-      src.notes = src.notes.filter(function (x) { return x.id !== n.id; });
-      n.isPrivate = toPrivate;
-      if (toPrivate) n.pinnedNotif = false;
-      n.updatedAt = now();
-      dst.notes.unshift(n);
-    }
-
-    for (var j = 0; j < sel.folders.length; j++) {
-      var f = sel.folders[j];
-      src.folders = src.folders.filter(function (x) { return x.id !== f.id; });
-      f.isPrivate = toPrivate;
-      f.updatedAt = now();
-      dst.folders.unshift(f);
-      // Move contained notes of that folder too
-      var keep = [];
-      for (var ni = 0; ni < src.notes.length; ni++) {
-        if (src.notes[ni].folderId === f.id) {
-          src.notes[ni].isPrivate = toPrivate;
-          if (toPrivate) src.notes[ni].pinnedNotif = false;
-          dst.notes.unshift(src.notes[ni]);
-        } else keep.push(src.notes[ni]);
-      }
-      src.notes = keep;
-    }
-
-    if (sel.files.length) {
-      for (var k = 0; k < sel.files.length; k++) {
-        var pair = sel.files[k];
-        pair.folder.attachments = (pair.folder.attachments || []).filter(function (x) { return x.id !== pair.file.id; });
-        pair.file.isPrivate = toPrivate;
-        // Find or create matching folder in destination space
-        var dstFolder = null;
-        for (var df = 0; df < dst.folders.length; df++) {
-          if (dst.folders[df].id === pair.folder.id || dst.folders[df].name === pair.folder.name) { dstFolder = dst.folders[df]; break; }
-        }
-        if (!dstFolder) {
-          dstFolder = {
-            id: uid(), name: pair.folder.name || (toPrivate ? 'Private Files' : 'Files'),
-            description: pair.folder.description || '', createdAt: now(), updatedAt: now(),
-            pinned: false, hidden: false, archived: false, isPrivate: toPrivate,
-            trashedAt: null, expiresAt: null, expireAction: 'archive', attachments: []
-          };
-          dst.folders.unshift(dstFolder);
-        }
-        dstFolder.attachments = dstFolder.attachments || [];
-        dstFolder.attachments.unshift(pair.file);
-        dstFolder.updatedAt = now();
+  function moveFolderPrivacy(folder, toPrivate) {
+    folder.isPrivate = toPrivate;
+    folder.updatedAt = now();
+    var atts = folder.attachments || [];
+    for (var i = 0; i < atts.length; i++) atts[i].isPrivate = toPrivate;
+    for (var j = 0; j < state.notes.length; j++) {
+      if (state.notes[j].folderId === folder.id) {
+        state.notes[j].isPrivate = toPrivate;
+        if (toPrivate) state.notes[j].pinnedNotif = false;
+        state.notes[j].updatedAt = now();
       }
     }
   }
@@ -1237,16 +1178,24 @@
     var sel = gatherSelectedItems();
     if (!sel.notes.length && !sel.folders.length && !sel.files.length) { showToast('Nothing selected.'); return; }
     var toPrivate = !isPrivateActive();
-    moveItemsBetweenVaults(sel, toPrivate);
+    for (var i = 0; i < sel.notes.length; i++) {
+      sel.notes[i].isPrivate = toPrivate;
+      if (toPrivate) sel.notes[i].pinnedNotif = false;
+      sel.notes[i].updatedAt = now();
+    }
+    for (var j = 0; j < sel.files.length; j++) {
+      sel.files[j].file.isPrivate = toPrivate;
+      sel.files[j].folder.updatedAt = now();
+    }
+    for (var k = 0; k < sel.folders.length; k++) moveFolderPrivacy(sel.folders[k], toPrivate);
     clearSelection();
-    persist(toPrivate ? 'Encrypted into Private Vault.' : 'Moved to Standard Space.');
+    persist(toPrivate ? 'Moved to Private Space.' : 'Moved to Standard Space.');
   }
 
   function bulkDeleteSelected() {
     var sel = gatherSelectedItems();
     var total = sel.notes.length + sel.folders.length + sel.files.length;
     if (!total) { showToast('Nothing selected.'); return; }
-    var store = activeStore();
     var inTrash = activeFilterKey() === 'trash';
     showDialog({
       icon: '&#9003;', eyebrow: 'DELETE ITEMS', title: inTrash ? 'Delete permanently?' : 'Move to Trash?',
@@ -1256,14 +1205,14 @@
         { label: inTrash ? 'Delete Forever' : 'Move to Trash', danger: true, onClick: function () {
           var i, j, k;
           for (i = 0; i < sel.notes.length; i++) {
-            if (inTrash) store.notes = store.notes.filter(function (x) { return x.id !== sel.notes[i].id; });
+            if (inTrash) state.notes = state.notes.filter(function (x) { return x.id !== sel.notes[i].id; });
             else { sel.notes[i].trashedAt = now(); sel.notes[i].pinnedNotif = false; sel.notes[i].updatedAt = now(); }
           }
           for (j = 0; j < sel.folders.length; j++) {
             var fid = sel.folders[j].id;
             if (inTrash) {
-              store.folders = store.folders.filter(function (x) { return x.id !== fid; });
-              for (k = 0; k < store.notes.length; k++) if (store.notes[k].folderId === fid) store.notes[k].folderId = null;
+              state.folders = state.folders.filter(function (x) { return x.id !== fid; });
+              for (k = 0; k < state.notes.length; k++) if (state.notes[k].folderId === fid) state.notes[k].folderId = null;
             } else { sel.folders[j].trashedAt = now(); sel.folders[j].updatedAt = now(); }
           }
           for (k = 0; k < sel.files.length; k++) {
@@ -1277,14 +1226,14 @@
     });
   }
 
-  // ---- Archive Export & Full Backup / Restore ----
+  // ---- Export Archive (Blank Filename) & Article Export (.pdf / .md) ----
   function openExportArchiveDialog(useSelection) {
-    var sel = useSelection ? gatherSelectedItems() : { notes: activeStore().notes.slice(), folders: activeStore().folders.slice(), files: [] };
+    var sel = useSelection ? gatherSelectedItems() : { notes: state.notes.slice(), folders: state.folders.slice(), files: [] };
     if (useSelection && !sel.notes.length && !sel.folders.length && !sel.files.length) { showToast('Select items first.'); return; }
 
     var body =
-      '<label class="dialog-label">Archive Name</label>' +
-      '<input class="dialog-input" id="expFileName" value="Notes-Export">' +
+      '<label class="dialog-label">Archive Name (required)</label>' +
+      '<input class="dialog-input" id="expFileName" value="" placeholder="Type archive name">' +
       '<div class="row-2">' +
         '<div><label class="dialog-label">Format</label><select class="dialog-select" id="expFormat"><option value="zip">ZIP (.zip)</option><option value="7z">7z (.7z)</option></select></div>' +
         '<div><label class="dialog-label">Method</label><select class="dialog-select" id="expMethod"><option value="deflate">Deflate</option><option value="store">Store (Copy)</option></select></div>' +
@@ -1311,6 +1260,7 @@
         { label: 'Save to Device', primary: true, onClick: function () { runArchiveExport(sel, 'save'); } }
       ]
     });
+    setTimeout(function () { if ($('#expFileName')) $('#expFileName').focus(); }, 60);
 
     $('#expFormat').onchange = function () {
       var is7z = $('#expFormat').value === '7z';
@@ -1321,79 +1271,169 @@
   }
 
   function runArchiveExport(sel, actionMode) {
+    var fname = $('#expFileName').value.trim();
+    if (!fname) { showToast('Type an archive name first.'); return; }
     if (!hasNative() || !window.NativeNotes.exportArchive) { showToast('Native export unavailable.'); return; }
     var notesOut = [];
     for (var i = 0; i < sel.notes.length; i++) {
-      var n = clone(sel.notes[i]);
-      n.plainText = plainText(n.content);
-      notesOut.push(n);
+      var n = clone(sel.notes[i]); n.plainText = plainText(n.content); notesOut.push(n);
     }
     var filesOut = [];
     for (var j = 0; j < sel.files.length; j++) {
-      var pair = sel.files[j];
-      var fCopy = clone(pair.file);
-      fCopy.folderName = pair.folder.name;
-      filesOut.push(fCopy);
+      var pair = sel.files[j], fCopy = clone(pair.file); fCopy.folderName = pair.folder.name; filesOut.push(fCopy);
     }
     var payload = { folders: sel.folders, notes: notesOut, files: filesOut };
-    if ($('#expJson').checked) {
-      payload.backup = { format: 'unique-select-notes', version: 2, exportedAt: now(), state: { notes: sel.notes, folders: sel.folders } };
-    }
+    if ($('#expJson').checked) payload.backup = { format: 'unique-select-notes', version: 2, exportedAt: now(), state: { notes: sel.notes, folders: sel.folders } };
     var opts = {
-      fileName: $('#expFileName').value.trim() || 'Notes-Export',
-      format: $('#expFormat').value,
-      method: $('#expMethod').value,
-      level: parseInt($('#expLevel').value, 10),
-      blockSize: $('#expBlock').value,
-      splitMb: parseInt($('#expSplit').value, 10),
-      encryption: $('#expEncrypt').value,
-      password: $('#expPassword').value,
-      includeNotesTxt: $('#expTxt').checked,
-      includeNotesHtml: $('#expHtml').checked,
-      includeBackupJson: $('#expJson').checked
+      fileName: fname, format: $('#expFormat').value, method: $('#expMethod').value,
+      level: parseInt($('#expLevel').value, 10), blockSize: $('#expBlock').value,
+      splitMb: parseInt($('#expSplit').value, 10), encryption: $('#expEncrypt').value,
+      password: $('#expPassword').value, includeNotesTxt: $('#expTxt').checked,
+      includeNotesHtml: $('#expHtml').checked, includeBackupJson: $('#expJson').checked
     };
     closeDialog();
     showToast('Building archive...');
     window.NativeNotes.exportArchive(JSON.stringify(payload), JSON.stringify(opts), actionMode);
   }
 
+  function openExportNoteDocDialog(note) {
+    var body =
+      '<label class="dialog-label">Document File Name</label>' +
+      '<input class="dialog-input" id="docFileName" value="" placeholder="Type file name">' +
+      '<label class="dialog-label">Format (Includes Feature &amp; Article Images)</label>' +
+      '<select class="dialog-select" id="docFormat"><option value="pdf">PDF Document (.pdf)</option><option value="md">Markdown (.md with images)</option></select>';
+    showDialog({
+      icon: '&#9998;', eyebrow: 'ARTICLE EXPORT', title: 'Export as PDF or Markdown',
+      body: body,
+      actions: [
+        { label: 'Cancel', onClick: closeDialog },
+        { label: 'Share', onClick: function () { runDocExport('share'); } },
+        { label: 'Save to Device', primary: true, onClick: function () { runDocExport('save'); } }
+      ]
+    });
+    function runDocExport(mode) {
+      var name = $('#docFileName').value.trim();
+      if (!name) { showToast('Type a file name first.'); return; }
+      var fmt = $('#docFormat').value;
+      var payload = clone(note);
+      payload.dateLabel = formatDateTimeSec(note.createdAt || note.updatedAt);
+      if (typeof note.assignedNumber === 'number' && note.assignedNumber > 0) payload.assignedLabel = '#' + note.assignedNumber;
+      closeDialog();
+      showToast('Generating ' + fmt.toUpperCase() + '...');
+      if (hasNative() && window.NativeNotes.exportNoteDocument) {
+        window.NativeNotes.exportNoteDocument(JSON.stringify(payload), fmt, name, mode);
+      }
+    }
+  }
+
   window.onArchiveExportResult = function (raw) {
     try {
       var res = JSON.parse(raw || '{}');
-      if (res.ok) { clearSelection(); render(); showToast('Archive ready: ' + (res.name || 'exported')); }
+      if (res.ok) { clearSelection(); render(); showToast('Ready: ' + (res.name || 'exported')); }
       else showToast(res.error || 'Export failed.');
     } catch (e) { showToast('Export finished.'); }
   };
 
-  // ---- Settings Dialogs ----
+  // ---- Sort & Filter Sheet ----
+  function openSortFilterDialog() {
+    var body =
+      '<label class="dialog-label">Sort Order</label>' +
+      '<select class="dialog-select" id="sfSort">' +
+        '<option value="recent">Latest First (1 to N)</option>' +
+        '<option value="created">Oldest First</option>' +
+        '<option value="alpha">Alphabetical (A-Z)</option>' +
+        '<option value="alpha_desc">Alphabetical (Z-A)</option>' +
+        '<option value="count_asc">Assigned Count (Low to High)</option>' +
+        '<option value="count_desc">Assigned Count (High to Low)</option>' +
+      '</select>' +
+      '<div class="row-2">' +
+        '<div><label class="dialog-label">Category Filter</label><input class="dialog-input" id="sfCat" value="' + esc(advFilter.category) + '" placeholder="Any category"></div>' +
+        '<div><label class="dialog-label">Tag Filter</label><input class="dialog-input" id="sfTag" value="' + esc(advFilter.tag) + '" placeholder="Any tag"></div>' +
+      '</div>' +
+      '<div class="row-2">' +
+        '<div><label class="dialog-label">Date Filter</label><select class="dialog-select" id="sfDateMode"><option value="all">All dates</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="custom">Exact date</option></select></div>' +
+        '<div><label class="dialog-label">Time of Day</label><select class="dialog-select" id="sfTimeWin"><option value="all">Any time</option><option value="morning">Morning (6a-12p)</option><option value="afternoon">Afternoon (12p-6p)</option><option value="evening">Evening/Night</option></select></div>' +
+      '</div>' +
+      '<input class="dialog-input' + (advFilter.dateMode === 'custom' ? '' : ' hidden') + '" id="sfCustomDate" type="date" value="' + esc(advFilter.customDate) + '">' +
+      '<label class="toggle-row"><span>Only notes with Assigned Count (#)</span><input type="checkbox" id="sfOnlyAssigned"' + (advFilter.onlyAssigned ? ' checked' : '') + '></label>';
+
+    showDialog({
+      icon: '&#8645;', eyebrow: 'SORT & FILTER', title: 'Organize View',
+      body: body,
+      actions: [
+        { label: 'Reset', onClick: function () {
+          state.prefs.sort = 'recent';
+          advFilter = { category: '', tag: '', dateMode: 'all', customDate: '', timeWindow: 'all', onlyAssigned: false };
+          closeDialog(); page = 0; persist('Filters cleared.');
+        } },
+        { label: 'Apply', primary: true, onClick: function () {
+          state.prefs.sort = $('#sfSort').value;
+          advFilter.category = $('#sfCat').value.trim();
+          advFilter.tag = $('#sfTag').value.trim();
+          advFilter.dateMode = $('#sfDateMode').value;
+          advFilter.customDate = $('#sfCustomDate').value;
+          advFilter.timeWindow = $('#sfTimeWin').value;
+          advFilter.onlyAssigned = $('#sfOnlyAssigned').checked;
+          closeDialog(); page = 0; persist();
+        } }
+      ]
+    });
+    $('#sfSort').value = state.prefs.sort || 'recent';
+    $('#sfDateMode').value = advFilter.dateMode || 'all';
+    $('#sfTimeWin').value = advFilter.timeWindow || 'all';
+    $('#sfDateMode').onchange = function () { $('#sfCustomDate').classList.toggle('hidden', this.value !== 'custom'); };
+  }
+
+  // ---- Security Settings (Reset PIN/Pass, Per-Section PIN/Pass, Biometric, Delete Everything) ----
   function openSecuritySettings() {
     refreshLockConfig();
     if (!secDraft) {
       secDraft = {
-        appLock: !!lockConfig.appLock,
-        lockMethod: lockConfig.lockMethod || 'pin',
-        useBiometric: !!lockConfig.useBiometric,
-        sectionLocks: clone(lockConfig.sectionLocks || {})
+        appLock: !!lockConfig.appLock, lockMethod: lockConfig.lockMethod || 'pin',
+        useBiometric: !!lockConfig.useBiometric, sectionLocks: clone(lockConfig.sectionLocks || {})
       };
     }
     var sec = secDraft.sectionLocks || {};
+    var secSecrets = lockConfig.sectionSecrets || {};
+
+    var sectionsList = [
+      ['whole', 'Whole Private Space (Tab Long-Press)'],
+      ['all', 'Private Notes (All)'],
+      ['folders', 'Private Folders'],
+      ['pinned', 'Private Pinned'],
+      ['hidden', 'Private Hidden'],
+      ['archived', 'Private Archive'],
+      ['trash', 'Private Trash']
+    ];
+    var secRowsHtml = '';
+    for (var i = 0; i < sectionsList.length; i++) {
+      var sk = sectionsList[i][0], sl = sectionsList[i][1];
+      var ss = secSecrets[sk] || {};
+      var keyBadge = ss.hasPin ? 'Custom PIN' : (ss.hasPass ? 'Custom Pass' : 'Uses App Key');
+      secRowsHtml +=
+        '<div class="sec-row"><div class="sec-row-top"><span>' + sl + '</span><input type="checkbox" data-seclock="' + sk + '"' + (sec[sk] ? ' checked' : '') + '></div>' +
+        '<div class="sec-row-actions">' +
+          '<button type="button" class="sec-mini-btn" data-secset="' + sk + '">' + keyBadge + ' · Set</button>' +
+          ((ss.hasPin || ss.hasPass) ? '<button type="button" class="sec-mini-btn" data-secrst="' + sk + '">Reset</button>' : '') +
+        '</div></div>';
+    }
+
     var body =
       '<label class="toggle-row"><span>App Lock on Launch / Resume</span><input type="checkbox" id="secAppLock"' + (secDraft.appLock ? ' checked' : '') + '></label>' +
-      (lockConfig.biometricAvailable ? '<label class="toggle-row"><span>Enable Biometric / Device Lock</span><input type="checkbox" id="secUseBio"' + (secDraft.useBiometric ? ' checked' : '') + '></label>' : '<p class="dialog-copy">No biometric/device lock detected; PIN or Password works on all devices.</p>') +
-      '<label class="dialog-label">Primary Fallback Method</label>' +
+      (lockConfig.biometricAvailable ? '<label class="toggle-row"><span>Enable Biometric Unlock (Once, then PIN/Pass)</span><input type="checkbox" id="secUseBio"' + (secDraft.useBiometric ? ' checked' : '') + '></label>' : '') +
+      '<label class="dialog-label">Primary Credential</label>' +
       '<select class="dialog-select" id="secMethod"><option value="pin">PIN</option><option value="password">Password</option></select>' +
       '<div class="row-2">' +
-        '<div><button class="dialog-input" id="btnSetPin" type="button">' + (lockConfig.hasPin ? 'Change PIN' : 'Set PIN') + '</button></div>' +
-        '<div><button class="dialog-input" id="btnSetPass" type="button">' + (lockConfig.hasPassword ? 'Change Password' : 'Set Password') + '</button></div>' +
+        '<div><button class="dialog-input" id="btnSetPin" type="button">' + (lockConfig.hasPin ? 'Change App PIN' : 'Set App PIN') + '</button></div>' +
+        '<div><button class="dialog-input" id="btnSetPass" type="button">' + (lockConfig.hasPassword ? 'Change App Pass' : 'Set App Pass') + '</button></div>' +
       '</div>' +
-      '<label class="dialog-label">Require Lock for Private Space Sections</label>' +
-      '<label class="toggle-row"><span>Whole Private Space (Tab Long-Press)</span><input type="checkbox" data-seclock="whole"' + (sec.whole ? ' checked' : '') + '></label>' +
-      '<label class="toggle-row"><span>Private Notes (All)</span><input type="checkbox" data-seclock="all"' + (sec.all ? ' checked' : '') + '></label>' +
-      '<label class="toggle-row"><span>Private Folders</span><input type="checkbox" data-seclock="folders"' + (sec.folders ? ' checked' : '') + '></label>' +
-      '<label class="toggle-row"><span>Private Pinned</span><input type="checkbox" data-seclock="pinned"' + (sec.pinned ? ' checked' : '') + '></label>' +
-      '<label class="toggle-row"><span>Private Hidden</span><input type="checkbox" data-seclock="hidden"' + (sec.hidden ? ' checked' : '') + '></label>' +
-      '<label class="toggle-row"><span>Private Archive</span><input type="checkbox" data-seclock="archived"' + (sec.archived ? ' checked' : '') + '></label>' +
-      '<label class="toggle-row"><span>Private Trash</span><input type="checkbox" data-seclock="trash"' + (sec.trash ? ' checked' : '') + '></label>';
+      '<div class="row-2">' +
+        (lockConfig.hasPin ? '<div><button class="dialog-input" id="btnRstPin" type="button">Reset App PIN</button></div>' : '') +
+        (lockConfig.hasPassword ? '<div><button class="dialog-input" id="btnRstPass" type="button">Reset App Pass</button></div>' : '') +
+      '</div>' +
+      '<label class="dialog-label">Private Space Section Locks &amp; Per-Section Keys</label>' + secRowsHtml +
+      '<label class="dialog-label">Danger Zone</label>' +
+      '<button class="dialog-input" id="btnDeleteEverything" type="button" style="border-color:#7a333e;color:#ffb4bc;font-weight:700">Delete Everything (Requires PIN/Password)</button>';
 
     function snapshotDraft() {
       secDraft.appLock = $('#secAppLock').checked;
@@ -1401,11 +1441,11 @@
       secDraft.lockMethod = $('#secMethod').value;
       var boxes = $$('[data-seclock]');
       secDraft.sectionLocks = {};
-      for (var i = 0; i < boxes.length; i++) secDraft.sectionLocks[boxes[i].getAttribute('data-seclock')] = boxes[i].checked;
+      for (var j = 0; j < boxes.length; j++) secDraft.sectionLocks[boxes[j].getAttribute('data-seclock')] = boxes[j].checked;
     }
 
     showDialog({
-      icon: '&#128274;', eyebrow: 'SECURITY & LOCKS', title: 'App & Private Locks',
+      icon: '&#128274;', eyebrow: 'SECURITY & LOCKS', title: 'App, Section Locks & Reset',
       body: body,
       actions: [
         { label: 'Cancel', onClick: function () { secDraft = null; closeDialog(); } },
@@ -1413,57 +1453,105 @@
           snapshotDraft();
           var anySec = false;
           for (var k in secDraft.sectionLocks) if (secDraft.sectionLocks[k]) anySec = true;
-          var anyLock = secDraft.appLock || anySec;
-          if (anyLock && !secDraft.useBiometric) {
-            if (secDraft.lockMethod === 'pin' && !lockConfig.hasPin) { showToast('Tap Set PIN first.'); return; }
-            if (secDraft.lockMethod === 'password' && !lockConfig.hasPassword) { showToast('Tap Set Password first.'); return; }
+          if ((secDraft.appLock || anySec) && !secDraft.useBiometric) {
+            if (secDraft.lockMethod === 'pin' && !lockConfig.hasPin) { showToast('Set an App PIN first.'); return; }
+            if (secDraft.lockMethod === 'password' && !lockConfig.hasPassword) { showToast('Set an App Password first.'); return; }
           }
           if (hasNative() && window.NativeNotes.saveLockConfig) {
             window.NativeNotes.saveLockConfig(JSON.stringify(secDraft));
             refreshLockConfig();
           }
-          secDraft = null;
-          closeDialog();
-          updateOverview();
-          render();
+          secDraft = null; closeDialog(); updateOverview(); render();
           showToast('Security locks saved.');
         } }
       ]
     });
+
     $('#secMethod').value = secDraft.lockMethod || 'pin';
-    $('#btnSetPin').onclick = function () { snapshotDraft(); openSecretSetup('pin'); };
-    $('#btnSetPass').onclick = function () { snapshotDraft(); openSecretSetup('password'); };
+    $('#btnSetPin').onclick = function () { snapshotDraft(); openSecretSetup('app', 'pin'); };
+    $('#btnSetPass').onclick = function () { snapshotDraft(); openSecretSetup('app', 'password'); };
+    if ($('#btnRstPin')) $('#btnRstPin').onclick = function () { snapshotDraft(); resetScopeCredential('app', 'pin'); };
+    if ($('#btnRstPass')) $('#btnRstPass').onclick = function () { snapshotDraft(); resetScopeCredential('app', 'password'); };
+
+    var secSets = $$('[data-secset]');
+    for (var s = 0; s < secSets.length; s++) {
+      secSets[s].onclick = function () {
+        snapshotDraft();
+        var sc = this.getAttribute('data-secset');
+        openSecretSetup(sc, null);
+      };
+    }
+    var secRsts = $$('[data-secrst]');
+    for (var r = 0; r < secRsts.length; r++) {
+      secRsts[r].onclick = function () {
+        snapshotDraft();
+        resetScopeCredential(this.getAttribute('data-secrst'), 'both');
+      };
+    }
+    $('#btnDeleteEverything').onclick = function () { snapshotDraft(); openDeleteEverythingDialog(); };
   }
 
-  function openSecretSetup(type) {
-    var isPin = type === 'pin';
+  function resetScopeCredential(scope, type) {
+    promptUnlock(scope, 'Verify to Reset Key', 'Verify current credential before resetting.', true, function () {
+      if (hasNative() && window.NativeNotes.clearSectionSecret) {
+        window.NativeNotes.clearSectionSecret(scope, type);
+        refreshLockConfig();
+      }
+      openSecuritySettings();
+      showToast('Credential reset.');
+    });
+  }
+
+  function openSecretSetup(scope, fixedType) {
+    var body =
+      (!fixedType ? '<select class="dialog-select" id="secSetType"><option value="pin">PIN (Numeric)</option><option value="password">Password</option></select>' : '') +
+      '<input class="dialog-input" id="newSecret1" type="' + (fixedType === 'pin' ? 'tel' : 'password') + '" placeholder="Enter 4+ characters">' +
+      '<input class="dialog-input" id="newSecret2" type="' + (fixedType === 'pin' ? 'tel' : 'password') + '" placeholder="Confirm">';
     showDialog({
-      icon: '&#128273;', eyebrow: 'CREDENTIAL', title: isPin ? 'Set PIN' : 'Set Password',
-      body: '<input class="dialog-input" id="newSecret1" type="' + (isPin ? 'tel' : 'password') + '" placeholder="' + (isPin ? 'Enter 4+ digit PIN' : 'Enter 4+ char password') + '">' +
-            '<input class="dialog-input" id="newSecret2" type="' + (isPin ? 'tel' : 'password') + '" placeholder="Confirm">',
+      icon: '&#128273;', eyebrow: 'KEY FOR ' + scope.toUpperCase(), title: 'Set PIN or Password',
+      body: body,
       actions: [
         { label: 'Back', onClick: openSecuritySettings },
-        { label: 'Save', primary: true, onClick: function () {
-          var s1 = $('#newSecret1').value.trim();
-          var s2 = $('#newSecret2').value.trim();
+        { label: 'Save Key', primary: true, onClick: function () {
+          var t = fixedType || $('#secSetType').value;
+          var s1 = $('#newSecret1').value.trim(), s2 = $('#newSecret2').value.trim();
           if (s1.length < 4) { showToast('Use at least 4 characters.'); return; }
           if (s1 !== s2) { showToast('Entries do not match.'); return; }
-          if (hasNative() && window.NativeNotes.setLockSecret) {
-            var res = JSON.parse(window.NativeNotes.setLockSecret(type, s1));
+          if (hasNative() && window.NativeNotes.setSectionSecret) {
+            var res = JSON.parse(window.NativeNotes.setSectionSecret(scope, t, s1));
             if (!res.ok) { showToast(res.error || 'Failed.'); return; }
             refreshLockConfig();
-            if (secDraft) secDraft.lockMethod = type;
+            if (scope === 'app' && secDraft) secDraft.lockMethod = t;
           }
           openSecuritySettings();
-          showToast((isPin ? 'PIN' : 'Password') + ' saved.');
+          showToast('Saved key for ' + scope + '.');
         } }
       ]
+    });
+  }
+
+  function openDeleteEverythingDialog() {
+    if (!lockConfig.hasPin && !lockConfig.hasPassword) {
+      showToast('Set an App PIN or Password first to authorize Delete Everything.');
+      openSecretSetup('app', 'pin');
+      return;
+    }
+    promptUnlock('app', 'Delete Everything?', 'Verify PIN or Password to wipe all notes, folders, and files.', true, function () {
+      state.notes = [];
+      state.folders = [];
+      wholePrivate = false;
+      sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
+      if (hasNative() && window.NativeNotes.wipeAllAppData) window.NativeNotes.wipeAllAppData();
+      secDraft = null;
+      persist('Everything deleted.');
     });
   }
 
   function openThemeSettings() {
     var curHex = state.prefs.themeHex || DEFAULT_HEX;
     var body =
+      '<label class="dialog-label">Clock Format</label>' +
+      '<select class="dialog-select" id="timeFmtSel"><option value="12h">12-Hour (AM / PM + seconds)</option><option value="24h">24-Hour (HH:MM:SS)</option></select>' +
       '<label class="dialog-label">Workspace Mode</label>' +
       '<select class="dialog-select" id="themeModeSel"><option value="DARK">Dark Cyber-Slate</option><option value="LIGHT">Light Mode</option></select>' +
       '<label class="dialog-label">Theme Accent Color (HEX)</label>' +
@@ -1475,21 +1563,21 @@
       '<p class="dialog-copy">Default is ' + DEFAULT_HEX + '. Enter any #RRGGBB HEX code to customize.</p>';
 
     showDialog({
-      icon: '&#9681;', eyebrow: 'APPEARANCE', title: 'Theme & Color',
+      icon: '&#9681;', eyebrow: 'APPEARANCE & TIME', title: 'Theme & Clock',
       body: body,
       actions: [
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Apply', primary: true, onClick: function () {
           var hex = validHex($('#hexInput').value);
           if (!hex) { showToast('Enter a valid 6-digit HEX like #4F8EF7'); return; }
+          state.prefs.timeFormat = $('#timeFmtSel').value;
           state.prefs.theme = $('#themeModeSel').value;
           state.prefs.themeHex = hex;
-          applyTheme(true);
-          closeDialog();
-          persist('Theme updated.');
+          applyTheme(true); closeDialog(); persist('Theme & clock updated.');
         } }
       ]
     });
+    $('#timeFmtSel').value = state.prefs.timeFormat || '12h';
     $('#themeModeSel').value = state.prefs.theme || 'DARK';
     $('#hexInput').oninput = function () { var h = validHex(this.value); if (h) $('#hexSwatch').style.backgroundColor = h; };
     $('#hexResetBtn').onclick = function () { $('#hexInput').value = DEFAULT_HEX; $('#hexSwatch').style.backgroundColor = DEFAULT_HEX; };
@@ -1499,7 +1587,7 @@
     var quickOn = hasNative() && window.NativeNotes.isQuickNotificationEnabled ? window.NativeNotes.isQuickNotificationEnabled() : true;
     var body =
       '<label class="toggle-row"><span>Quick Capture Notification Bar</span><input type="checkbox" id="notifQuickChk"' + (quickOn ? ' checked' : '') + '></label>' +
-      '<p class="dialog-copy">Create notes with Title + Body directly from your Android notification bar, and pin important notes to the notification shade.</p>';
+      '<p class="dialog-copy">Create notes with Title + Body from your notification bar. Pin multiple notes to the notification shade with Sticky or Swipeable behavior.</p>';
     showDialog({
       icon: '&#128276;', eyebrow: 'NOTIFICATIONS', title: 'Notification Bar',
       body: body,
@@ -1507,51 +1595,60 @@
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Apply', primary: true, onClick: function () {
           var on = $('#notifQuickChk').checked;
-          if (on && hasNative() && window.NativeNotes.requestNotificationPermission) {
-            window.NativeNotes.requestNotificationPermission();
-          }
+          if (on && hasNative() && window.NativeNotes.requestNotificationPermission) window.NativeNotes.requestNotificationPermission();
           if (hasNative() && window.NativeNotes.syncNotifications) {
             var pinnedList = [];
             for (var i = 0; i < state.notes.length; i++) {
               var n = state.notes[i];
-              if (n.pinnedNotif && !n.trashedAt && !n.archived && !n.hidden) {
-                pinnedList.push({ id: n.id, title: n.title || 'Pinned note', body: plainText(n.content) || 'Tap to open' });
+              if (n.pinnedNotif && !n.trashedAt && !n.archived && !n.hidden && !n.isPrivate) {
+                pinnedList.push({ id: n.id, title: n.title || 'Pinned note', body: plainText(n.content) || 'Tap to open', sticky: n.notifSticky !== false });
               }
             }
             window.NativeNotes.syncNotifications(on, JSON.stringify(pinnedList));
           }
-          closeDialog();
-          render();
-          showToast(on ? 'Notification bar active.' : 'Quick capture bar off.');
+          closeDialog(); render(); showToast(on ? 'Notification bar active.' : 'Quick capture bar off.');
         } }
       ]
     });
   }
 
+  function openFaqDialog() {
+    var faqs = [
+      ['How do I switch to Private Space?', 'Long-press the Notes or Folders tab at the bottom to toggle Whole Private Space. Long-press any filter chip (All, Pinned, Hidden, Archive, Trash) to open Private Space for that section individually.'],
+      ['Can each section have its own PIN or Password?', 'Yes. Open Settings -> Security & Locks, toggle any section lock, and tap Set next to it to assign a dedicated PIN or Password (or Reset it anytime). Opening Private Space verifies your credential and decrypts the AES-256 access gate.'],
+      ['How do I pin notes to the Top, Notification Bar, or Both?', 'Open a note menu (⋮) or tap Pin in the editor to choose Pin to Top, Pin to Notification, Pin to Both, and toggle Sticky (non-dismissible). Multiple pinned notes appear simultaneously in your notification shade.'],
+      ['How do I reorder or swap pinned notes?', 'In Pinned view, tap Reorder. Tap any two pinned rows to swap their positions immediately, or use Top / ▲ / ▼ buttons.'],
+      ['How do I save a note with a title from the Notification Bar?', 'On Android 5+, expand the Notes Quick Capture notification, tap Set Title, type your title, then tap Save Note to write and save the note directly from the shade.'],
+      ['How do Blogger/WordPress article images and .pdf / .md export work?', 'Tap the Image button inside the note editor to insert images between paragraphs. Tap any inserted image to resize (25%-100%) and align (Left, Center, Right, Full). Use PDF/MD in the editor or note menu to export with Feature Image and all article images included automatically.'],
+      ['How do Assigned Count (#) and Filtering work?', 'Notes are ranked #1 (newest) to oldest automatically, or you can assign your own # Count in the editor. Tap Sort/Filter to sort by Latest, Oldest, A-Z, Z-A, or # Count, and filter by Category, Tag, Date, or Time of Day.'],
+      ['How does Multi-Select & Archive Export / Restore work?', 'Tap Select (or long-press any card), then tap All to select every item in the current section. Move items between folders or Standard/Private Space, or Export as ZIP (normal / AES-256 / ZipCrypto) or 7z with custom compression & block size. Restore backups via Settings -> Backup & Restore.']
+    ];
+    var html = '<div class="trash-folder-list" style="max-height:56vh">';
+    for (var i = 0; i < faqs.length; i++) {
+      html += '<div class="faq-item"><div class="faq-q">Q: ' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
+    }
+    html += '</div>';
+    showDialog({ icon: '?', eyebrow: 'USER GUIDE', title: 'FAQ & How To Use', body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+  }
+
   function openAboutSupport() {
     var devInfo = { release: 'Android', sdk: 'API', model: 'Device' };
-    if (hasNative() && window.NativeNotes.getDeviceInfo) {
-      try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { }
-    }
+    if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
 
     var body =
       '<div class="about-hero-box">' +
-        '<div class="about-hero-title">Notes <span class="about-ver">v2.6.5</span></div>' +
+        '<div class="about-hero-title">Notes <span class="about-ver">v2.6.6</span></div>' +
         '<p class="dialog-copy">By <strong>Unique Select</strong></p>' +
         '<div class="about-device-pill">' + esc(devLine) + '</div>' +
-        '<p class="dialog-copy">Offline-first Notes &amp; File Manager hybrid with encrypted Private Vault, notification capture, exact timers, and ZIP/7z export.</p>' +
+        '<p class="dialog-copy">Offline-first Notes &amp; File Manager hybrid with per-section locks, AES-256 Private gate, article PDF/MD export, and ZIP/7z tools.</p>' +
       '</div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
       '<select class="dialog-select" id="selectCryptoCoin">' +
-        '<option value="btc">Bitcoin (BTC)</option>' +
-        '<option value="bnb">Binance (BNB / BEP20)</option>' +
-        '<option value="usdc">USDC (ERC20 / Polygon)</option>' +
-        '<option value="usdt">USDT (TRC20 / BEP20)</option>' +
-        '<option value="sol">Solana (SOL)</option>' +
-        '<option value="matic">Polygon (POL / MATIC)</option>' +
-        '<option value="trx">Tron (TRX)</option>' +
-        '<option value="ltc">Litecoin (LTC)</option>' +
+        '<option value="btc">Bitcoin (BTC)</option><option value="bnb">Binance (BNB / BEP20)</option>' +
+        '<option value="usdc">USDC (ERC20 / Polygon)</option><option value="usdt">USDT (TRC20 / BEP20)</option>' +
+        '<option value="sol">Solana (SOL)</option><option value="matic">Polygon (POL / MATIC)</option>' +
+        '<option value="trx">Tron (TRX)</option><option value="ltc">Litecoin (LTC)</option>' +
       '</select>' +
       '<div class="crypto-address-card">' +
         '<div class="crypto-coin-badge" id="cryptoBadge">' + CRYPTO_DATA.btc.network + '</div>' +
@@ -1567,11 +1664,9 @@
         { label: 'Close', primary: true, onClick: closeDialog }
       ]
     });
-
     $('#selectCryptoCoin').onchange = function () {
       var d = CRYPTO_DATA[this.value] || CRYPTO_DATA.btc;
-      $('#cryptoBadge').textContent = d.network;
-      $('#cryptoAddr').textContent = d.address;
+      $('#cryptoBadge').textContent = d.network; $('#cryptoAddr').textContent = d.address;
     };
     $('#btnCopyCrypto').onclick = function () {
       if (hasNative() && window.NativeNotes.copyText) window.NativeNotes.copyText($('#cryptoAddr').textContent);
@@ -1579,26 +1674,34 @@
     };
   }
 
-  // ---- Note Editor & Exact Timer (Seconds + Minutes + Hours + Datetime) ----
+  // ---- Note Editor (Feature Image, Category, Tags, # Count, Inline Article Images) ----
+  function syncEditorFeatureBar() {
+    var hasF = !!(editorNote && editorNote.featureImage && editorNote.featureImage.path);
+    $('#editorFeatureBar').classList.toggle('hidden', !hasF);
+    $('#editorFeatureBtn').classList.toggle('active', hasF);
+    if (hasF) $('#editorFeaturePreview').src = attachmentUrl(editorNote.featureImage);
+  }
+
   function openEditor(note) {
     editingId = note ? note.id : null;
-    var privDefault = isPrivateActive();
-    var tsNow = now();
+    var privDefault = isPrivateActive(), tsNow = now();
     editorNote = note ? clone(note) : {
       id: uid(), title: '', content: '', createdAt: tsNow, updatedAt: tsNow,
-      folderId: folderId || '', pinned: false, pinnedNotif: false, pinOrder: 999,
+      folderId: folderId || '', pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+      assignedNumber: null, category: '', tags: '', featureImage: null,
       archived: false, hidden: false, isPrivate: privDefault, trashedAt: null,
       expiresAt: null, expireAction: 'archive', assets: []
     };
     editorNote.assets = editorNote.assets || [];
 
-    var store = editorNote.isPrivate ? privateState : state;
     $('#editorHeading').textContent = note ? 'Edit Note' : 'New Note';
     $('#noteTitle').value = editorNote.title || '';
     var folderOpts = '<option value="">No folder</option>';
-    for (var i = 0; i < store.folders.length; i++) {
-      var f = store.folders[i];
-      if (!f.trashedAt && !f.archived) folderOpts += '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>';
+    for (var i = 0; i < state.folders.length; i++) {
+      var f = state.folders[i];
+      if (!f.trashedAt && !f.archived && !!f.isPrivate === !!editorNote.isPrivate) {
+        folderOpts += '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>';
+      }
     }
     $('#editorFolder').innerHTML = folderOpts;
     $('#editorFolder').value = editorNote.folderId || '';
@@ -1606,6 +1709,10 @@
     $('#editorPin').textContent = (editorNote.pinned && editorNote.pinnedNotif) ? 'Pin: Both' : (editorNote.pinned ? 'Pin: Top' : (editorNote.pinnedNotif ? 'Pin: Bar' : 'Pin'));
     $('#editorPrivate').classList.toggle('active', !!editorNote.isPrivate);
     $('#editorPrivate').textContent = editorNote.isPrivate ? 'Private' : 'Normal';
+    $('#editorAssignNum').value = (typeof editorNote.assignedNumber === 'number' && editorNote.assignedNumber > 0) ? String(editorNote.assignedNumber) : '';
+    $('#editorCategory').value = editorNote.category || '';
+    $('#editorTags').value = editorNote.tags || '';
+    syncEditorFeatureBar();
     updateEditorTimer();
     $('#noteContent').innerHTML = hydrateContent(editorNote.content || '', editorNote.assets);
     $('#editorTimestamp').textContent = 'Created: ' + formatDateTimeSec(editorNote.createdAt);
@@ -1618,9 +1725,7 @@
     holder.innerHTML = sanitizeHtml(content);
     var nodes = $$('[data-asset-id]', holder);
     for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      var id = el.getAttribute('data-asset-id');
-      var asset = null;
+      var el = nodes[i], id = el.getAttribute('data-asset-id'), asset = null;
       for (var j = 0; j < assets.length; j++) if (assets[j].id === id) { asset = assets[j]; break; }
       if (!asset || !asset.path) { el.parentNode.removeChild(el); continue; }
       if (el.tagName === 'IMG') { el.src = attachmentUrl(asset); el.alt = asset.name || 'Image'; }
@@ -1639,31 +1744,51 @@
     return sanitizeHtml(holder.innerHTML);
   }
 
+  function openImageFormatDialog(imgEl) {
+    var curW = imgEl.getAttribute('data-width') || '100';
+    var curA = imgEl.getAttribute('data-align') || 'center';
+    var body =
+      '<div class="row-2">' +
+        '<div><label class="dialog-label">Image Width</label><select class="dialog-select" id="imgWidthSel"><option value="25">25% (Small)</option><option value="50">50% (Half)</option><option value="75">75% (Large)</option><option value="100">100% (Full Fit)</option></select></div>' +
+        '<div><label class="dialog-label">Placement</label><select class="dialog-select" id="imgAlignSel"><option value="center">Center</option><option value="left">Left Float</option><option value="right">Right Float</option><option value="full">Full Block</option></select></div>' +
+      '</div>';
+    showDialog({
+      icon: '&#9635;', eyebrow: 'ARTICLE IMAGE', title: 'Resize & Placement',
+      body: body,
+      actions: [
+        { label: 'Remove', danger: true, onClick: function () { imgEl.parentNode.removeChild(imgEl); closeDialog(); updateEditorCount(); } },
+        { label: 'Cancel', onClick: closeDialog },
+        { label: 'Apply', primary: true, onClick: function () {
+          imgEl.setAttribute('data-width', $('#imgWidthSel').value);
+          imgEl.setAttribute('data-align', $('#imgAlignSel').value);
+          closeDialog();
+        } }
+      ]
+    });
+    $('#imgWidthSel').value = curW;
+    $('#imgAlignSel').value = curA;
+  }
+
   function saveEditor() {
     var title = $('#noteTitle').value.trim();
     var content = dehydrateContent($('#noteContent').innerHTML);
-    if (!title && !plainText(content) && !(editorNote.assets || []).length) {
-      showToast('Add a title, text, or attachment.'); return;
+    if (!title && !plainText(content) && !(editorNote.assets || []).length && !editorNote.featureImage) {
+      showToast('Add a title, text, or image.'); return;
     }
-    var targetPriv = $('#editorPrivate').classList.contains('active');
-    var wasPriv = !!editorNote.isPrivate;
+    var numRaw = parseInt($('#editorAssignNum').value, 10);
     editorNote.title = title;
     editorNote.content = content;
     editorNote.folderId = $('#editorFolder').value || null;
-    editorNote.isPrivate = targetPriv;
-    if (targetPriv) editorNote.pinnedNotif = false;
+    editorNote.isPrivate = $('#editorPrivate').classList.contains('active');
+    if (editorNote.isPrivate) editorNote.pinnedNotif = false;
+    editorNote.assignedNumber = (!isNaN(numRaw) && numRaw > 0) ? numRaw : null;
+    editorNote.category = $('#editorCategory').value.trim();
+    editorNote.tags = $('#editorTags').value.trim();
     editorNote.updatedAt = now();
 
-    if (targetPriv) loadPrivateVaultFromDisk();
-    if (editingId && wasPriv !== targetPriv) {
-      var oldStore = wasPriv ? privateState : state;
-      oldStore.notes = oldStore.notes.filter(function (x) { return x.id !== editingId; });
-    }
-    var dstStore = targetPriv ? privateState : state;
     var idx = -1;
-    for (var i = 0; i < dstStore.notes.length; i++) if (dstStore.notes[i].id === editorNote.id) { idx = i; break; }
-    if (idx >= 0) dstStore.notes[idx] = editorNote;
-    else dstStore.notes.unshift(editorNote);
+    for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === editorNote.id) { idx = i; break; }
+    if (idx >= 0) state.notes[idx] = editorNote; else state.notes.unshift(editorNote);
 
     closeEditor();
     persist(idx >= 0 ? 'Note updated.' : 'Note saved.');
@@ -1672,8 +1797,7 @@
   function closeEditor() { $('#editorScrim').classList.add('hidden'); editingId = null; editorNote = null; }
   function updateEditorCount() { $('#editorCount').textContent = plainText($('#noteContent').innerHTML).length + ' chars'; }
   function updateEditorTimer() {
-    var btn = $('#editorTimer');
-    if (!btn || !editorNote) return;
+    var btn = $('#editorTimer'); if (!btn || !editorNote) return;
     btn.classList.toggle('active', !!editorNote.expiresAt);
     btn.textContent = editorNote.expiresAt ? timeLeftLabel(editorNote.expiresAt) : 'Timer';
   }
@@ -1682,27 +1806,16 @@
     var expiresAt = item.expiresAt || null;
     var localVal = expiresAt ? new Date(expiresAt - new Date(expiresAt).getTimezoneOffset() * 60000).toISOString().slice(0, 19) : '';
     var body =
-      '<label class="dialog-label">Quick Preset or Exact Duration</label>' +
-      '<select class="dialog-select" id="timerMode">' +
-        '<option value="duration">Exact Duration (H : M : S)</option>' +
-        '<option value="datetime">Exact Date &amp; Time</option>' +
-        '<option value="none">No Timer (Clear)</option>' +
-      '</select>' +
+      '<label class="dialog-label">Timer Mode</label>' +
+      '<select class="dialog-select" id="timerMode"><option value="duration">Exact Duration (H : M : S)</option><option value="datetime">Exact Date &amp; Time</option><option value="none">Clear Timer</option></select>' +
       '<div id="timerDurBox" class="row-3">' +
         '<div><label class="dialog-label">Hours</label><input class="dialog-input" id="tHours" type="number" min="0" value="0"></div>' +
         '<div><label class="dialog-label">Minutes</label><input class="dialog-input" id="tMins" type="number" min="0" value="0"></div>' +
         '<div><label class="dialog-label">Seconds</label><input class="dialog-input" id="tSecs" type="number" min="0" value="30"></div>' +
       '</div>' +
-      '<div id="timerDtBox" class="hidden">' +
-        '<label class="dialog-label">Target Date &amp; Time (with seconds)</label>' +
-        '<input class="dialog-input" id="timerExactDt" type="datetime-local" step="1" value="' + esc(localVal) + '">' +
-      '</div>' +
-      '<label class="dialog-label">When Timer Expires</label>' +
-      '<select class="dialog-select" id="timerAction">' +
-        '<option value="archive">Move to Archive</option>' +
-        '<option value="hide">Hide Item</option>' +
-        '<option value="delete">Move to Trash</option>' +
-      '</select>';
+      '<div id="timerDtBox" class="hidden"><label class="dialog-label">Target Date &amp; Time</label><input class="dialog-input" id="timerExactDt" type="datetime-local" step="1" value="' + esc(localVal) + '"></div>' +
+      '<label class="dialog-label">Action When Expired</label>' +
+      '<select class="dialog-select" id="timerAction"><option value="archive">Move to Archive</option><option value="hide">Hide Item</option><option value="delete">Move to Trash</option></select>';
 
     showDialog({
       icon: '&#9207;', eyebrow: 'EXACT TIMER', title: kind === 'folder' ? 'Folder Timer' : 'Note Timer',
@@ -1710,12 +1823,9 @@
       actions: [
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Set Timer', primary: true, onClick: function () {
-          var mode = $('#timerMode').value;
-          var ts = null;
+          var mode = $('#timerMode').value, ts = null;
           if (mode === 'duration') {
-            var h = parseInt($('#tHours').value || '0', 10) || 0;
-            var m = parseInt($('#tMins').value || '0', 10) || 0;
-            var s = parseInt($('#tSecs').value || '0', 10) || 0;
+            var h = parseInt($('#tHours').value || '0', 10) || 0, m = parseInt($('#tMins').value || '0', 10) || 0, s = parseInt($('#tSecs').value || '0', 10) || 0;
             var ms = (h * 3600 + m * 60 + s) * 1000;
             if (ms <= 0) { showToast('Enter at least 1 second.'); return; }
             ts = now() + ms;
@@ -1724,8 +1834,7 @@
             if (!isFinite(parsed) || parsed <= now()) { showToast('Choose a future time.'); return; }
             ts = parsed;
           }
-          item.expiresAt = ts;
-          item.expireAction = $('#timerAction').value;
+          item.expiresAt = ts; item.expireAction = $('#timerAction').value;
           closeDialog();
           if (kind === 'folder') { item.updatedAt = now(); persist(ts ? 'Timer set.' : 'Timer cleared.'); }
           else updateEditorTimer();
@@ -1758,20 +1867,12 @@
       actions: [
         { label: 'Cancel', onClick: closeDialog },
         { label: isEdit ? 'Save' : 'Create', primary: true, onClick: function () {
-          var name = $('#folderNameInput').value.trim();
-          if (!name) { showToast('Enter a folder name.'); return; }
-          var store = activeStore();
+          var name = $('#folderNameInput').value.trim(); if (!name) { showToast('Enter a folder name.'); return; }
           var ts = now();
-          var item = folder || {
-            id: uid(), createdAt: ts, pinned: false, pinOrder: 999, hidden: false, archived: false,
-            isPrivate: isPrivateActive(), trashedAt: null, expiresAt: null, expireAction: 'archive', attachments: []
-          };
-          item.name = name;
-          item.description = $('#folderDescInput').value.trim();
-          item.updatedAt = ts;
-          if (!folder) store.folders.unshift(item);
-          closeDialog();
-          view = 'folders'; folderId = null; page = 0;
+          var item = folder || { id: uid(), createdAt: ts, pinned: false, pinOrder: 999, hidden: false, archived: false, isPrivate: isPrivateActive(), trashedAt: null, expiresAt: null, expireAction: 'archive', attachments: [] };
+          item.name = name; item.description = $('#folderDescInput').value.trim(); item.updatedAt = ts;
+          if (!folder) state.folders.unshift(item);
+          closeDialog(); view = 'folders'; folderId = null; page = 0;
           persist(isEdit ? 'Folder updated.' : 'Folder created.');
         } }
       ]
@@ -1780,16 +1881,14 @@
       $('#chooseFolderCover').onclick = function () {
         folder.name = $('#folderNameInput').value.trim() || folder.name;
         pendingFolderId = folder.id; pendingAttachmentKind = 'cover';
-        closeDialog();
-        if (hasNative()) window.NativeNotes.chooseAttachment('cover');
+        closeDialog(); if (hasNative()) window.NativeNotes.chooseAttachment('cover');
       };
     }
   }
 
   function openNoteActions(id) {
-    var store = activeStore();
     var note = null;
-    for (var i = 0; i < store.notes.length; i++) if (store.notes[i].id === id) { note = store.notes[i]; break; }
+    for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === id) { note = state.notes[i]; break; }
     if (!note) return;
     var inTrash = !!note.trashedAt;
     var opts = inTrash
@@ -1797,18 +1896,17 @@
       : [
           ['edit', 'Edit Note', 'primary'],
           ['pinopt', 'Pin (Top / Bar / Both)', ''],
+          ['assign', 'Assign # Count', ''],
+          ['exportdoc', 'Export (.pdf / .md)', ''],
           ['priv', note.isPrivate ? 'Move to Normal' : 'Move to Private', ''],
           ['move', 'Move to Folder', ''],
           ['timer', 'Set Exact Timer', ''],
           ['archive', note.archived ? 'Unarchive' : 'Archive', ''],
           ['hide', note.hidden ? 'Unhide' : 'Hide', ''],
           ['select', 'Multi-Select', ''],
-          ['share', 'Share', ''],
+          ['share', 'Share Text', ''],
           ['delete', 'Move to Trash', 'danger']
         ];
-    if (!inTrash && note.pinned) {
-      opts.splice(2, 0, ['pinup', 'Move Pin Earlier', ''], ['pindn', 'Move Pin Later', '']);
-    }
     var html = '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(note.createdAt)) + '</p><div class="action-list">';
     for (var j = 0; j < opts.length; j++) html += '<button class="' + opts[j][2] + '" data-na="' + opts[j][0] + '">' + opts[j][1] + '</button>';
     html += '</div>';
@@ -1819,47 +1917,51 @@
         var act = this.getAttribute('data-na');
         if (act === 'edit') { closeDialog(); openEditor(note); return; }
         if (act === 'pinopt') { openPinOptionsDialog(note, false); return; }
-        if (act === 'pinup') { swapPinOrder('notes', note.id, -1); closeDialog(); persist('Moved pin up.'); return; }
-        if (act === 'pindn') { swapPinOrder('notes', note.id, 1); closeDialog(); persist('Moved pin down.'); return; }
+        if (act === 'exportdoc') { openExportNoteDocDialog(note); return; }
+        if (act === 'assign') {
+          showDialog({
+            icon: '#', eyebrow: 'ASSIGN COUNT', title: 'Assign Note Number',
+            body: '<input class="dialog-input" id="assignNumInp" type="number" min="1" value="' + esc(note.assignedNumber || '') + '" placeholder="Leave blank to clear">',
+            actions: [
+              { label: 'Cancel', onClick: closeDialog },
+              { label: 'Save', primary: true, onClick: function () {
+                var v = parseInt($('#assignNumInp').value, 10);
+                note.assignedNumber = (!isNaN(v) && v > 0) ? v : null;
+                note.updatedAt = now(); closeDialog(); persist('Assigned count updated.');
+              } }
+            ]
+          });
+          return;
+        }
         if (act === 'timer') { openTimerDialog(note, 'note'); return; }
         if (act === 'share') { closeDialog(); if (hasNative()) window.NativeNotes.shareNote(note.title || 'Notes', note.content || ''); return; }
         if (act === 'select') { closeDialog(); selectMode = true; selectedKeys['note:' + note.id] = true; render(); return; }
         if (act === 'move') { selectedKeys = {}; selectedKeys['note:' + note.id] = true; bulkMoveSelected(); return; }
-        if (act === 'priv') { moveItemsBetweenVaults({ notes: [note], folders: [], files: [] }, !note.isPrivate); closeDialog(); persist('Space updated.'); return; }
-        if (act === 'archive') note.archived = !note.archived;
+        if (act === 'priv') { note.isPrivate = !note.isPrivate; if (note.isPrivate) note.pinnedNotif = false; }
+        else if (act === 'archive') note.archived = !note.archived;
         else if (act === 'hide') note.hidden = !note.hidden;
         else if (act === 'restore') { note.trashedAt = null; note.archived = false; note.hidden = false; }
         else if (act === 'delete') {
-          if (inTrash) store.notes = store.notes.filter(function (x) { return x.id !== id; });
+          if (inTrash) state.notes = state.notes.filter(function (x) { return x.id !== id; });
           else { note.trashedAt = now(); note.pinnedNotif = false; }
         }
-        note.updatedAt = now();
-        closeDialog();
-        persist('Note updated.');
+        note.updatedAt = now(); closeDialog(); persist('Note updated.');
       };
     }
   }
 
   function openFolderActions(id) {
-    var store = activeStore();
-    var folder = currentFolder(id, store);
-    if (!folder) return;
+    var folder = currentFolder(id); if (!folder) return;
     var inTrash = !!folder.trashedAt;
     var opts = inTrash
       ? [['restore', 'Restore', 'primary'], ['delete', 'Delete Forever', 'danger']]
       : [
-          ['open', 'Open Folder', 'primary'],
-          ['import', 'Import Device File', ''],
-          ['edit', 'Edit Folder', ''],
-          ['pin', folder.pinned ? 'Unpin Top' : 'Pin to Top', ''],
-          ['priv', folder.isPrivate ? 'Move to Normal' : 'Move to Private', ''],
-          ['timer', 'Set Exact Timer', ''],
-          ['archive', folder.archived ? 'Unarchive' : 'Archive', ''],
-          ['hide', folder.hidden ? 'Unhide' : 'Hide', ''],
-          ['select', 'Multi-Select', ''],
-          ['delete', 'Move to Trash', 'danger']
+          ['open', 'Open Folder', 'primary'], ['import', 'Import Device File', ''],
+          ['edit', 'Edit Folder', ''], ['pin', folder.pinned ? 'Unpin Top' : 'Pin to Top', ''],
+          ['priv', folder.isPrivate ? 'Move to Normal' : 'Move to Private', ''], ['timer', 'Set Exact Timer', ''],
+          ['archive', folder.archived ? 'Unarchive' : 'Archive', ''], ['hide', folder.hidden ? 'Unhide' : 'Hide', ''],
+          ['select', 'Multi-Select', ''], ['delete', 'Move to Trash', 'danger']
         ];
-    if (!inTrash && folder.pinned) opts.splice(4, 0, ['pinup', 'Move Pin Earlier', ''], ['pindn', 'Move Pin Later', '']);
     var html = '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(folder.createdAt)) + '</p><div class="action-list">';
     for (var j = 0; j < opts.length; j++) html += '<button class="' + opts[j][2] + '" data-fa="' + opts[j][0] + '">' + opts[j][1] + '</button>';
     html += '</div>';
@@ -1873,43 +1975,33 @@
         if (act === 'edit') { closeDialog(); openFolderForm(folder); return; }
         if (act === 'timer') { openTimerDialog(folder, 'folder'); return; }
         if (act === 'select') { closeDialog(); selectMode = true; selectedKeys['folder:' + folder.id] = true; render(); return; }
-        if (act === 'priv') { moveItemsBetweenVaults({ notes: [], folders: [folder], files: [] }, !folder.isPrivate); closeDialog(); persist('Folder moved.'); return; }
-        if (act === 'pinup') { swapPinOrder('folders', folder.id, -1); closeDialog(); persist('Moved folder pin up.'); return; }
-        if (act === 'pindn') { swapPinOrder('folders', folder.id, 1); closeDialog(); persist('Moved folder pin down.'); return; }
-        if (act === 'pin') { if (!folder.pinned) folder.pinOrder = nextPinOrder(store.folders); folder.pinned = !folder.pinned; }
+        if (act === 'priv') { moveFolderPrivacy(folder, !folder.isPrivate); closeDialog(); persist('Folder space updated.'); return; }
+        if (act === 'pin') { if (!folder.pinned) folder.pinOrder = nextPinOrder(state.folders); folder.pinned = !folder.pinned; }
         else if (act === 'archive') folder.archived = !folder.archived;
         else if (act === 'hide') folder.hidden = !folder.hidden;
         else if (act === 'restore') { folder.trashedAt = null; folder.archived = false; folder.hidden = false; }
         else if (act === 'delete') {
           if (inTrash) {
-            store.folders = store.folders.filter(function (x) { return x.id !== id; });
-            for (var k = 0; k < store.notes.length; k++) if (store.notes[k].folderId === id) store.notes[k].folderId = null;
+            state.folders = state.folders.filter(function (x) { return x.id !== id; });
+            for (var k = 0; k < state.notes.length; k++) if (state.notes[k].folderId === id) state.notes[k].folderId = null;
           } else folder.trashedAt = now();
         }
-        folder.updatedAt = now();
-        closeDialog();
-        persist('Folder updated.');
+        folder.updatedAt = now(); closeDialog(); persist('Folder updated.');
       };
     }
   }
 
   function openFileActions(fid, fileId) {
-    var store = activeStore();
-    var folder = currentFolder(fid, store);
-    if (!folder || !folder.attachments) return;
+    var folder = currentFolder(fid); if (!folder || !folder.attachments) return;
     var file = null;
     for (var i = 0; i < folder.attachments.length; i++) if (folder.attachments[i].id === fileId) { file = folder.attachments[i]; break; }
     if (!file) return;
 
     var opts = [
-      ['open', 'Open File', 'primary'],
-      ['save', 'Save to Device', ''],
-      ['share', 'Share File', ''],
-      ['priv', file.isPrivate ? 'Move to Normal' : 'Move to Private', ''],
-      ['move', 'Move to Folder', ''],
-      ['rename', 'Rename File', ''],
-      ['select', 'Multi-Select', ''],
-      ['delete', 'Remove File', 'danger']
+      ['open', 'Open File', 'primary'], ['save', 'Save to Device', ''],
+      ['share', 'Share File', ''], ['priv', file.isPrivate ? 'Move to Normal' : 'Move to Private', ''],
+      ['move', 'Move to Folder', ''], ['rename', 'Rename File', ''],
+      ['select', 'Multi-Select', ''], ['delete', 'Remove File', 'danger']
     ];
     var html = '<p class="dialog-copy">Added: ' + esc(formatDateTimeSec(file.addedAt)) + '</p><div class="action-list">';
     for (var j = 0; j < opts.length; j++) html += '<button class="' + opts[j][2] + '" data-fia="' + opts[j][0] + '">' + opts[j][1] + '</button>';
@@ -1931,37 +2023,31 @@
             actions: [
               { label: 'Cancel', onClick: closeDialog },
               { label: 'Rename', primary: true, onClick: function () {
-                var nn = $('#renameFileInp').value.trim();
-                if (!nn) { showToast('Enter a name.'); return; }
+                var nn = $('#renameFileInp').value.trim(); if (!nn) { showToast('Enter a name.'); return; }
                 file.name = nn; folder.updatedAt = now(); closeDialog(); persist('File renamed.');
               } }
             ]
           });
           return;
         }
-        if (act === 'priv') { moveItemsBetweenVaults({ notes: [], folders: [], files: [{ folder: folder, file: file }] }, !file.isPrivate); closeDialog(); persist('File space updated.'); return; }
+        if (act === 'priv') { file.isPrivate = !file.isPrivate; folder.updatedAt = now(); closeDialog(); persist('File space updated.'); return; }
         if (act === 'delete') {
           folder.attachments = folder.attachments.filter(function (x) { return x.id !== file.id; });
-          folder.updatedAt = now();
-          closeDialog();
-          persist('File removed.');
+          folder.updatedAt = now(); closeDialog(); persist('File removed.');
         }
       };
     }
   }
 
   function attachToFolder(folder) {
-    var store = activeStore();
     var priv = isPrivateActive();
     if (!folder) {
       var candidates = [];
-      for (var i = 0; i < store.folders.length; i++) if (!store.folders[i].trashedAt) candidates.push(store.folders[i]);
+      for (var i = 0; i < state.folders.length; i++) if (!state.folders[i].trashedAt && !!state.folders[i].isPrivate === priv) candidates.push(state.folders[i]);
       if (!candidates.length) {
         var ts = now();
         var newF = { id: uid(), name: priv ? 'Private Files' : 'Files', description: 'Imported files', createdAt: ts, updatedAt: ts, pinned: false, pinOrder: 999, hidden: false, archived: false, isPrivate: priv, trashedAt: null, expiresAt: null, expireAction: 'archive', attachments: [] };
-        store.folders.unshift(newF);
-        persist();
-        folder = newF;
+        state.folders.unshift(newF); persist(); folder = newF;
       } else if (candidates.length === 1) {
         folder = candidates[0];
       } else {
@@ -1973,8 +2059,7 @@
           actions: [
             { label: 'Cancel', onClick: closeDialog },
             { label: 'Choose Files', primary: true, onClick: function () {
-              var fid = $('#importTargetFolder').value;
-              closeDialog();
+              var fid = $('#importTargetFolder').value; closeDialog();
               pendingAttachmentKind = 'folder-file'; pendingFolderId = fid;
               if (hasNative()) window.NativeNotes.chooseAttachment('folder-file');
             } }
@@ -1983,8 +2068,7 @@
         return;
       }
     }
-    pendingAttachmentKind = 'folder-file';
-    pendingFolderId = folder.id;
+    pendingAttachmentKind = 'folder-file'; pendingFolderId = folder.id;
     if (hasNative()) window.NativeNotes.chooseAttachment('folder-file');
   }
 
@@ -1992,35 +2076,18 @@
     if (action === 'locks') openSecuritySettings();
     else if (action === 'theme') openThemeSettings();
     else if (action === 'notif') openNotificationSettings();
+    else if (action === 'faq') openFaqDialog();
+    else if (action === 'about') openAboutSupport();
     else if (action === 'backup') {
       showDialog({
         icon: '&#8681;', eyebrow: 'BACKUP & RESTORE', title: 'Workspace Backup',
-        body: '<p class="dialog-copy"><strong>Export Archive / Backup</strong> saves folders, notes, files, and a restorable <code>notes-export.json</code> manifest into ZIP (normal or AES-256/ZipCrypto encrypted) or 7z.</p>' +
+        body: '<p class="dialog-copy">Export full workspace (folders, notes, files, and <code>notes-export.json</code>) or restore from a JSON / ZIP / encrypted ZIP backup.</p>' +
               '<input class="dialog-input" id="restorePw" type="password" placeholder="Archive password (for encrypted ZIP / 7z)" autocomplete="off">' +
               '<div class="action-list"><button class="primary" id="btnFullExport">Export Full Workspace</button><button id="btnRestoreFile">Restore from File</button></div>',
         actions: [{ label: 'Close', onClick: closeDialog }]
       });
       $('#btnFullExport').onclick = function () { openExportArchiveDialog(false); };
-      $('#btnRestoreFile').onclick = function () {
-        var pw = $('#restorePw').value;
-        closeDialog();
-        if (hasNative()) window.NativeNotes.chooseBackup(pw);
-      };
-    } else if (action === 'trash') {
-      var store = activeStore();
-      var tn = 0, tf = 0;
-      for (var i = 0; i < store.notes.length; i++) if (store.notes[i].trashedAt) tn++;
-      for (var j = 0; j < store.folders.length; j++) if (store.folders[j].trashedAt) tf++;
-      showDialog({
-        icon: '&#9003;', eyebrow: 'TRASH & STORAGE', title: 'Trash & Storage',
-        body: '<p class="dialog-copy">' + tn + ' deleted notes · ' + tf + ' deleted folders in current space.</p>' +
-              '<div class="action-list"><button class="primary" id="goTrashNotes">View Trash Notes</button><button id="goTrashFolders">View Trash Folders</button></div>',
-        actions: [{ label: 'Close', onClick: closeDialog }]
-      });
-      $('#goTrashNotes').onclick = function () { closeDialog(); view = 'notes'; filter = 'trash'; folderId = null; page = 0; render(); };
-      $('#goTrashFolders').onclick = function () { closeDialog(); view = 'folders'; folderFilter = 'trash'; folderId = null; page = 0; render(); };
-    } else if (action === 'about') {
-      openAboutSupport();
+      $('#btnRestoreFile').onclick = function () { var pw = $('#restorePw').value; closeDialog(); if (hasNative()) window.NativeNotes.chooseBackup(pw); };
     }
   }
 
@@ -2030,42 +2097,37 @@
       var res = JSON.parse(raw || '{}');
       if (!res.ok) { showToast(res.error || 'Import failed.'); return; }
       var items = res.batch ? res.batch : [res];
-      var store = activeStore();
       if (pendingAttachmentKind === 'cover' && pendingFolderId) {
-        var f = currentFolder(pendingFolderId, store);
-        if (f && items[0]) {
-          f.cover = { id: uid(), kind: 'image', path: items[0].path, name: items[0].name, mimeType: items[0].mimeType };
-          f.updatedAt = now();
-          persist('Folder cover updated.');
-        }
+        var f = currentFolder(pendingFolderId);
+        if (f && items[0]) { f.cover = { id: uid(), kind: 'image', path: items[0].path, name: items[0].name, mimeType: items[0].mimeType }; f.updatedAt = now(); persist('Folder cover updated.'); }
+        return;
+      }
+      if (pendingAttachmentKind === 'feature' && editorNote && items[0]) {
+        editorNote.featureImage = { id: uid(), kind: 'image', path: items[0].path, name: items[0].name, mimeType: items[0].mimeType };
+        syncEditorFeatureBar();
+        showToast('Feature image added.');
         return;
       }
       if (pendingAttachmentKind === 'folder-file' && pendingFolderId) {
-        var tf = currentFolder(pendingFolderId, store);
+        var tf = currentFolder(pendingFolderId);
         if (tf) {
           tf.attachments = tf.attachments || [];
-          var ts = now();
+          var ts = now(), privFlag = isPrivateActive() || !!tf.isPrivate;
           for (var i = 0; i < items.length; i++) {
-            tf.attachments.unshift({
-              id: uid(), kind: 'file', path: items[i].path, name: items[i].name,
-              mimeType: items[i].mimeType, isPrivate: !!tf.isPrivate, addedAt: ts
-            });
+            tf.attachments.unshift({ id: uid(), kind: 'file', path: items[i].path, name: items[i].name, mimeType: items[i].mimeType, isPrivate: privFlag, addedAt: ts });
           }
-          tf.updatedAt = ts;
-          persist(items.length + ' file(s) imported.');
+          tf.updatedAt = ts; persist(items.length + ' file(s) imported.');
         }
         return;
       }
       if (editorNote) {
         editorNote.assets = editorNote.assets || [];
-        var ed = $('#noteContent');
-        ed.focus();
+        var ed = $('#noteContent'); ed.focus();
         for (var j = 0; j < items.length; j++) {
-          var it = items[j];
-          var asset = { id: uid(), kind: it.kind === 'image' ? 'image' : 'file', path: it.path, name: it.name, mimeType: it.mimeType };
+          var it = items[j], asset = { id: uid(), kind: it.kind === 'image' ? 'image' : 'file', path: it.path, name: it.name, mimeType: it.mimeType };
           editorNote.assets.push(asset);
           var html = asset.kind === 'image'
-            ? '<p><img data-asset-id="' + asset.id + '" src="' + esc(attachmentUrl(asset)) + '" alt=""></p>'
+            ? '<p><img data-asset-id="' + asset.id + '" data-align="center" data-width="100" src="' + esc(attachmentUrl(asset)) + '" alt=""></p>'
             : '<p><a data-asset-id="' + asset.id + '">' + esc(asset.name) + '</a></p>';
           document.execCommand('insertHTML', false, html);
         }
@@ -2079,44 +2141,27 @@
 
   window.beginBackupImport = function (token, totalLen) {
     if (!hasNative()) return;
-    var chunks = [];
-    var chunkSize = 48 * 1024;
-    for (var offset = 0; offset < totalLen; offset += chunkSize) {
-      chunks.push(window.NativeNotes.getBackupChunk(token, offset, chunkSize));
-    }
+    var chunks = [], chunkSize = 48 * 1024;
+    for (var offset = 0; offset < totalLen; offset += chunkSize) chunks.push(window.NativeNotes.getBackupChunk(token, offset, chunkSize));
     window.NativeNotes.clearBackupPayload(token);
     try {
       var data = JSON.parse(chunks.join(''));
       var importedNotes = (data.state && data.state.notes) ? data.state.notes : (data.notes || []);
       var importedFolders = (data.state && data.state.folders) ? data.state.folders : (data.folders || []);
       var folderIdMap = {};
-
       for (var i = 0; i < importedFolders.length; i++) {
-        var f = importedFolders[i];
-        var dst = f.isPrivate ? (loadPrivateVaultFromDisk(), privateState) : state;
-        var existing = currentFolder(f.id, dst);
-        if (!existing) {
-          var newFid = f.id || uid();
-          folderIdMap[f.id] = newFid;
-          f.id = newFid;
-          dst.folders.push(f);
-        } else {
-          folderIdMap[f.id] = existing.id;
-        }
+        var f = importedFolders[i], existing = currentFolder(f.id);
+        if (!existing) { var newFid = f.id || uid(); folderIdMap[f.id] = newFid; f.id = newFid; state.folders.push(f); }
+        else folderIdMap[f.id] = existing.id;
       }
       var added = 0;
       for (var j = 0; j < importedNotes.length; j++) {
-        var n = importedNotes[j];
-        var dstN = n.isPrivate ? (loadPrivateVaultFromDisk(), privateState) : state;
-        var dup = false;
-        for (var k = 0; k < dstN.notes.length; k++) {
-          if (dstN.notes[k].id === n.id || (dstN.notes[k].title === n.title && dstN.notes[k].createdAt === n.createdAt)) { dup = true; break; }
-        }
+        var n = importedNotes[j], dup = false;
+        for (var k = 0; k < state.notes.length; k++) if (state.notes[k].id === n.id || (state.notes[k].title === n.title && state.notes[k].createdAt === n.createdAt)) { dup = true; break; }
         if (!dup) {
           n.id = n.id || uid();
           if (n.folderId && folderIdMap[n.folderId]) n.folderId = folderIdMap[n.folderId];
-          dstN.notes.unshift(n);
-          added++;
+          state.notes.unshift(n); added++;
         }
       }
       persist('Restored ' + added + ' note(s) and ' + importedFolders.length + ' folder(s).');
@@ -2142,7 +2187,6 @@
     $('#sortButton').classList.add('hidden');
     $('#selectToggleBtn').classList.add('hidden');
   }
-
   function exitSearchMode() {
     document.body.classList.remove('searching');
     $('#searchDoneBtn').classList.add('hidden');
@@ -2151,20 +2195,17 @@
     $('#searchInput').blur();
   }
 
-  // ---- Dialog Helpers ----
   function showDialog(cfg) {
     $('#dialogIcon').innerHTML = cfg.icon || '*';
     $('#dialogEyebrow').textContent = cfg.eyebrow || 'WORKSPACE';
     $('#dialogTitle').textContent = cfg.title || '';
     $('#dialogBody').innerHTML = cfg.body || '';
-    var actBox = $('#dialogActions');
-    actBox.innerHTML = '';
+    var actBox = $('#dialogActions'); actBox.innerHTML = '';
     var actions = cfg.actions || [];
     for (var i = 0; i < actions.length; i++) {
       (function (a) {
         var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = a.label;
+        btn.type = 'button'; btn.textContent = a.label;
         if (a.primary) btn.className = 'primary';
         if (a.danger) btn.className = 'danger';
         btn.onclick = a.onClick;
@@ -2175,51 +2216,22 @@
   }
   function closeDialog() { $('#dialogScrim').classList.add('hidden'); }
 
-  // ---- Long-Press Binder with 14px tolerance (prevents false cancel + copy popup) ----
   function bindTapAndLongPress(el, onTap, onLongPress) {
-    var timer = null;
-    var fired = false;
-    var sx = 0, sy = 0;
-    function getXY(e) {
-      if (e.touches && e.touches.length) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      return { x: e.clientX || 0, y: e.clientY || 0 };
-    }
-    function start(e) {
-      var p = getXY(e);
-      sx = p.x; sy = p.y;
-      fired = false;
-      clearTimeout(timer);
-      timer = setTimeout(function () { fired = true; onLongPress(e); }, 450);
-    }
-    function move(e) {
-      var p = getXY(e);
-      var dx = p.x - sx, dy = p.y - sy;
-      if (dx * dx + dy * dy > 196) clearTimeout(timer);
-    }
+    var timer = null, fired = false, sx = 0, sy = 0;
+    function getXY(e) { return (e.touches && e.touches.length) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : { x: e.clientX || 0, y: e.clientY || 0 }; }
+    function start(e) { var p = getXY(e); sx = p.x; sy = p.y; fired = false; clearTimeout(timer); timer = setTimeout(function () { fired = true; onLongPress(e); }, 450); }
+    function move(e) { var p = getXY(e); if ((p.x - sx) * (p.x - sx) + (p.y - sy) * (p.y - sy) > 196) clearTimeout(timer); }
     function cancel() { clearTimeout(timer); }
-    el.addEventListener('touchstart', start);
-    el.addEventListener('touchmove', move);
-    el.addEventListener('touchend', cancel);
-    el.addEventListener('touchcancel', cancel);
-    el.addEventListener('mousedown', start);
-    el.addEventListener('mousemove', move);
-    el.addEventListener('mouseup', cancel);
-    el.addEventListener('mouseleave', cancel);
-    el.addEventListener('click', function (e) {
-      if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; return; }
-      onTap(e);
-    });
+    el.addEventListener('touchstart', start); el.addEventListener('touchmove', move); el.addEventListener('touchend', cancel); el.addEventListener('touchcancel', cancel);
+    el.addEventListener('mousedown', start); el.addEventListener('mousemove', move); el.addEventListener('mouseup', cancel); el.addEventListener('mouseleave', cancel);
+    el.addEventListener('click', function (e) { if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; return; } onTap(e); });
   }
 
-  // ---- Event Wiring ----
   function wireEvents() {
-    // Prevent Android copy/contextmenu popup outside text inputs & rich editor
     document.addEventListener('contextmenu', function (e) {
       var t = e.target;
       while (t && t !== document) {
-        if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || (t.classList && t.classList.contains('rich-editor')) || (t.classList && t.classList.contains('crypto-address-text'))) {
-          return;
-        }
+        if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || (t.classList && (t.classList.contains('rich-editor') || t.classList.contains('crypto-address-text')))) return;
         t = t.parentNode;
       }
       e.preventDefault();
@@ -2229,13 +2241,8 @@
     for (var i = 0; i < segs.length; i++) {
       (function (btn) {
         var target = btn.getAttribute('data-view');
-        bindTapAndLongPress(btn, function () {
-          view = target;
-          if (target !== 'notes') folderId = null;
-          page = 0; clearSelection(); render();
-        }, function () {
-          if (target === 'notes' || target === 'folders') toggleWholePrivate(target);
-        });
+        bindTapAndLongPress(btn, function () { view = target; if (target !== 'notes') folderId = null; page = 0; clearSelection(); render(); },
+          function () { if (target === 'notes' || target === 'folders') toggleWholePrivate(target); });
       })(segs[i]);
     }
 
@@ -2243,33 +2250,21 @@
     for (var c = 0; c < chips.length; c++) {
       (function (chip) {
         var key = chip.getAttribute('data-filter');
-        bindTapAndLongPress(chip, function () {
-          if (view === 'folders') folderFilter = key; else filter = key;
-          page = 0; clearSelection(); render();
-        }, function () {
-          toggleSectionPrivate(key);
-        });
+        bindTapAndLongPress(chip, function () { if (view === 'folders') folderFilter = key; else filter = key; page = 0; clearSelection(); render(); },
+          function () { toggleSectionPrivate(key); });
       })(chips[c]);
     }
 
     $('#btnSpaceExit').onclick = function () {
-      wholePrivate = false;
-      sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
-      wipePrivateFromMemory();
-      folderId = null; page = 0; clearSelection(); render();
-      showToast('Returned to Standard Space');
+      wholePrivate = false; sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
+      folderId = null; page = 0; clearSelection(); render(); showToast('Returned to Standard Space');
     };
-    $('#spacePillBtn').onclick = function () {
-      if (isPrivateActive()) $('#btnSpaceExit').click();
-      else toggleWholePrivate();
-    };
+    $('#spacePillBtn').onclick = function () { if (isPrivateActive()) $('#btnSpaceExit').click(); else toggleWholePrivate(); };
     $('#btnLockNow').onclick = function () {
       sessionUnlocked = { app: false, whole: false, all: false, folders: false, pinned: false, hidden: false, archived: false, trash: false };
-      wholePrivate = false;
-      sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
-      wipePrivateFromMemory();
+      wholePrivate = false; sectionPrivate = { all: false, pinned: false, hidden: false, archived: false, trash: false, folders: false };
       if (lockConfig.appLock) promptUnlock('app', 'Notes Locked', 'Verify to unlock workspace.', false, function () { render(); });
-      else { render(); showToast('Private Vault locked.'); }
+      else { render(); showToast('Private Space locked.'); }
     };
 
     $('#searchInput').onfocus = enterSearchMode;
@@ -2277,36 +2272,21 @@
     $('#clearSearch').onclick = function () { query = ''; page = 0; render(); $('#searchInput').focus(); };
     $('#searchDoneBtn').onclick = function () { exitSearchMode(); render(); };
 
-    $('#sortButton').onclick = function () {
-      var idx = sortOrder.indexOf(state.prefs.sort || 'recent');
-      state.prefs.sort = sortOrder[(idx + 1) % sortOrder.length];
-      page = 0; persist();
-    };
-    $('#selectToggleBtn').onclick = function () {
-      selectMode = !selectMode;
-      if (!selectMode) selectedKeys = {};
-      render();
-    };
+    $('#sortButton').onclick = openSortFilterDialog;
+    $('#selectToggleBtn').onclick = function () { selectMode = !selectMode; if (!selectMode) selectedKeys = {}; render(); };
     $('#pagePrev').onclick = function () { if (page > 0) { page--; render(); } };
     $('#pageNext').onclick = function () { page++; render(); };
 
-    $('#btnSecondaryAction').onclick = function () {
-      if (view === 'folders' || folderId) attachToFolder(currentFolder(folderId));
-      else openFolderForm();
-    };
-    $('#btnPrimaryAction').onclick = function () {
-      if (view === 'folders') openFolderForm();
-      else openEditor();
-    };
+    $('#btnSecondaryAction').onclick = function () { if (view === 'folders' || folderId) attachToFolder(currentFolder(folderId)); else openFolderForm(); };
+    $('#btnPrimaryAction').onclick = function () { if (view === 'folders') openFolderForm(); else openEditor(); };
 
-    $('#selAllBtn').onclick = selectAllVisible;
+    $('#selAllBtn').onclick = selectAllInSection;
     $('#selMoveBtn').onclick = bulkMoveSelected;
     $('#selPrivateBtn').onclick = bulkTogglePrivate;
     $('#selExportBtn').onclick = function () { openExportArchiveDialog(true); };
     $('#selDeleteBtn').onclick = bulkDeleteSelected;
     $('#selCancelBtn').onclick = function () { clearSelection(); render(); };
 
-    // Content area clicks & long-press to enter multi-select
     var cardHoldTimer = null, cardHoldFired = false, csx = 0, csy = 0;
     function findCardKey(node, root) {
       while (node && node !== root) {
@@ -2317,23 +2297,13 @@
       return null;
     }
     function startCardHold(e) {
-      cardHoldFired = false;
-      clearTimeout(cardHoldTimer);
+      cardHoldFired = false; clearTimeout(cardHoldTimer);
       var p = (e.touches && e.touches.length) ? e.touches[0] : e;
       csx = p.clientX || 0; csy = p.clientY || 0;
-      var key = findCardKey(e.target, $('#contentArea'));
-      if (!key) return;
-      cardHoldTimer = setTimeout(function () {
-        cardHoldFired = true;
-        if (!selectMode) selectMode = true;
-        toggleKeySelected(key);
-      }, 460);
+      var key = findCardKey(e.target, $('#contentArea')); if (!key) return;
+      cardHoldTimer = setTimeout(function () { cardHoldFired = true; if (!selectMode) selectMode = true; toggleKeySelected(key); }, 460);
     }
-    function moveCardHold(e) {
-      var p = (e.touches && e.touches.length) ? e.touches[0] : e;
-      var dx = (p.clientX || 0) - csx, dy = (p.clientY || 0) - csy;
-      if (dx * dx + dy * dy > 196) clearTimeout(cardHoldTimer);
-    }
+    function moveCardHold(e) { var p = (e.touches && e.touches.length) ? e.touches[0] : e; if ((p.clientX - csx) * (p.clientX - csx) + (p.clientY - csy) * (p.clientY - csy) > 196) clearTimeout(cardHoldTimer); }
     function cancelCardHold() { clearTimeout(cardHoldTimer); }
     $('#contentArea').addEventListener('touchstart', startCardHold);
     $('#contentArea').addEventListener('touchmove', moveCardHold);
@@ -2347,7 +2317,6 @@
     $('#contentArea').onclick = function (e) {
       if (cardHoldFired) { cardHoldFired = false; e.preventDefault(); return; }
       var t = e.target;
-      var store = activeStore();
       while (t && t !== this) {
         if (t.getAttribute('data-note-menu')) { e.stopPropagation(); openNoteActions(t.getAttribute('data-note-menu')); return; }
         if (t.getAttribute('data-folder-menu')) { e.stopPropagation(); openFolderActions(t.getAttribute('data-folder-menu')); return; }
@@ -2357,69 +2326,58 @@
         if (t.getAttribute('data-note-id')) {
           exitSearchMode();
           var nid = t.getAttribute('data-note-id');
-          for (var i = 0; i < store.notes.length; i++) if (store.notes[i].id === nid) { openEditor(store.notes[i]); return; }
+          for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === nid) { openEditor(state.notes[i]); return; }
         }
         if (t.getAttribute('data-file-id')) {
-          var fid = t.getAttribute('data-file-folder'), flid = t.getAttribute('data-file-id');
-          var fld = currentFolder(fid, store);
-          if (fld && fld.attachments) {
-            for (var j = 0; j < fld.attachments.length; j++) {
-              if (fld.attachments[j].id === flid) {
-                if (hasNative()) window.NativeNotes.openAttachment(fld.attachments[j].path, fld.attachments[j].mimeType || 'application/octet-stream');
-                return;
-              }
-            }
-          }
+          var fld = currentFolder(t.getAttribute('data-file-folder')), flid = t.getAttribute('data-file-id');
+          if (fld && fld.attachments) for (var j = 0; j < fld.attachments.length; j++) if (fld.attachments[j].id === flid) { if (hasNative()) window.NativeNotes.openAttachment(fld.attachments[j].path, fld.attachments[j].mimeType || 'application/octet-stream'); return; }
         }
         if (t.getAttribute('data-folder-id')) {
-          exitSearchMode();
-          folderId = t.getAttribute('data-folder-id');
-          view = 'notes'; filter = 'all'; folderSubTab = 'all'; query = ''; page = 0;
-          render();
-          return;
+          exitSearchMode(); folderId = t.getAttribute('data-folder-id');
+          view = 'notes'; filter = 'all'; folderSubTab = 'all'; query = ''; page = 0; render(); return;
         }
         t = t.parentNode;
       }
     };
 
-    // Editor controls
     $('#editorCancel').onclick = closeEditor;
     $('#saveNote').onclick = saveEditor;
     $('#editorPin').onclick = function () { if (editorNote) openPinOptionsDialog(editorNote, false); };
-    $('#editorPrivate').onclick = function () {
-      this.classList.toggle('active');
-      this.textContent = this.classList.contains('active') ? 'Private' : 'Normal';
-    };
+    $('#editorPrivate').onclick = function () { this.classList.toggle('active'); this.textContent = this.classList.contains('active') ? 'Private' : 'Normal'; };
     $('#editorTimer').onclick = function () { if (editorNote) openTimerDialog(editorNote, 'note'); };
+    $('#editorFeatureBtn').onclick = function () { pendingAttachmentKind = 'feature'; pendingFolderId = null; if (hasNative()) window.NativeNotes.chooseAttachment('feature'); };
+    $('#editorFeatureRemove').onclick = function () { if (editorNote) { editorNote.featureImage = null; syncEditorFeatureBar(); } };
     $('#noteContent').oninput = updateEditorCount;
+    $('#noteContent').onclick = function (e) { if (e.target && e.target.tagName === 'IMG') openImageFormatDialog(e.target); };
+
     var fmtBtns = $$('.format-bar [data-command]');
-    for (var f = 0; f < fmtBtns.length; f++) {
-      fmtBtns[f].onclick = function () {
-        document.execCommand(this.getAttribute('data-command'), false, this.getAttribute('data-value') || null);
-        $('#noteContent').focus();
-      };
-    }
+    for (var f = 0; f < fmtBtns.length; f++) fmtBtns[f].onclick = function () { document.execCommand(this.getAttribute('data-command'), false, this.getAttribute('data-value') || null); $('#noteContent').focus(); };
     $('#insertLink').onclick = function () {
-      var sel = window.getSelection();
-      richSelectionRange = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+      var sel = window.getSelection(); richSelectionRange = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
       showDialog({
         icon: '&#8599;', eyebrow: 'LINK', title: 'Insert Link',
         body: '<input class="dialog-input" id="linkUrlInp" type="url" placeholder="https://example.com">',
-        actions: [
-          { label: 'Cancel', onClick: closeDialog },
-          { label: 'Insert', primary: true, onClick: function () {
-            var u = $('#linkUrlInp').value.trim();
-            if (!u) return;
-            if (!/^[a-z]+:/i.test(u)) u = 'https://' + u;
-            closeDialog(); $('#noteContent').focus();
-            if (richSelectionRange) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(richSelectionRange); }
-            document.execCommand('createLink', false, u);
-          } }
-        ]
+        actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Insert', primary: true, onClick: function () {
+          var u = $('#linkUrlInp').value.trim(); if (!u) return; if (!/^[a-z]+:/i.test(u)) u = 'https://' + u;
+          closeDialog(); $('#noteContent').focus();
+          if (richSelectionRange) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(richSelectionRange); }
+          document.execCommand('createLink', false, u);
+        } }]
       });
     };
     $('#attachImage').onclick = function () { pendingAttachmentKind = 'image'; pendingFolderId = null; if (hasNative()) window.NativeNotes.chooseAttachment('image'); };
     $('#attachFile').onclick = function () { pendingAttachmentKind = 'file'; pendingFolderId = null; if (hasNative()) window.NativeNotes.chooseAttachment('file'); };
+    $('#exportCurrentBtn').onclick = function () {
+      if (!editorNote) return;
+      var draft = clone(editorNote);
+      draft.title = $('#noteTitle').value.trim() || 'Untitled note';
+      draft.content = dehydrateContent($('#noteContent').innerHTML);
+      draft.category = $('#editorCategory').value.trim();
+      draft.tags = $('#editorTags').value.trim();
+      var num = parseInt($('#editorAssignNum').value, 10);
+      draft.assignedNumber = (!isNaN(num) && num > 0) ? num : null;
+      openExportNoteDocDialog(draft);
+    };
     $('#shareCurrent').onclick = function () { if (editorNote && hasNative()) window.NativeNotes.shareNote($('#noteTitle').value || 'Notes', $('#noteContent').innerHTML); };
 
     $('#dialogCloseX').onclick = closeDialog;
@@ -2427,29 +2385,32 @@
     $('#lockCancelBtn').onclick = closeLockScreen;
     $('#lockBioBtn').onclick = function () {
       if (hasNative() && window.NativeNotes.requestBiometric) {
-        window.NativeNotes.requestBiometric($('#lockTitle').textContent, $('#lockSubtitle').textContent, !!(lockConfig.hasPin || lockConfig.hasPassword));
+        $('#lockInputWrap').classList.add('hidden');
+        $('#lockUnlockBtn').classList.add('hidden');
+        $('#lockSubtitle').textContent = 'Waiting for Biometric verification...';
+        window.NativeNotes.requestBiometric($('#lockTitle').textContent, 'Verify your identity', scopeHasSecret(activeLockScope));
       }
     };
     $('#lockUnlockBtn').onclick = function () {
       var attempt = $('#lockSecretInput').value;
-      var type = (lockConfig.lockMethod === 'password' && lockConfig.hasPassword) || !lockConfig.hasPin ? 'password' : 'pin';
-      if (hasNative() && window.NativeNotes.verifyLockSecret) {
-        var r = JSON.parse(window.NativeNotes.verifyLockSecret(type, attempt));
+      var map = lockConfig.sectionSecrets || {};
+      var sc = map[activeLockScope] || {};
+      var hasSecCustom = !!(sc.hasPin || sc.hasPass);
+      var type = hasSecCustom ? (sc.hasPin ? 'pin' : 'password') : ((lockConfig.lockMethod === 'password' && lockConfig.hasPassword) || !lockConfig.hasPin ? 'password' : 'pin');
+      if (hasNative() && window.NativeNotes.verifySectionSecret) {
+        var r = JSON.parse(window.NativeNotes.verifySectionSecret(activeLockScope, type, attempt));
         if (r.ok && lockCallback) { lockCallback(); return; }
       }
       showToast('Incorrect ' + (type === 'pin' ? 'PIN' : 'Password') + '.');
       $('#lockSecretInput').value = '';
     };
 
-    // 1-second timer tick for exact second-level timers
     setInterval(function () { processExpiredItems(); }, 1000);
   }
 
-  // ---- Init ----
   function init() {
     refreshLockConfig();
     if (lockConfig.appLock && !sessionUnlocked.app) {
-      // Show lock screen immediately before loading/rendering workspace
       promptUnlock('app', 'Unlock Notes', 'App Lock is enabled.', false, function () { render(); });
     }
     openDb(function (err) {
@@ -2462,13 +2423,14 @@
             state.prefs.sort = stored.prefs.sort || 'recent';
             state.prefs.theme = stored.prefs.theme || 'DARK';
             state.prefs.themeHex = stored.prefs.themeHex || DEFAULT_HEX;
+            state.prefs.timeFormat = stored.prefs.timeFormat || '12h';
           }
         }
         if (hasNative()) {
           if (window.NativeNotes.getTheme) state.prefs.theme = window.NativeNotes.getTheme() || state.prefs.theme;
           if (window.NativeNotes.getThemeHex) state.prefs.themeHex = window.NativeNotes.getThemeHex() || state.prefs.themeHex;
         }
-        migrateLegacyPrivateItems();
+        migrateLegacyVaultIfPresent();
         applyTheme(false);
         wireEvents();
         window.syncFromNativeQueue();

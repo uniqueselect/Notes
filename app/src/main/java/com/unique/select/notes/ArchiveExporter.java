@@ -210,6 +210,16 @@ final class ArchiveExporter {
                 entries.add(new ExportEntry(uniquePath(usedNames, baseDir + "/" + title + ".html"),
                         html.getBytes(StandardCharsets.UTF_8)));
             }
+            JSONObject feat = note.optJSONObject("featureImage");
+            if (feat != null && !feat.optString("path", "").isEmpty()) {
+                File f = safeFile(context, feat.optString("path"));
+                if (f != null) {
+                    String fn = sanitizeName(feat.optString("name", "feature.jpg"));
+                    String ap = uniquePath(usedNames, baseDir + "/attachments/_feature_" + fn);
+                    entries.add(new ExportEntry(ap, f));
+                    pathToArchive.put(feat.optString("path"), ap);
+                }
+            }
             JSONArray assets = note.optJSONArray("assets");
             if (assets != null) {
                 for (int j = 0; j < assets.length(); j++) {
@@ -807,6 +817,10 @@ final class ArchiveExporter {
                     }
                 }
             } else {
+                JSONObject feat = obj.optJSONObject("featureImage");
+                if (feat != null && map.containsKey(feat.optString("path"))) {
+                    try { feat.put("archivePath", map.get(feat.optString("path"))); } catch (Exception ignored) { }
+                }
                 JSONArray assets = obj.optJSONArray("assets");
                 if (assets != null) {
                     for (int j = 0; j < assets.length(); j++) {

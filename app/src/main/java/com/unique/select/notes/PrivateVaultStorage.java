@@ -25,11 +25,13 @@ import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * AES-256 encrypted on-device storage for Private Space notes and folders.
- * Separate from standard IndexedDB so Private Space content stays encrypted at rest.
+ * AES-256 Private Space Access Gate Lock (seals & decrypts the Private Space access token on entry)
+ * plus read-only migration helper for legacy 2.6.5 private_vault.usnvault files.
+ * Private Space notes, folders, and files remain fast & unencrypted while the gate itself uses AES-256.
  */
 final class PrivateVaultStorage {
-    private static final String FILE_NAME = "private_vault.usnvault";
+    private static final String GATE_FILE = "private_gate.usnlock";
+    private static final String LEGACY_VAULT_FILE = "private_vault.usnvault";
     private static final String KEY_ALIAS = "unique-select-notes-private-v1";
     private static final String LEGACY_PREFS = "usn_private_legacy";
     private static final String LEGACY_KEY = "pv_k1";
@@ -38,19 +40,45 @@ final class PrivateVaultStorage {
 
     private PrivateVaultStorage() { }
 
-    static File vaultFile(Context context) {
-        return new File(context.getFilesDir(), FILE_NAME);
+    static File gateFile(Context context) {
+        return new File(context.getFilesDir(), GATE_FILE);
     }
 
-    static boolean hasVault(Context context) {
-        File f = vaultFile(context);
+    static File legacyVaultFile(Context context) {
+        return new File(context.getFilesDir(), LEGACY_VAULT_FILE);
+    }
+
+    static boolean hasLegacyVault(Context context) {
+        File f = legacyVaultFile(context);
         return f.isFile() && f.length() > MAGIC_GCM.length;
     }
 
-    static void saveVault(Context context, String json) throws Exception {
-        byte[] plain = (json == null ? "{\"notes\":[],\"folders\":[]}" : json).getBytes(StandardCharsets.UTF_8);
-        File target = vaultFile(context);
-        File tmp = new File(context.getFilesDir(), FILE_NAME + ".tmp");
+    static void deleteLegacyVault(Context context) {
+        File f = legacyVaultFile(context);
+        if (f.exists()) f.delete();
+    }
+
+    static void sealAccessGate(Context context, String tokenJson) throws Exception {
+        byte[] plain = (tokenJson == null ? "{\"gate\":\"unlocked\"}" : tokenJson).getBytes(StandardCharsets.UTF_8);
+        encryptToFile(context, gateFile(context), plain);
+    }
+
+    static String openAccessGate(Context context) throws Exception {
+        File gf = gateFile(context);
+        if (!gf.isFile()) {
+            sealAccessGate(context, "{\"gate\":\"usn-private-266\",\"ts\":" + System.currentTimeMillis() + "}");
+        }
+        return decryptFromFile(context, gf);
+    }
+
+    static String loadLegacyVault(Context context) throws Exception {
+        File target = legacyVaultFile(context);
+        if (!target.isFile()) return "{\"notes\":[],\"folders\":[]}";
+        return decryptFromFile(context, target);
+    }
+
+    private static void encryptToFile(Context context, File target, byte[] plain) throws Exception {
+        File tmp = new File(context.getFilesDir(), target.getName() + ".tmp");
         try {
             if (Build.VERSION.SDK_INT >= 23) {
                 SecretKey key = getOrCreateApi23Key();
@@ -80,41 +108,39 @@ final class PrivateVaultStorage {
                 }
             }
             if (target.exists()) target.delete();
-            if (!tmp.renameTo(target)) throw new IllegalStateException("Could not write Private Vault.");
+            if (!tmp.renameTo(target)) throw new IllegalStateException("Could not seal AES-256 gate.");
         } catch (Exception e) {
             tmp.delete();
             throw e;
         }
     }
 
-    static String loadVault(Context context) throws Exception {
-        File target = vaultFile(context);
-        if (!target.isFile()) return "{\"notes\":[],\"folders\":[]}";
+    private static String decryptFromFile(Context context, File target) throws Exception {
         try (FileInputStream fis = new FileInputStream(target)) {
             byte[] magic = new byte[MAGIC_GCM.length];
             int n = readFully(fis, magic);
-            if (n != magic.length) throw new IllegalStateException("Private Vault is corrupt.");
+            if (n != magic.length) throw new IllegalStateException("Private gate header is corrupt.");
             if (same(magic, MAGIC_GCM)) {
                 int ivLen = fis.read();
-                if (ivLen < 8 || ivLen > 32) throw new IllegalStateException("Private Vault IV invalid.");
+                if (ivLen < 8 || ivLen > 32) throw new IllegalStateException("Private gate IV invalid.");
                 byte[] iv = new byte[ivLen];
-                if (readFully(fis, iv) != ivLen) throw new IllegalStateException("Private Vault truncated.");
+                if (readFully(fis, iv) != ivLen) throw new IllegalStateException("Private gate truncated.");
                 KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
                 ks.load(null);
                 SecretKey key = (SecretKey) ks.getKey(KEY_ALIAS, null);
-                if (key == null) throw new IllegalStateException("Private Vault key unavailable.");
+                if (key == null) throw new IllegalStateException("AES-256 gate key unavailable.");
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
                 return readStreamUtf8(new CipherInputStream(fis, cipher));
             }
             if (same(magic, MAGIC_CBC)) {
                 byte[] iv = new byte[16];
-                if (readFully(fis, iv) != 16) throw new IllegalStateException("Private Vault truncated.");
+                if (readFully(fis, iv) != 16) throw new IllegalStateException("Private gate truncated.");
                 Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
                 cipher.init(Cipher.DECRYPT_MODE, getOrCreateLegacyKey(context), new IvParameterSpec(iv));
                 return readStreamUtf8(new CipherInputStream(fis, cipher));
             }
-            throw new IllegalStateException("Unsupported Private Vault format.");
+            throw new IllegalStateException("Unsupported gate format.");
         }
     }
 

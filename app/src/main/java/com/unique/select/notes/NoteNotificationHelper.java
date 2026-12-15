@@ -150,6 +150,7 @@ final class NoteNotificationHelper {
                 if (title.trim().isEmpty()) title = "Pinned note";
                 String body = note.optString("body", "");
                 if (body.trim().isEmpty()) body = "Tap to open in Notes";
+                boolean sticky = note.optBoolean("sticky", true);
 
                 Intent openIntent = new Intent(context, MainActivity.class)
                         .putExtra("open_note_id", id)
@@ -167,9 +168,9 @@ final class NoteNotificationHelper {
                         .setContentText(body)
                         .setStyle(new Notification.BigTextStyle().bigText(body))
                         .setContentIntent(openPi)
-                        .setOngoing(true)
+                        .setOngoing(sticky)
                         .setOnlyAlertOnce(true)
-                        .setAutoCancel(false);
+                        .setAutoCancel(!sticky);
 
                 if (Build.VERSION.SDK_INT >= 21) {
                     b.setVisibility(Notification.VISIBILITY_PRIVATE);

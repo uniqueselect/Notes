@@ -60,6 +60,7 @@ public final class MainActivity extends Activity {
     private boolean pageReady;
     private boolean internalActivityPending;
     private boolean wasInBackground;
+    private volatile boolean biometricPromptActive;
     private File pendingSaveFile;
     private String pendingAttachmentPath;
 
@@ -273,17 +274,17 @@ public final class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     void authenticateBiometric(final String title, final String subtitle, final boolean hasInAppFallback) {
+        if (biometricPromptActive) return;
         final String t = (title == null || title.isEmpty()) ? "Unlock Notes" : title;
         final String s = (subtitle == null || subtitle.isEmpty()) ? "Verify your identity" : subtitle;
 
-        // API 28+: BiometricPrompt (with OEM-safe authenticator & negative button handling)
+        // API 28+: BiometricPrompt — ask ONCE cleanly; on cancel/ignore immediately fall back to PIN/Password
         if (Build.VERSION.SDK_INT >= 28) {
             try {
                 BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
                         .setTitle(t)
                         .setSubtitle(s);
 
-                boolean useDeviceCred = false;
                 if (Build.VERSION.SDK_INT >= 30) {
                     BiometricManager bm = (BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
                     boolean bioReady = bm != null && bm.canAuthenticate(
@@ -294,6 +295,7 @@ public final class MainActivity extends Activity {
                                 | BiometricManager.Authenticators.BIOMETRIC_WEAK);
                         builder.setNegativeButton("Use PIN / Password", getMainExecutor(), new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {
+                                biometricPromptActive = false;
                                 notifyBiometric(false, "fallback");
                             }
                         });
@@ -301,14 +303,13 @@ public final class MainActivity extends Activity {
                         builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
                                 | BiometricManager.Authenticators.BIOMETRIC_WEAK
                                 | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-                        useDeviceCred = true;
                     } else {
                         builder.setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-                        useDeviceCred = true;
                     }
                 } else {
                     builder.setNegativeButton("Use PIN / Password", getMainExecutor(), new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface dialog, int which) {
+                            biometricPromptActive = false;
                             notifyBiometric(false, "fallback");
                         }
                     });
@@ -316,28 +317,31 @@ public final class MainActivity extends Activity {
 
                 BiometricPrompt prompt = builder.build();
                 CancellationSignal signal = new CancellationSignal();
-                final boolean devCredMode = useDeviceCred;
+                biometricPromptActive = true;
                 prompt.authenticate(signal, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                     @Override
                     public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                        biometricPromptActive = false;
                         notifyBiometric(true, "ok");
                     }
 
                     @Override
                     public void onAuthenticationError(int errorCode, CharSequence errString) {
-                        if (!devCredMode && tryDeviceCredentialFallback(t, s)) return;
+                        biometricPromptActive = false;
                         String reason = (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS
                                 || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT
                                 || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE)
-                                ? "unavailable" : (errString == null ? "cancelled" : errString.toString());
+                                ? "unavailable" : "fallback";
                         notifyBiometric(false, reason);
                     }
                 });
                 return;
-            } catch (Exception ignored) { }
+            } catch (Exception ignored) {
+                biometricPromptActive = false;
+            }
         }
 
-        // API 21-27: System device credential (handles system Fingerprint / PIN / Pattern / Password)
+        // API 21-27 only (no BiometricPrompt): single device credential prompt
         if (tryDeviceCredentialFallback(t, s)) return;
         notifyBiometric(false, "unavailable");
     }
@@ -517,7 +521,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (!internalActivityPending && !isChangingConfigurations()) {
+        if (!internalActivityPending && !biometricPromptActive && !isChangingConfigurations()) {
             wasInBackground = true;
         }
     }
@@ -529,6 +533,7 @@ public final class MainActivity extends Activity {
             internalActivityPending = false;
             return;
         }
+        if (biometricPromptActive) return;
         if (wasInBackground && pageReady) {
             wasInBackground = false;
             evalJs("window.onAppResumeLockCheck&&window.onAppResumeLockCheck()");
