@@ -159,10 +159,9 @@ final class NoteDocumentExporter {
         sb.append("body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:760px;margin:28px auto;padding:0 18px;background:#0e131b;color:#e7edf5;line-height:1.65;}");
         sb.append("h1{margin:0 0 8px;font-size:26px;} .meta{color:#8fa2ba;font-size:13px;margin-bottom:18px;}");
         sb.append(".cover{width:100%;height:auto;border-radius:12px;margin:0 0 18px;display:block;}");
-        sb.append("article img{display:block;max-width:100%;height:auto;border-radius:10px;margin:10px auto;}");
-        sb.append("article img[data-align='left']{margin-left:0;margin-right:auto;} article img[data-align='right']{margin-left:auto;margin-right:0;}");
-        sb.append("article img[data-align='float-left']{float:left;margin:4px 14px 10px 0;} article img[data-align='float-right']{float:right;margin:4px 0 10px 14px;}");
-        sb.append("article img[data-width='25']{width:25%;} article img[data-width='50']{width:50%;} article img[data-width='75']{width:75%;} article img[data-width='100']{width:100%;}");
+        sb.append("article img,article video{display:block;max-width:100%;height:auto;border-radius:10px;margin:10px auto;}");
+        sb.append("article img[data-align='left'],article video[data-align='left']{margin-left:0;margin-right:auto;} article img[data-align='right'],article video[data-align='right']{margin-left:auto;margin-right:0;}");
+        sb.append("article img[data-align='float-left'],article video[data-align='float-left']{float:left;margin:4px 14px 10px 0;} article img[data-align='float-right'],article video[data-align='float-right']{float:right;margin:4px 0 10px 14px;}");
         sb.append(".media-card{margin:14px 0;padding:12px;border:1px solid #2b384c;border-radius:10px;background:#151d28;clear:both;}");
         sb.append(".media-card video,.media-card audio{width:100%;max-height:420px;border-radius:8px;margin-top:8px;display:block;}");
         sb.append(".media-card a{color:#7bb3ff;font-weight:700;text-decoration:none;} blockquote{border-left:3px solid #4f8ef7;margin:12px 0;padding-left:12px;color:#b8c6d8;}");
@@ -177,14 +176,14 @@ final class NoteDocumentExporter {
         if (!meta.isEmpty()) sb.append("<div class=\"meta\">").append(join(meta, " &bull; ")).append("</div>");
 
         JSONObject feature = note.optJSONObject("featureImage");
-        if (feature != null && !feature.optString("path", "").isEmpty()) {
+        if (feature != null && !feature.optString("path", "").isEmpty() && !note.optBoolean("featureAuto", false)) {
             String ref = relById != null ? relById.get("__feature__") : assetToDataUri(context, feature, MAX_INLINE_HTML_MEDIA_BYTES);
             if (ref != null) sb.append("<img class=\"cover\" src=\"").append(escHtml(ref)).append("\" alt=\"Cover\">");
         }
 
         String body = note.optString("content", "");
         Set<String> renderedInBody = new HashSet<>();
-        Pattern assetPat = Pattern.compile("<(img|a)\\b[^>]*data-asset-id=[\"']([^\"']+)[\"'][^>]*>(?:.*?</a>)?", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+        Pattern assetPat = Pattern.compile("<(img|video|a)\\b[^>]*data-asset-id=[\"']([^\"']+)[\"'][^>]*>(?:.*?</\\1>)?", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
         Matcher m = assetPat.matcher(body);
         StringBuffer outBody = new StringBuffer();
         while (m.find()) {
@@ -198,10 +197,15 @@ final class NoteDocumentExporter {
                 String mime = a.optString("mimeType", "application/octet-stream").toLowerCase(Locale.US);
                 String name = a.optString("name", "Attachment");
                 String src = relById != null ? relById.get(id) : assetToDataUri(context, a, MAX_INLINE_HTML_MEDIA_BYTES);
+                String align = attr(full, "data-align");
+                String width = attr(full, "data-width");
+                String height = attr(full, "data-height");
+                String wStyle = "width:" + (width.isEmpty() ? "50" : width) + "%;";
+                String hStyle = (!height.isEmpty() && !"0".equals(height)) ? ("height:" + height + "px;object-fit:contain;") : "height:auto;";
                 if ("img".equals(tagName) && src != null) {
-                    String align = attr(full, "data-align");
-                    String width = attr(full, "data-width");
-                    repl = "<img src=\"" + escHtml(src) + "\" alt=\"" + escHtml(name) + "\" data-align=\"" + escHtml(align.isEmpty() ? "center" : align) + "\" data-width=\"" + escHtml(width.isEmpty() ? "100" : width) + "\">";
+                    repl = "<img src=\"" + escHtml(src) + "\" alt=\"" + escHtml(name) + "\" style=\"" + wStyle + hStyle + "\" data-align=\"" + escHtml(align.isEmpty() ? "center" : align) + "\">";
+                } else if ("video".equals(tagName) && src != null) {
+                    repl = "<video controls playsinline src=\"" + escHtml(src) + "\" style=\"" + wStyle + hStyle + "\" data-align=\"" + escHtml(align.isEmpty() ? "center" : align) + "\"></video>";
                 } else {
                     repl = buildHtmlMediaCard(name, mime, src, relById == null);
                 }
@@ -403,10 +407,10 @@ final class NoteDocumentExporter {
         cur.y += 8f;
 
         JSONObject feature = note.optJSONObject("featureImage");
-        if (feature != null && !feature.optString("path", "").isEmpty()) {
+        if (feature != null && !feature.optString("path", "").isEmpty() && !note.optBoolean("featureAuto", false)) {
             Bitmap bmp = decodeAssetBitmap(context, feature);
             if (bmp != null) {
-                cur.drawBitmap(bmp, "full", 100);
+                cur.drawBitmap(bmp, "full", 100, 0);
                 bmp.recycle();
                 cur.y += 10f;
             }
@@ -419,7 +423,7 @@ final class NoteDocumentExporter {
                 if (asset != null) {
                     Bitmap bmp = decodeAssetBitmap(context, asset);
                     if (bmp != null) {
-                        cur.drawBitmap(bmp, blk.align, blk.widthPct);
+                        cur.drawBitmap(bmp, blk.align, blk.widthPct, blk.heightPx);
                         bmp.recycle();
                     }
                 }
@@ -466,7 +470,8 @@ final class NoteDocumentExporter {
         String text = "";
         String assetId = "";
         String align = "center";
-        int widthPct = 100;
+        int widthPct = 50;
+        int heightPx = 0;
     }
 
     private static List<Block> parseHtmlBlocks(String html) {
@@ -484,8 +489,10 @@ final class NoteDocumentExporter {
             imgBlk.assetId = attr(tag, "data-asset-id");
             imgBlk.align = attr(tag, "data-align");
             if (imgBlk.align.isEmpty()) imgBlk.align = "center";
-            try { imgBlk.widthPct = Math.max(25, Math.min(100, Integer.parseInt(attr(tag, "data-width")))); }
-            catch (Exception e) { imgBlk.widthPct = 100; }
+            try { imgBlk.widthPct = Math.max(15, Math.min(100, Integer.parseInt(attr(tag, "data-width")))); }
+            catch (Exception e) { imgBlk.widthPct = 50; }
+            try { imgBlk.heightPx = Math.max(0, Math.min(600, Integer.parseInt(attr(tag, "data-height")))); }
+            catch (Exception e) { imgBlk.heightPx = 0; }
             out.add(imgBlk);
             last = m.end();
         }
@@ -557,14 +564,14 @@ final class NoteDocumentExporter {
             }
         }
 
-        void drawBitmap(Bitmap bmp, String align, int widthPct) {
+        void drawBitmap(Bitmap bmp, String align, int widthPct, int heightPx) {
             float targetW = CONTENT_W * (widthPct / 100f);
             float aspect = (float) bmp.getHeight() / Math.max(1, bmp.getWidth());
-            float targetH = targetW * aspect;
+            float targetH = heightPx > 0 ? Math.min(PAGE_H - MARGIN * 2 - 20, heightPx * 0.75f) : (targetW * aspect);
             float maxH = PAGE_H - MARGIN * 2 - 20;
             if (targetH > maxH) {
                 targetH = maxH;
-                targetW = targetH / Math.max(0.01f, aspect);
+                if (heightPx <= 0) targetW = targetH / Math.max(0.01f, aspect);
             }
             ensureSpace(targetH + 8f);
             float x = MARGIN;

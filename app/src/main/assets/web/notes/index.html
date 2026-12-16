@@ -3,26 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0c0f14">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'">
+  <meta name="theme-color" content="#0a111d">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'">
   <title>Notes</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div class="glass-bg-orb orb-1" aria-hidden="true"></div>
+  <div class="glass-bg-orb orb-2" aria-hidden="true"></div>
+
   <div class="app-shell" id="appShell" data-view="notes">
-    <!-- Compact Top Bar -->
+    <!-- Clean Compact Top Bar (Lock & Refresh moved to Bottom!) -->
     <header class="topbar">
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.6.8</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.6.9</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
       <div class="header-actions">
-        <button class="icon-button" id="btnRefresh" type="button" aria-label="Refresh" title="Refresh workspace">&#8635;</button>
         <button class="pill-btn hidden" id="btnSpaceExit" type="button" title="Exit Private Space">Private &times;</button>
-        <button class="icon-button hidden" id="btnLockNow" type="button" aria-label="Lock App" title="Lock Now">&#128274;</button>
       </div>
     </header>
 
@@ -47,16 +48,22 @@
       </div>
     </section>
 
-    <!-- One-Glance Main Grid -->
+    <!-- Scrollable Cards Area with Frosted Ice-Blue Draggable Scrollbar -->
     <section class="content-area" id="contentArea" aria-live="polite"></section>
 
     <!-- Bottom Thumb-Reachable Dock -->
     <div class="bottom-dock" id="bottomDock">
-      <div class="pager hidden" id="pager">
-        <button class="pager-arrow" id="pagePrev" aria-label="Previous page">&#8249;</button>
-        <div class="page-track" id="pageTrack"></div>
-        <span class="page-label" id="pageLabel">1 / 1</span>
-        <button class="pager-arrow" id="pageNext" aria-label="Next page">&#8250;</button>
+      <!-- Both-Thumbs Reachable Strip Above Filter/Trash: Refresh, Cats, Tags, Balanced Actions, Lock -->
+      <div class="utility-row" id="utilityRow">
+        <button class="util-btn icon-only" id="btnRefresh" type="button" title="Refresh workspace" aria-label="Refresh">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+        </button>
+        <button class="util-btn" id="btnCatSection" type="button" title="Browse Categories">Cats</button>
+        <button class="util-btn" id="btnTagSection" type="button" title="Browse Tags">Tags</button>
+        <button class="util-btn util-actions-btn" id="btnQuickActions" type="button" title="Item &amp; Section Actions">Actions</button>
+        <button class="util-btn icon-only" id="btnLockNow" type="button" title="Lock Workspace" aria-label="Lock">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 1 1 4 0v2h-4V7zm3 8.73V17h-2v-1.27a1.5 1.5 0 1 1 2 0z"/></svg>
+        </button>
       </div>
 
       <!-- Filter Chips (Long-press any chip for its Private Space) -->
@@ -75,7 +82,7 @@
           <input id="searchInput" type="search" placeholder="Search" autocomplete="off">
           <button id="clearSearch" class="clear-search hidden" type="button" aria-label="Clear search">&times;</button>
         </label>
-        <button id="universalSearchBtn" class="tool-btn" type="button" title="Search everywhere in active space">Global</button>
+        <button id="universalSearchBtn" class="tool-btn" type="button" title="Search everywhere when typing">Global</button>
         <button id="searchDoneBtn" class="tool-btn hidden" type="button">Done</button>
         <button id="sortButton" class="tool-btn" type="button" title="Filter &amp; Sort"><span id="sortLabel">Filter</span></button>
         <button id="selectToggleBtn" class="tool-btn" type="button" title="Multi-select">Select</button>
@@ -92,16 +99,16 @@
 
       <!-- Balanced Bottom Action Bar -->
       <footer class="bottom-actions" id="bottomActions">
-        <button class="secondary-action" id="btnSecondaryAction" type="button"><span>+</span> New Folder</button>
-        <button class="primary-action" id="btnPrimaryAction" type="button"><span>+</span> New Note</button>
+        <button class="secondary-action" id="btnSecondaryAction" type="button">+ New Folder</button>
+        <button class="primary-action" id="btnPrimaryAction" type="button">+ New Note</button>
       </footer>
 
       <!-- Single & Multi-Select Action Bar -->
       <footer class="select-actions hidden" id="selectActions">
         <button class="sel-btn" id="selAllBtn" type="button">All</button>
-        <button class="sel-btn accent-fill" id="selActionsBtn" type="button">Actions</button>
         <button class="sel-btn" id="selMoveBtn" type="button">Move</button>
-        <button class="sel-btn" id="selExportBtn" type="button">Export</button>
+        <button class="sel-btn" id="selPrivateBtn" type="button">Space</button>
+        <button class="sel-btn accent-fill" id="selExportBtn" type="button">Export</button>
         <button class="sel-btn danger" id="selDeleteBtn" type="button">Delete</button>
         <button class="sel-btn" id="selCancelBtn" type="button">Done</button>
       </footer>
@@ -125,6 +132,7 @@
       <input class="title-input" id="noteTitle" maxlength="180" placeholder="Title" autocomplete="off">
       <div id="editorFeatureBar" class="editor-feature-bar hidden">
         <img id="editorFeaturePreview" alt="Feature image">
+        <span id="editorFeatureBadge" class="feature-auto-tag">Cover Image</span>
         <button class="meta-toggle" id="editorFeatureRemove" type="button">Remove Cover</button>
       </div>
 
@@ -134,7 +142,7 @@
 
       <div class="editor-foot">
         <span id="editorTimestamp">Created: --</span>
-        <span id="editorTapHint">Tap image to resize / position</span>
+        <span id="editorTapHint">Tap image or video layout pill to resize/align</span>
       </div>
 
       <!-- Thumb-Reachable Bottom Meta & Organization Strip -->
@@ -151,17 +159,21 @@
         <input class="meta-input" id="editorTags" maxlength="80" placeholder="Tags (a, b)">
       </div>
 
-      <!-- Bottom Formatting & Media Bar (Cam, Image, File FIRST with icons!) -->
+      <!-- Bottom Formatting & Media Bar (Cam, Video, Image, File FIRST with icons!) -->
       <div class="format-bar" id="editorFormatBar" aria-label="Media and Formatting">
         <button id="attachCamera" class="fmt-icon-btn" type="button" title="Camera Photo">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l1.5 2H13.5L15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4zm3 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>
           <span>Cam</span>
         </button>
+        <button id="attachVideo" class="fmt-icon-btn" type="button" title="Add Video">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8v8H5V8h10m1-2H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4V7a1 1 0 0 0-1-1z"/></svg>
+          <span>Vid</span>
+        </button>
         <button id="attachImage" class="fmt-icon-btn" type="button" title="Gallery Image">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm2 0v9l3.5-3.5L13 14l2.5-2.5L18 14V5H6zm2.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>
           <span>Img</span>
         </button>
-        <button id="attachFile" class="fmt-icon-btn" type="button" title="Attach File / Video">
+        <button id="attachFile" class="fmt-icon-btn" type="button" title="Attach File">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6.5l-7.8 7.8a2.5 2.5 0 1 0 3.5 3.5l7.8-7.8a4.5 4.5 0 1 0-6.4-6.4L5.8 11.4a6.5 6.5 0 1 0 9.2 9.2l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span>File</span>
         </button>
@@ -178,7 +190,7 @@
         <button id="shareCurrent" type="button" title="Share Text">&#8679;</button>
       </div>
 
-      <!-- Bottom Primary Controls: Export, More Actions, Lock, Save (Focus-Lock bar when locked) -->
+      <!-- Bottom Primary Controls: Export, Actions, Lock, Save (Focus-Lock bar when locked) -->
       <div class="editor-bottom-actions" id="editorBottomActions">
         <button class="ed-act-btn" id="exportCurrentBtn" type="button">Export</button>
         <button class="ed-act-btn" id="editorMoreActions" type="button">Actions</button>
@@ -186,7 +198,7 @@
         <button class="save-button ed-save-btn" id="saveNote" type="button">Save</button>
       </div>
       <div class="editor-bottom-actions hidden" id="editorLockedBar">
-        <button class="ed-act-btn" id="editorLockModeToggle" type="button">Mode: Write &amp; Read</button>
+        <button class="ed-act-btn" id="editorLockModeBadge" type="button">Mode</button>
         <button class="save-button ed-save-btn" id="editorLockedSave" type="button">Save</button>
         <button class="ed-act-btn active-lock-btn" id="editorUnlockBtn" type="button">&#128275; Unlock</button>
       </div>
@@ -195,7 +207,7 @@
 
   <!-- General Dialog Modal -->
   <div class="scrim hidden" id="dialogScrim">
-    <section class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <section class="dialog-card" id="dialogCard" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
       <div class="dialog-header-row">
         <div class="dialog-header-left">
           <span class="dialog-icon" id="dialogIcon">*</span>

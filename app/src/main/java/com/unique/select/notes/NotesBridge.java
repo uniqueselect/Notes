@@ -40,7 +40,7 @@ public final class NotesBridge {
     private static final String LOCK_PREFS = "unique_select_locks";
     private static final String DEFAULT_THEME_HEX = "#4F8EF7";
     private static final String[] SCOPES = {
-        "app", "whole", "std_whole",
+        "app", "whole", "std_whole", "notepad",
         "all", "articles", "drafts", "folders", "pinned", "hidden", "archived", "trash",
         "std_all", "std_articles", "std_drafts", "std_folders", "std_pinned", "std_hidden", "std_archived", "std_trash"
     };
@@ -95,7 +95,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.6.8")
+                    .put("versionName", "2.6.9")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -218,10 +218,12 @@ public final class NotesBridge {
 
     @JavascriptInterface
     public String setTheme(String theme) {
-        if (!"DARK".equals(theme) && !"LIGHT".equals(theme)) return errorJson(new IllegalArgumentException("Unsupported theme."));
+        if (!"DARK".equals(theme) && !"LIGHT".equals(theme) && !"GLASS".equals(theme)) {
+            return errorJson(new IllegalArgumentException("Unsupported theme."));
+        }
         activity.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE).edit().putString("theme", theme).apply();
         final boolean light = "LIGHT".equals(theme);
-        final int barColor = light ? Color.rgb(237, 241, 244) : Color.rgb(12, 15, 20);
+        final int barColor = light ? Color.rgb(235, 244, 252) : ("GLASS".equals(theme) ? Color.rgb(8, 22, 42) : Color.rgb(10, 17, 29));
         activity.runOnUiThread(new Runnable() {
             @Override public void run() { activity.setSystemBars(barColor, light); }
         });

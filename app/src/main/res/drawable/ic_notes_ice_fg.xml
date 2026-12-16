@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Frosted Ice Glass Notebook Body -->
+    <path
+        android:fillColor="#17385C"
+        android:pathData="M27,23c0,-3.9 3.1,-7 7,-7h40c3.9,0 7,3.1 7,7v62c0,3.9 -3.1,7 -7,7H34c-3.9,0 -7,-3.1 -7,-7V23z" />
+    <path
+        android:fillColor="#102744"
+        android:pathData="M29.5,24c0,-2.8 2.2,-5 5,-5h38.5c2.8,0 5,2.2 5,5v60c0,2.8 -2.2,5 -5,5H34.5c-2.8,0 -5,-2.2 -5,-5V24z" />
+    <!-- Luminous Ice-Blue Glass Spine -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M27,23c0,-3.9 3.1,-7 7,-7h8v76h-8c-3.9,0 -7,-3.1 -7,-7V23z" />
+    <!-- Specular Frosted Header Pill -->
+    <path
+        android:fillColor="#7DD3FC"
+        android:pathData="M48,29h23c2.2,0 4,1.8 4,4v3.5c0,2.2 -1.8,4 -4,4H48c-2.2,0 -4,-1.8 -4,-4V33c0,-2.2 1.8,-4 4,-4z" />
+    <!-- Clean Ice Lines -->
+    <path android:fillColor="#E0F2FE" android:pathData="M46,48.5h26v4H46z" />
+    <path android:fillColor="#BAE6FD" android:pathData="M46,58.5h23v4H46z" />
+    <path android:fillColor="#7DD3FC" android:pathData="M46,68.5h16v4H46z" />
+    <!-- Frosted Ice Cyan Pen Disc -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M65,73a11.5,11.5 0 1,0 23,0a11.5,11.5 0 1,0 -23,0" />
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M67.5,73a9,9 0 1,0 18,0a9,9 0 1,0 -18,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M72,77l7.5,-7.5 2.3,2.3 -7.5,7.5 -3.1,0.8z" />
+</vector>
