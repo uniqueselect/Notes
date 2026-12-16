@@ -34,15 +34,15 @@ import java.util.UUID;
 
 /** JavaScript-to-Android bridge for AES-256 Private Gate, per-section locks, notifications, PDF/MD & ZIP/7z export. */
 public final class NotesBridge {
-    private static final int MAX_ATTACHMENT_BYTES = WebAttachmentStorage.MAX_ATTACHMENT_BYTES;
-    private static final int MAX_BACKUP_BYTES = 128 * 1024 * 1024;
+    private static final long MAX_ATTACHMENT_BYTES = WebAttachmentStorage.MAX_ATTACHMENT_BYTES;
+    private static final long MAX_BACKUP_BYTES = Long.MAX_VALUE;
     private static final String SETTINGS_PREFS = "unique_select_settings";
     private static final String LOCK_PREFS = "unique_select_locks";
-    private static final String DEFAULT_THEME_HEX = "#4F8EF7";
+    private static final String DEFAULT_THEME_HEX = "#38BDF8";
     private static final String[] SCOPES = {
         "app", "whole", "std_whole", "notepad",
-        "all", "articles", "drafts", "folders", "pinned", "hidden", "archived", "trash",
-        "std_all", "std_articles", "std_drafts", "std_folders", "std_pinned", "std_hidden", "std_archived", "std_trash"
+        "all", "articles", "drafts", "folders", "pinned", "categories", "tags", "hidden", "archived", "trash",
+        "std_all", "std_articles", "std_drafts", "std_folders", "std_pinned", "std_categories", "std_tags", "std_hidden", "std_archived", "std_trash"
     };
 
     private final MainActivity activity;
@@ -95,7 +95,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.6.9")
+                    .put("versionName", "2.7.0")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -636,8 +636,8 @@ public final class NotesBridge {
             if (lower.endsWith(".zip")) return readZipAndRestoreAssets(temp, password);
             if (lower.endsWith(".7z")) return readSevenZip(temp, password);
             long length = temp.length();
-            if (length < 1 || length > MAX_BACKUP_BYTES) throw new IllegalArgumentException("Backup file is empty or too large.");
-            try (FileInputStream file = new FileInputStream(temp)) { return readUtf8(file, MAX_BACKUP_BYTES); }
+            if (length < 1) throw new IllegalArgumentException("Backup file is empty.");
+            try (FileInputStream file = new FileInputStream(temp)) { return readUtf8(file, 256 * 1024 * 1024); }
         } finally {
             temp.delete();
         }
@@ -729,6 +729,7 @@ public final class NotesBridge {
         synchronized (backupLock) { backupToken = UUID.randomUUID().toString(); backupPayload = content; return backupToken; }
     }
 
+    InputStream attachmentStream(String path) throws Exception { return WebAttachmentStorage.openPlainStream(activity, safeAttachmentPath(path)); }
     byte[] attachmentBytes(String path) throws Exception { return WebAttachmentStorage.readPlainBytes(activity, safeAttachmentPath(path)); }
     String safeAttachmentPathPublic(String path) throws Exception { return safeAttachmentPath(path); }
 

@@ -37,7 +37,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 /** Encrypted on-device storage for picked images and files (API 19-37). */
 final class WebAttachmentStorage {
-    static final int MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024;
+    static final long MAX_ATTACHMENT_BYTES = Long.MAX_VALUE;
     private static final String KEY_ALIAS = "unique-select-notes-web-v1";
     private static final String LEGACY_PREFS = "usn_legacy_vault";
     private static final String LEGACY_KEY_PREF = "k_v2";
@@ -101,7 +101,6 @@ final class WebAttachmentStorage {
         bitmap.recycle();
         if (!compressed) throw new IllegalStateException("Could not encode the selected image.");
         byte[] bytes = encoded.toByteArray();
-        if (bytes.length > MAX_ATTACHMENT_BYTES) throw new IllegalArgumentException("Attachments are limited to 64 MB.");
         File output = newAttachmentFile(context, prefix, png ? ".png" : ".jpg");
         try (ByteArrayInputStream source = new ByteArrayInputStream(bytes)) { encrypt(context, source, output); }
         catch (Exception error) { output.delete(); throw error; }
@@ -109,11 +108,44 @@ final class WebAttachmentStorage {
     }
 
     static String saveBytes(Context context, byte[] bytes, String prefix) throws Exception {
-        if (bytes == null || bytes.length > MAX_ATTACHMENT_BYTES) throw new IllegalArgumentException("Attachments are limited to 64 MB.");
+        if (bytes == null) throw new IllegalArgumentException("Attachment data is empty.");
         File output = newAttachmentFile(context, prefix, ".usnfile");
         try (ByteArrayInputStream source = new ByteArrayInputStream(bytes)) { encrypt(context, source, output); }
         catch (Exception error) { output.delete(); throw error; }
         return output.getAbsolutePath();
+    }
+
+    static InputStream openPlainStream(Context context, String path) throws Exception {
+        BufferedInputStream input = new BufferedInputStream(new FileInputStream(new File(path).getCanonicalFile()));
+        input.mark(MAGIC.length + 260 + IV_SIZE);
+        byte[] header = new byte[MAGIC.length];
+        int read = readSome(input, header);
+        if (read == MAGIC.length && sameBytes(MAGIC, header)) {
+            int aliasLength = input.read();
+            if (aliasLength < 1 || aliasLength > 255) { input.close(); throw new IllegalArgumentException("Attachment header is corrupt."); }
+            byte[] aliasBytes = new byte[aliasLength]; readFully(input, aliasBytes);
+            byte[] iv = new byte[IV_SIZE]; readFully(input, iv);
+            KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
+            SecretKey key = (SecretKey) store.getKey(new String(aliasBytes, StandardCharsets.UTF_8), null);
+            if (key == null) { input.close(); throw new IllegalStateException("The attachment encryption key is unavailable."); }
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            return new CipherInputStream(input, cipher);
+        }
+        if (read == MAGIC_APP_GCM.length && sameBytes(MAGIC_APP_GCM, header)) {
+            byte[] iv = new byte[IV_SIZE]; readFully(input, iv);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, legacyKey(context), new GCMParameterSpec(128, iv));
+            return new CipherInputStream(input, cipher);
+        }
+        if (read == MAGIC_LEGACY.length && sameBytes(MAGIC_LEGACY, header)) {
+            byte[] iv = new byte[CBC_IV_SIZE]; readFully(input, iv);
+            Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            cipher.init(Cipher.DECRYPT_MODE, legacyKey(context), new IvParameterSpec(iv));
+            return new CipherInputStream(input, cipher);
+        }
+        input.reset();
+        return input;
     }
 
     static byte[] readPlainBytes(Context context, String path) throws Exception {
@@ -160,7 +192,7 @@ final class WebAttachmentStorage {
                 byte[] alias = KEY_ALIAS.getBytes(StandardCharsets.UTF_8);
                 try (FileOutputStream raw = new FileOutputStream(destination)) {
                     raw.write(MAGIC); raw.write(alias.length); raw.write(alias); raw.write(ksCipher.getIV());
-                    try (CipherOutputStream encrypted = new CipherOutputStream(raw, ksCipher)) { copy(source, encrypted, MAX_ATTACHMENT_BYTES); }
+                    try (CipherOutputStream encrypted = new CipherOutputStream(raw, ksCipher)) { copy(source, encrypted); }
                 }
                 return;
             }
@@ -173,7 +205,7 @@ final class WebAttachmentStorage {
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
             try (FileOutputStream raw = new FileOutputStream(destination)) {
                 raw.write(MAGIC_APP_GCM); raw.write(iv);
-                try (CipherOutputStream encrypted = new CipherOutputStream(raw, cipher)) { copy(source, encrypted, MAX_ATTACHMENT_BYTES); }
+                try (CipherOutputStream encrypted = new CipherOutputStream(raw, cipher)) { copy(source, encrypted); }
             }
             return;
         }
@@ -183,7 +215,7 @@ final class WebAttachmentStorage {
         cipher.init(Cipher.ENCRYPT_MODE, key, new IvParameterSpec(iv));
         try (FileOutputStream raw = new FileOutputStream(destination)) {
             raw.write(MAGIC_LEGACY); raw.write(iv);
-            try (CipherOutputStream encrypted = new CipherOutputStream(raw, cipher)) { copy(source, encrypted, MAX_ATTACHMENT_BYTES); }
+            try (CipherOutputStream encrypted = new CipherOutputStream(raw, cipher)) { copy(source, encrypted); }
         }
     }
 
