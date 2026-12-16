@@ -40,9 +40,9 @@ public final class NotesBridge {
     private static final String LOCK_PREFS = "unique_select_locks";
     private static final String DEFAULT_THEME_HEX = "#4F8EF7";
     private static final String[] SCOPES = {
-        "app", "whole",
-        "all", "articles", "folders", "pinned", "hidden", "archived", "trash",
-        "std_all", "std_articles", "std_folders", "std_pinned", "std_hidden", "std_archived", "std_trash"
+        "app", "whole", "std_whole",
+        "all", "articles", "drafts", "folders", "pinned", "hidden", "archived", "trash",
+        "std_all", "std_articles", "std_drafts", "std_folders", "std_pinned", "std_hidden", "std_archived", "std_trash"
     };
 
     private final MainActivity activity;
@@ -95,7 +95,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.6.7")
+                    .put("versionName", "2.6.8")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -431,7 +431,10 @@ public final class NotesBridge {
                     JSONObject note = new JSONObject(noteJson);
                     File exportDir = new File(activity.getCacheDir(), "exports");
                     final File out = NoteDocumentExporter.exportNote(activity, note, format, fileName, exportDir);
-                    final String mime = "md".equalsIgnoreCase(format) ? "text/markdown" : "application/pdf";
+                    final String fmtLower = format == null ? "pdf" : format.toLowerCase();
+                    final String mime = "md".equals(fmtLower) ? "text/markdown"
+                            : ("html".equals(fmtLower) ? "text/html"
+                            : ("zip".equals(fmtLower) ? "application/zip" : "application/pdf"));
                     if ("save".equals(actionMode)) {
                         activity.runOnUiThread(new Runnable() {
                             @Override public void run() { activity.saveExportToDevice(out, mime); }
