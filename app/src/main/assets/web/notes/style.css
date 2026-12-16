@@ -280,12 +280,12 @@ button:active {
   padding-left: 8px;
 }
 
-/* Main Content Area (Flush right-edge sleek scrollbar with zero wasted padding) */
+/* Main Content Area (True-edge scrollbar with unmistakable Top/Bottom jump icons) */
 .content-area {
   -webkit-flex: 1 1 auto;
   flex: 1 1 auto;
   min-height: 0;
-  margin-right: -12px;
+  margin-right: -8px;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -308,16 +308,16 @@ button:active {
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  padding-right: 15px;
+  padding-right: 21px;
 }
 .grid-scroll-wrap::-webkit-scrollbar { width: 0; display: none; }
 
 .ice-scroll-rail {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 1px;
+  bottom: 1px;
   right: 1px;
-  width: 13px;
+  width: 17px;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -329,12 +329,12 @@ button:active {
 }
 .ice-scroll-rail.hidden { display: none; }
 .ice-jump-btn {
-  width: 13px;
-  height: 15px;
-  border-radius: 4px;
-  background: rgba(15, 36, 62, 0.45);
-  border: 0;
-  color: #bae6fd;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: rgba(15, 42, 74, 0.85);
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -343,10 +343,10 @@ button:active {
   justify-content: center;
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
-  opacity: 0.72;
+  opacity: 0.94;
 }
 .ice-jump-btn:active { opacity: 1; -webkit-transform: scale(0.9); transform: scale(0.9); }
-.ice-jump-btn svg { width: 10px; height: 10px; fill: currentColor; }
+.ice-jump-btn svg { width: 12px; height: 12px; fill: currentColor; }
 .ice-scrollbar {
   position: relative;
   -webkit-flex: 1 1 auto;
@@ -1027,12 +1027,16 @@ button:active {
 .segment {
   -webkit-flex: 1 1 0;
   flex: 1 1 0;
-  height: 36px;
+  height: 35px;
+  padding: 0 2px;
   border-radius: 9px;
   background: transparent;
   color: #8c98a9;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin: 0 1px;
   padding: 0 2px;
   white-space: nowrap;
@@ -2240,14 +2244,17 @@ body[data-theme="glass"] .cat-top-strip {
 body[data-theme="light"] .about-hero-title { color: #1b2932; }
 body[data-theme="light"] .crypto-address-text { color: #1b2932; }
 
-/* Searching mode: hide chrome so results fill the screen above the soft keyboard */
+/* Searching mode: keep search bar visible above keyboard, hide heavy chrome */
 body.searching .overview-card,
-body.searching .home-drawer,
+body.searching .filter-row,
+body.searching .icon-strip,
 body.searching .segmented,
 body.searching .bottom-actions,
 body.searching .select-actions {
   display: none !important;
 }
+body.searching .home-drawer .edge-handle { display: none !important; }
+body.searching .home-drawer .edge-body { display: block !important; border-top: 0; padding: 2px; }
 body.searching .topbar {
   height: 36px;
   margin-bottom: 4px;
@@ -2396,10 +2403,10 @@ body[data-theme="light"] .strip-icon-btn { background: #ffffff; border-color: #c
 }
 .text-float-bar button svg { width: 15px; height: 15px; fill: currentColor; }
 
-/* Sleek Draggable Home Slide Card */
+/* Sleek Blank Draggable Bottom Tool Desk */
 .home-drawer {
-  margin-bottom: 5px;
-  border-radius: 11px;
+  margin-bottom: 4px;
+  border-radius: 12px;
   background: rgba(15, 34, 58, 0.72);
   border: 1px solid rgba(125, 211, 252, 0.26);
   overflow: hidden;
@@ -2407,36 +2414,59 @@ body[data-theme="light"] .strip-icon-btn { background: #ffffff; border-color: #c
 }
 .edge-handle {
   width: 100%;
-  padding: 4px 8px 5px;
+  padding: 7px 10px;
   background: transparent;
   display: -webkit-flex;
   display: flex;
-  -webkit-flex-direction: column;
-  flex-direction: column;
   -webkit-align-items: center;
   align-items: center;
   -webkit-justify-content: center;
   justify-content: center;
 }
 .edge-grip {
-  width: 34px;
-  height: 3px;
+  width: 44px;
+  height: 4px;
   border-radius: 99px;
-  background: rgba(186, 230, 253, 0.65);
-  margin-bottom: 2px;
-}
-.edge-handle-label {
-  font-size: 9px;
-  font-weight: 700;
-  color: #bae6fd;
-  letter-spacing: 0.3px;
+  background: rgba(186, 230, 253, 0.72);
 }
 .edge-body {
-  padding: 4px 6px 6px;
+  padding: 4px 7px 7px;
   border-top: 1px solid rgba(125, 211, 252, 0.16);
+  max-height: 58vh;
+  overflow-y: auto;
 }
-.home-drawer .filter-row { margin-bottom: 5px; }
-.home-drawer .icon-strip { margin-bottom: 0; }
+.home-drawer .filter-row { margin-bottom: 6px; }
+.home-drawer .icon-strip { margin-bottom: 6px; }
+.home-drawer .toolbar { margin-bottom: 6px; }
+.home-drawer .segmented { margin-bottom: 6px; }
+.home-drawer .bottom-actions { margin-bottom: 0; }
+.lock-rst-pill {
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+.lock-rst-pill svg { width: 13px; height: 13px; fill: currentColor; }
+.license-pre {
+  white-space: pre-wrap;
+  font-size: 9.5px;
+  line-height: 1.48;
+  color: #cbd5e1;
+  background: rgba(10, 18, 30, 0.65);
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  border-radius: 10px;
+  padding: 10px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+body[data-theme="light"] .license-pre { background: #f8fafc; color: #1e293b; border-color: #cbd5e1; }
+.ed-hdr-icon.active {
+  border-color: #7dd3fc !important;
+  background: rgba(56, 189, 248, 0.28) !important;
+  color: #ffffff !important;
+}
 body[data-theme="light"] .home-drawer { background: #ffffff; border-color: #cbd5e1; }
 body[data-theme="light"] .edge-handle-label { color: #0369a1; }
 body[data-theme="light"] .edge-grip { background: rgba(2, 132, 199, 0.45); }

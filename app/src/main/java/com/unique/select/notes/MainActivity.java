@@ -19,6 +19,8 @@ import android.os.CancellationSignal;
 import android.provider.MediaStore;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -63,6 +65,7 @@ public final class MainActivity extends Activity {
     private boolean internalActivityPending;
     private boolean wasInBackground;
     private volatile boolean biometricPromptActive;
+    private boolean fullscreenEnabled;
     private File pendingSaveFile;
     private String pendingAttachmentPath;
     private File cameraCaptureFile;
@@ -173,6 +176,45 @@ public final class MainActivity extends Activity {
                     w.getDecorView().setSystemUiVisibility(flags);
                 }
             } catch (Exception ignored) { }
+        }
+    }
+
+    void setFullscreen(final boolean enabled) {
+        fullscreenEnabled = enabled;
+        try {
+            Window w = getWindow();
+            if (enabled) w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            else w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController wic = w.getInsetsController();
+                if (wic != null) {
+                    if (enabled) {
+                        wic.hide(WindowInsets.Type.statusBars());
+                        wic.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    } else {
+                        wic.show(WindowInsets.Type.statusBars());
+                    }
+                }
+            } else {
+                int flags = w.getDecorView().getSystemUiVisibility();
+                if (enabled) {
+                    flags |= View.SYSTEM_UI_FLAG_FULLSCREEN;
+                    if (Build.VERSION.SDK_INT >= 19) flags |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                } else {
+                    flags &= ~View.SYSTEM_UI_FLAG_FULLSCREEN;
+                    if (Build.VERSION.SDK_INT >= 19) flags &= ~View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                }
+                w.getDecorView().setSystemUiVisibility(flags);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && fullscreenEnabled) {
+            setFullscreen(true);
         }
     }
 

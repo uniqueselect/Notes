@@ -95,7 +95,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.7.3")
+                    .put("versionName", "2.7.4")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -230,6 +230,13 @@ public final class NotesBridge {
             @Override public void run() { activity.setSystemBars(barColor, light); }
         });
         return okJson();
+    }
+
+    @JavascriptInterface
+    public void setFullscreen(final boolean enabled) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { activity.setFullscreen(enabled); }
+        });
     }
 
     @JavascriptInterface

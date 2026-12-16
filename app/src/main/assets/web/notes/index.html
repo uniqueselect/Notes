@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.7.3</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.7.4</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -62,13 +62,11 @@
     <!-- Scrollable Cards Area with Frosted Scrollbar -->
     <section class="content-area" id="contentArea" aria-live="polite"></section>
 
-    <!-- Minimal Sleek Bottom Dock (All Options Inside Draggable Slide Card) -->
+    <!-- Minimal Sleek Bottom Dock (Blank Slide-Up Tool Desk Containing All Bottom Controls) -->
     <div class="bottom-dock" id="bottomDock">
-      <!-- Sleek Slide / Drag Card for Filters, Categories, Tags, Filter, Actions, Lock & Refresh -->
       <div class="home-drawer" id="homeDrawer">
-        <button class="edge-handle" id="homeHandleBtn" type="button" aria-expanded="false">
+        <button class="edge-handle" id="homeHandleBtn" type="button" aria-expanded="false" aria-label="Toggle tools desk">
           <span class="edge-grip"></span>
-          <span class="edge-handle-label" id="homeHandleLabel">&#9652; Filters &middot; Categories &middot; Tags &middot; Tools</span>
         </button>
         <div class="edge-body hidden" id="homeDrawerBody">
           <!-- Core Section Filter Chips (Long-press any chip for Private) -->
@@ -80,7 +78,7 @@
             <button class="filter-chip" data-filter="trash" type="button"><span data-i18n="trash">Trash</span> <b id="countTrash">0</b></button>
           </div>
 
-          <!-- Minimal Icon-Only Dock Strip (Categories, Tags, Filter, Actions, Lock, Refresh beside Lock) -->
+          <!-- Minimal Icon-Only Dock Strip (Categories, Tags, Filter, Actions, Lock, Refresh) -->
           <div class="icon-strip" id="homeIconStrip">
             <button class="strip-icon-btn" id="btnCatSection" type="button" title="Categories (Long-press for Private)" aria-label="Categories">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l-5.5 9h11L12 2zm0 3.84L13.93 9h-3.87L12 5.84zM17.5 13c-2.49 0-4.5 2.01-4.5 4.5s2.01 4.5 4.5 4.5 4.5-2.01 4.5-4.5-2.01-4.5-4.5-4.5zm0 7a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5zM3 21.5h8v-8H3v8zm2-6h4v4H5v-4z"/></svg>
@@ -101,48 +99,50 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
             </button>
           </div>
+
+          <!-- Full-Size Google-Style Search Bar with Attached Global Box & Section Scope -->
+          <section class="toolbar" id="toolbar">
+            <div class="search-box search-full">
+              <button id="universalSearchBtn" class="search-global-box" type="button" title="Toggle Global Search (All Sections)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.81 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.07 16zm2.95-8H5.07a7.99 7.99 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.02 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/></svg>
+              </button>
+              <input id="searchInput" type="search" placeholder="Search" autocomplete="off">
+              <button id="clearSearch" class="clear-search hidden" type="button" aria-label="Clear search">&times;</button>
+              <select id="searchScopeSel" class="search-scope-sel" aria-label="Search scope" title="Search in specific section">
+                <option value="current">Current</option>
+                <option value="notes">Notes</option>
+                <option value="articles">Articles</option>
+                <option value="pinned">Pinned</option>
+                <option value="folders">Folders</option>
+                <option value="files">Files</option>
+                <option value="drafts">Drafts</option>
+                <option value="categories">Categories</option>
+                <option value="tags">Tags</option>
+                <option value="hidden">Hidden</option>
+                <option value="archived">Archive</option>
+                <option value="trash">Trash</option>
+              </select>
+            </div>
+            <button id="searchDoneBtn" class="tool-btn hidden" type="button">Done</button>
+          </section>
+
+          <!-- 6 Segmented Bottom Tabs (Notes, Articles, Pinned, Folders, Files, Settings) -->
+          <nav class="segmented" aria-label="Main sections">
+            <button class="segment active" data-view="notes" type="button">Notes</button>
+            <button class="segment" data-view="articles" type="button">Articles</button>
+            <button class="segment" data-view="pinned" type="button">Pinned</button>
+            <button class="segment" data-view="folders" type="button">Folders</button>
+            <button class="segment" data-view="files" type="button">Files</button>
+            <button class="segment" data-view="more" type="button">Settings</button>
+          </nav>
+
+          <!-- Balanced Bottom Action Bar -->
+          <footer class="bottom-actions" id="bottomActions">
+            <button class="secondary-action" id="btnSecondaryAction" type="button">+ New Folder</button>
+            <button class="primary-action" id="btnPrimaryAction" type="button">+ New Note</button>
+          </footer>
         </div>
       </div>
-
-      <!-- Full-Size Google-Style Search Bar with Attached Global Box & Section Scope -->
-      <section class="toolbar" id="toolbar">
-        <div class="search-box search-full">
-          <button id="universalSearchBtn" class="search-global-box" type="button" title="Toggle Global Search (All Sections)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.81 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.07 16zm2.95-8H5.07a7.99 7.99 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.02 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/></svg>
-          </button>
-          <input id="searchInput" type="search" placeholder="Search" autocomplete="off">
-          <button id="clearSearch" class="clear-search hidden" type="button" aria-label="Clear search">&times;</button>
-          <select id="searchScopeSel" class="search-scope-sel" aria-label="Search scope" title="Search in specific section">
-            <option value="current">Current</option>
-            <option value="notes">Notes</option>
-            <option value="articles">Articles</option>
-            <option value="drafts">Drafts</option>
-            <option value="pinned">Pinned</option>
-            <option value="folders">Folders</option>
-            <option value="categories">Categories</option>
-            <option value="tags">Tags</option>
-            <option value="hidden">Hidden</option>
-            <option value="archived">Archive</option>
-            <option value="trash">Trash</option>
-          </select>
-        </div>
-        <button id="searchDoneBtn" class="tool-btn hidden" type="button">Done</button>
-      </section>
-
-      <!-- 5 Segmented Bottom Tabs -->
-      <nav class="segmented" aria-label="Main sections">
-        <button class="segment active" data-view="notes" type="button">Notes</button>
-        <button class="segment" data-view="articles" type="button">Articles</button>
-        <button class="segment" data-view="pinned" type="button">Pinned</button>
-        <button class="segment" data-view="folders" type="button">Folders</button>
-        <button class="segment" data-view="more" type="button">Settings</button>
-      </nav>
-
-      <!-- Balanced Bottom Action Bar -->
-      <footer class="bottom-actions" id="bottomActions">
-        <button class="secondary-action" id="btnSecondaryAction" type="button">+ New Folder</button>
-        <button class="primary-action" id="btnPrimaryAction" type="button">+ New Note</button>
-      </footer>
 
       <!-- Auto-Appearing Multi/Single-Select Bar (Actions lives in persistent hamburger menu) -->
       <footer class="select-actions hidden" id="selectActions">
@@ -165,6 +165,9 @@
           <h2 id="editorHeading">New note</h2>
         </div>
         <div class="editor-hdr-icons">
+          <button class="ed-hdr-icon" id="editorFullscreenBtn" type="button" title="Fullscreen (Hide Status Bar)" aria-label="Fullscreen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+          </button>
           <button class="ed-hdr-icon" id="exportCurrentBtn" type="button" title="Export Document" aria-label="Export">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
           </button>
@@ -220,15 +223,15 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6.5l-7.8 7.8a2.5 2.5 0 1 0 3.5 3.5l7.8-7.8a4.5 4.5 0 1 0-6.4-6.4L5.8 11.4a6.5 6.5 0 1 0 9.2 9.2l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </button>
         <button data-command="bold" type="button" title="Bold" aria-label="Bold"><b>B</b></button>
+        <button id="insertLink" class="fmt-icon-btn" type="button" title="Hyperlink" aria-label="Hyperlink">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
+        </button>
+        <button data-command="insertOrderedList" type="button" title="Numbered list" aria-label="Numbers">1.</button>
         <button data-command="italic" type="button" title="Italic" aria-label="Italic"><i>I</i></button>
         <button data-command="underline" type="button" title="Underline" aria-label="Underline"><u>U</u></button>
         <button data-command="strikeThrough" type="button" title="Strikethrough" aria-label="Strike"><s>S</s></button>
         <button data-command="formatBlock" data-value="H2" type="button" title="Heading" aria-label="Heading">H</button>
         <button data-command="insertUnorderedList" type="button" title="Bullet list" aria-label="Bullets">&bull;</button>
-        <button data-command="insertOrderedList" type="button" title="Numbered list" aria-label="Numbers">1.</button>
-        <button id="insertLink" class="fmt-icon-btn" type="button" title="Hyperlink" aria-label="Hyperlink">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
-        </button>
       </div>
 
       <!-- Bottom Balanced Action Icons Row: Standard/Private, Pin, Timer, Ambience, Cover, Refresh, Lock, ..., Save -->
