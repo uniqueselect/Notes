@@ -25,9 +25,9 @@ import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * AES-256 Private Space Access Gate Lock (seals & decrypts the Private Space access token on entry)
- * plus read-only migration helper for legacy 2.6.5 private_vault.usnvault files.
- * Private Space notes, folders, and files remain fast & unencrypted while the gate itself uses AES-256.
+ * Resilient AES-256 Private Space Access Gate Lock.
+ * Tries AndroidKeyStore AES-256-GCM first and automatically falls back to app-private AES-256-GCM/CBC
+ * if an OEM Keystore is unavailable or invalidated, preventing "Keystore operation failed" errors.
  */
 final class PrivateVaultStorage {
     private static final String GATE_FILE = "private_gate.usnlock";
@@ -37,16 +37,12 @@ final class PrivateVaultStorage {
     private static final String LEGACY_KEY = "pv_k1";
     private static final byte[] MAGIC_GCM = "USNPV1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MAGIC_CBC = "USNPV2".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC_APP_GCM = "USNPV3".getBytes(StandardCharsets.US_ASCII);
 
     private PrivateVaultStorage() { }
 
-    static File gateFile(Context context) {
-        return new File(context.getFilesDir(), GATE_FILE);
-    }
-
-    static File legacyVaultFile(Context context) {
-        return new File(context.getFilesDir(), LEGACY_VAULT_FILE);
-    }
+    static File gateFile(Context context) { return new File(context.getFilesDir(), GATE_FILE); }
+    static File legacyVaultFile(Context context) { return new File(context.getFilesDir(), LEGACY_VAULT_FILE); }
 
     static boolean hasLegacyVault(Context context) {
         File f = legacyVaultFile(context);
@@ -60,15 +56,29 @@ final class PrivateVaultStorage {
 
     static void sealAccessGate(Context context, String tokenJson) throws Exception {
         byte[] plain = (tokenJson == null ? "{\"gate\":\"unlocked\"}" : tokenJson).getBytes(StandardCharsets.UTF_8);
-        encryptToFile(context, gateFile(context), plain);
+        try {
+            encryptWithKeyStore(context, gateFile(context), plain);
+        } catch (Exception ksError) {
+            clearKeyStoreAlias();
+            encryptWithAppKey(context, gateFile(context), plain);
+        }
     }
 
     static String openAccessGate(Context context) throws Exception {
         File gf = gateFile(context);
         if (!gf.isFile()) {
-            sealAccessGate(context, "{\"gate\":\"usn-private-266\",\"ts\":" + System.currentTimeMillis() + "}");
+            sealAccessGate(context, "{\"gate\":\"usn-private-267\",\"ts\":" + System.currentTimeMillis() + "}");
         }
-        return decryptFromFile(context, gf);
+        try {
+            return decryptFromFile(context, gf);
+        } catch (Exception brokenGateOrKeystore) {
+            // OEM Keystore invalidated or unreadable: reseal cleanly with resilient AES-256 app key
+            clearKeyStoreAlias();
+            if (gf.exists()) gf.delete();
+            String fresh = "{\"gate\":\"usn-private-267\",\"ts\":" + System.currentTimeMillis() + "}";
+            encryptWithAppKey(context, gf, fresh.getBytes(StandardCharsets.UTF_8));
+            return decryptFromFile(context, gf);
+        }
     }
 
     static String loadLegacyVault(Context context) throws Exception {
@@ -77,16 +87,52 @@ final class PrivateVaultStorage {
         return decryptFromFile(context, target);
     }
 
-    private static void encryptToFile(Context context, File target, byte[] plain) throws Exception {
+    private static void clearKeyStoreAlias() {
+        try {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS);
+        } catch (Exception ignored) { }
+    }
+
+    private static void encryptWithKeyStore(Context context, File target, byte[] plain) throws Exception {
+        if (Build.VERSION.SDK_INT < 23) {
+            encryptWithAppKey(context, target, plain);
+            return;
+        }
         File tmp = new File(context.getFilesDir(), target.getName() + ".tmp");
         try {
-            if (Build.VERSION.SDK_INT >= 23) {
-                SecretKey key = getOrCreateApi23Key();
+            SecretKey key = getOrCreateApi23Key();
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            byte[] iv = cipher.getIV();
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(MAGIC_GCM);
+                fos.write(iv.length);
+                fos.write(iv);
+                try (CipherOutputStream cos = new CipherOutputStream(fos, cipher)) {
+                    cos.write(plain);
+                }
+            }
+            if (target.exists()) target.delete();
+            if (!tmp.renameTo(target)) throw new IllegalStateException("Could not write gate file.");
+        } catch (Exception e) {
+            tmp.delete();
+            throw e;
+        }
+    }
+
+    private static void encryptWithAppKey(Context context, File target, byte[] plain) throws Exception {
+        File tmp = new File(context.getFilesDir(), target.getName() + ".tmp");
+        try {
+            SecretKey key = getOrCreateAppAesKey(context);
+            if (Build.VERSION.SDK_INT >= 21) {
+                byte[] iv = new byte[12];
+                new SecureRandom().nextBytes(iv);
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                cipher.init(Cipher.ENCRYPT_MODE, key);
-                byte[] iv = cipher.getIV();
+                cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
                 try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                    fos.write(MAGIC_GCM);
+                    fos.write(MAGIC_APP_GCM);
                     fos.write(iv.length);
                     fos.write(iv);
                     try (CipherOutputStream cos = new CipherOutputStream(fos, cipher)) {
@@ -94,7 +140,6 @@ final class PrivateVaultStorage {
                     }
                 }
             } else {
-                SecretKey key = getOrCreateLegacyKey(context);
                 byte[] iv = new byte[16];
                 new SecureRandom().nextBytes(iv);
                 Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
@@ -133,11 +178,20 @@ final class PrivateVaultStorage {
                 cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
                 return readStreamUtf8(new CipherInputStream(fis, cipher));
             }
+            if (same(magic, MAGIC_APP_GCM)) {
+                int ivLen = fis.read();
+                if (ivLen < 8 || ivLen > 32) throw new IllegalStateException("Private gate IV invalid.");
+                byte[] iv = new byte[ivLen];
+                if (readFully(fis, iv) != ivLen) throw new IllegalStateException("Private gate truncated.");
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, getOrCreateAppAesKey(context), new GCMParameterSpec(128, iv));
+                return readStreamUtf8(new CipherInputStream(fis, cipher));
+            }
             if (same(magic, MAGIC_CBC)) {
                 byte[] iv = new byte[16];
                 if (readFully(fis, iv) != 16) throw new IllegalStateException("Private gate truncated.");
                 Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-                cipher.init(Cipher.DECRYPT_MODE, getOrCreateLegacyKey(context), new IvParameterSpec(iv));
+                cipher.init(Cipher.DECRYPT_MODE, getOrCreateAppAesKey(context), new IvParameterSpec(iv));
                 return readStreamUtf8(new CipherInputStream(fis, cipher));
             }
             throw new IllegalStateException("Unsupported gate format.");
@@ -158,14 +212,14 @@ final class PrivateVaultStorage {
         return gen.generateKey();
     }
 
-    private static SecretKey getOrCreateLegacyKey(Context context) {
+    private static SecretKey getOrCreateAppAesKey(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE);
         String enc = prefs.getString(LEGACY_KEY, null);
         byte[] raw;
         if (enc == null) {
             raw = new byte[32];
             new SecureRandom().nextBytes(raw);
-            prefs.edit().putString(LEGACY_KEY, Base64.encodeToString(raw, Base64.NO_WRAP)).apply();
+            prefs.edit().putString(LEGACY_KEY, Base64.encodeToString(raw, Base64.NO_WRAP)).commit();
         } else {
             raw = Base64.decode(enc, Base64.NO_WRAP);
         }

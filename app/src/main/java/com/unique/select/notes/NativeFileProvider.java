@@ -20,8 +20,17 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Process-local, read-only content URIs for decrypted attachment and backup cache files. */
 public final class NativeFileProvider extends ContentProvider {
     private static final Map<String, File> EXPOSED = new ConcurrentHashMap<>();
+    private static final Map<String, Boolean> WRITABLE = new ConcurrentHashMap<>();
 
     static Uri expose(Context context, File file) throws IOException {
+        return exposeInternal(context, file, false);
+    }
+
+    static Uri exposeWritable(Context context, File file) throws IOException {
+        return exposeInternal(context, file, true);
+    }
+
+    private static Uri exposeInternal(Context context, File file, boolean writable) throws IOException {
         File canonical = file.getCanonicalFile();
         File cache = context.getCacheDir().getCanonicalFile();
         if (!canonical.getPath().startsWith(cache.getPath() + File.separator)) {
@@ -29,6 +38,7 @@ public final class NativeFileProvider extends ContentProvider {
         }
         String id = UUID.randomUUID().toString();
         EXPOSED.put(id, canonical);
+        if (writable) WRITABLE.put(id, Boolean.TRUE);
         return Uri.parse("content://" + context.getPackageName() + ".files/" + id);
     }
 
@@ -40,6 +50,12 @@ public final class NativeFileProvider extends ContentProvider {
         return type == null ? "application/octet-stream" : type;
     }
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        String id = uri.getLastPathSegment();
+        boolean canWrite = id != null && Boolean.TRUE.equals(WRITABLE.get(id));
+        if (canWrite && mode != null && (mode.contains("w") || mode.contains("rw"))) {
+            File file = findAny(uri);
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE | ParcelFileDescriptor.MODE_CREATE);
+        }
         if (!"r".equals(mode)) throw new FileNotFoundException("This file is read-only.");
         File file = find(uri);
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
@@ -64,6 +80,13 @@ public final class NativeFileProvider extends ContentProvider {
         String id = uri.getLastPathSegment();
         File file = id == null ? null : EXPOSED.get(id);
         if (file == null || !file.isFile()) throw new IllegalArgumentException("Shared file is no longer available.");
+        return file;
+    }
+
+    private File findAny(Uri uri) {
+        String id = uri.getLastPathSegment();
+        File file = id == null ? null : EXPOSED.get(id);
+        if (file == null) throw new IllegalArgumentException("Target file is no longer available.");
         return file;
     }
 }

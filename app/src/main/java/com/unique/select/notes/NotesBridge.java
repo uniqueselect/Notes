@@ -39,7 +39,11 @@ public final class NotesBridge {
     private static final String SETTINGS_PREFS = "unique_select_settings";
     private static final String LOCK_PREFS = "unique_select_locks";
     private static final String DEFAULT_THEME_HEX = "#4F8EF7";
-    private static final String[] SCOPES = {"app", "whole", "all", "folders", "pinned", "hidden", "archived", "trash"};
+    private static final String[] SCOPES = {
+        "app", "whole",
+        "all", "articles", "folders", "pinned", "hidden", "archived", "trash",
+        "std_all", "std_articles", "std_folders", "std_pinned", "std_hidden", "std_archived", "std_trash"
+    };
 
     private final MainActivity activity;
     private final Object backupLock = new Object();
@@ -64,6 +68,13 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
+    public void chooseCameraImage(final String kind) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { activity.chooseCameraImage(kind); }
+        });
+    }
+
+    @JavascriptInterface
     public void chooseBackup(final String password) {
         activity.runOnUiThread(new Runnable() {
             @Override public void run() { activity.chooseBackup(password); }
@@ -84,7 +95,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.6.6")
+                    .put("versionName", "2.6.7")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -379,6 +390,37 @@ public final class NotesBridge {
     }
 
     // ---- Note Document Export (.pdf / .md with embedded images) ----
+
+    @JavascriptInterface
+    public void exportTextFile(final String text, final String fileName, final String actionMode) {
+        activity.fileExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String safe = (fileName == null || fileName.trim().isEmpty()) ? "notes-list" : fileName.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "_").trim();
+                    if (!safe.toLowerCase().endsWith(".txt")) safe += ".txt";
+                    File exportDir = new File(activity.getCacheDir(), "exports");
+                    exportDir.mkdirs();
+                    final File out = new File(exportDir, safe);
+                    try (Writer w = new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8)) {
+                        w.write(text == null ? "" : text);
+                    }
+                    if ("save".equals(actionMode)) {
+                        activity.runOnUiThread(new Runnable() {
+                            @Override public void run() { activity.saveExportToDevice(out, "text/plain"); }
+                        });
+                    } else {
+                        shareFiles(Collections.singletonList(out), "text/plain");
+                    }
+                    String resultJson = new JSONObject().put("ok", true).put("name", out.getName()).toString();
+                    activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(resultJson) + ")");
+                } catch (Exception error) {
+                    String errJson = errorJson(error);
+                    activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(errJson) + ")");
+                }
+            }
+        });
+    }
 
     @JavascriptInterface
     public void exportNoteDocument(final String noteJson, final String format, final String fileName, final String actionMode) {

@@ -10,12 +10,12 @@
 </head>
 <body>
   <div class="app-shell" id="appShell" data-view="notes">
-    <!-- Compact Top Bar (No redundant # button) -->
+    <!-- Compact Top Bar -->
     <header class="topbar">
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name">NOTES <b id="appVersionBadge">2.6.6</b></div>
+          <div class="brand-name">NOTES <b id="appVersionBadge">2.6.7</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -38,13 +38,14 @@
       </div>
       <div class="overview-bottom">
         <div class="stat-block"><strong id="statNotes">0</strong><span>NOTES</span></div>
+        <div class="stat-block"><strong id="statArticles">0</strong><span>ARTICLES</span></div>
         <div class="stat-block"><strong id="statFolders">0</strong><span>FOLDERS</span></div>
         <div class="stat-block"><strong id="statFiles">0</strong><span>FILES</span></div>
         <div class="overview-hint"><span id="overviewHint">Long-press tabs for Private</span></div>
       </div>
     </section>
 
-    <!-- One-Glance Main Grid (Expands during search above keyboard) -->
+    <!-- One-Glance Main Grid -->
     <section class="content-area" id="contentArea" aria-live="polite"></section>
 
     <!-- Bottom Thumb-Reachable Dock -->
@@ -56,30 +57,32 @@
         <button class="pager-arrow" id="pageNext" aria-label="Next page">&#8250;</button>
       </div>
 
-      <!-- Filter Chips (Long-press any chip for its individual Private Space) -->
+      <!-- Filter Chips (Long-press any chip for its Private Space) -->
       <div class="filter-row" id="filterRow">
         <button class="filter-chip active" data-filter="all">All <b id="countAll">0</b></button>
-        <button class="filter-chip" data-filter="pinned">Pinned <b id="countPinned">0</b></button>
         <button class="filter-chip" data-filter="hidden">Hidden <b id="countHidden">0</b></button>
         <button class="filter-chip" data-filter="archived">Archive <b id="countArchived">0</b></button>
         <button class="filter-chip" data-filter="trash">Trash <b id="countTrash">0</b></button>
       </div>
 
-      <!-- Search + Sort + Select / Search Done -->
+      <!-- Search + Universal Search Toggle + Sort/Filter + Select -->
       <section class="toolbar" id="toolbar">
         <label class="search-box">
           <span class="search-icon">&#8981;</span>
-          <input id="searchInput" type="search" placeholder="Search notes &amp; files" autocomplete="off">
+          <input id="searchInput" type="search" placeholder="Search" autocomplete="off">
           <button id="clearSearch" class="clear-search hidden" type="button" aria-label="Clear search">&times;</button>
         </label>
+        <button id="universalSearchBtn" class="tool-btn" type="button" title="Search everywhere in active space">Global</button>
         <button id="searchDoneBtn" class="tool-btn hidden" type="button">Done</button>
-        <button id="sortButton" class="tool-btn" type="button" title="Sort items"><span id="sortLabel">Recent</span></button>
+        <button id="sortButton" class="tool-btn" type="button" title="Sort &amp; Filter"><span id="sortLabel">Latest</span></button>
         <button id="selectToggleBtn" class="tool-btn" type="button" title="Multi-select">Select</button>
       </section>
 
-      <!-- Segmented Navigation Tabs (Long-press Notes/Folders for Whole Private Space) -->
+      <!-- 5 Segmented Bottom Tabs (Notes, Articles, Pinned, Folders, Settings) -->
       <nav class="segmented" aria-label="Main sections">
         <button class="segment active" data-view="notes" type="button">Notes</button>
+        <button class="segment" data-view="articles" type="button">Articles</button>
+        <button class="segment" data-view="pinned" type="button">Pinned</button>
         <button class="segment" data-view="folders" type="button">Folders</button>
         <button class="segment" data-view="more" type="button">Settings</button>
       </nav>
@@ -102,21 +105,24 @@
     </div>
   </div>
 
-  <!-- Note Rich-Text Editor Modal -->
+  <!-- Note / Article Rich-Text Editor Modal (Tools at Bottom!) -->
   <div class="scrim hidden" id="editorScrim">
-    <section class="editor-panel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
+    <section class="editor-panel" id="editorPanel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
       <header class="editor-header">
-        <button class="text-button" id="editorCancel" type="button">Cancel</button>
-        <div class="editor-heading-wrap"><div class="eyebrow">NOTE EDITOR</div><h2 id="editorHeading">New note</h2></div>
-        <button class="save-button" id="saveNote" type="button">Save</button>
+        <button class="text-button" id="editorCancel" type="button">Back</button>
+        <div class="editor-heading-wrap"><div class="eyebrow" id="editorKindLabel">NOTE EDITOR</div><h2 id="editorHeading">New note</h2></div>
+        <div class="editor-head-right">
+          <button class="meta-toggle" id="editorPadLock" type="button" title="Lock Notepad for distraction-free reading">Lock</button>
+          <button class="save-button" id="saveNote" type="button">Save</button>
+        </div>
       </header>
-      <div class="editor-meta">
+      <div class="editor-meta" id="editorMeta1">
         <select id="editorFolder" aria-label="Folder"><option value="">No folder</option></select>
         <button class="meta-toggle" id="editorPin" type="button">Pin</button>
         <button class="meta-toggle" id="editorPrivate" type="button">Normal</button>
         <button class="meta-toggle" id="editorTimer" type="button">Timer</button>
       </div>
-      <div class="editor-meta editor-meta-2">
+      <div class="editor-meta editor-meta-2" id="editorMeta2">
         <button class="meta-toggle" id="editorFeatureBtn" type="button">Cover</button>
         <input class="meta-input-num" id="editorAssignNum" type="number" min="1" placeholder="# No." title="Assigned Count">
         <input class="meta-input" id="editorCategory" maxlength="32" placeholder="Category">
@@ -126,26 +132,27 @@
         <img id="editorFeaturePreview" alt="Feature image">
         <button class="meta-toggle" id="editorFeatureRemove" type="button">Remove Cover</button>
       </div>
-      <input class="title-input" id="noteTitle" maxlength="180" placeholder="Note title" autocomplete="off">
-      <div class="format-bar" aria-label="Text formatting">
+      <input class="title-input" id="noteTitle" maxlength="180" placeholder="Title" autocomplete="off">
+      <div class="editor-scroll">
+        <div class="rich-editor" id="noteContent" contenteditable="true" data-placeholder="Write here..."></div>
+      </div>
+      <!-- Bottom Thumb-Reachable Formatting, Camera, Gallery & Export Bar -->
+      <div class="format-bar" id="editorFormatBar" aria-label="Formatting and Media">
         <button data-command="bold" type="button" title="Bold"><b>B</b></button>
         <button data-command="italic" type="button" title="Italic"><i>I</i></button>
         <button data-command="underline" type="button" title="Underline"><u>U</u></button>
         <button data-command="strikeThrough" type="button" title="Strikethrough"><s>S</s></button>
-        <span class="format-divider"></span>
         <button data-command="formatBlock" data-value="H2" type="button" title="Heading">H</button>
         <button data-command="formatBlock" data-value="BLOCKQUOTE" type="button" title="Quote">&ldquo;</button>
         <button data-command="insertUnorderedList" type="button" title="Bullet list">&bull;</button>
         <button data-command="insertOrderedList" type="button" title="Numbered list">1.</button>
         <span class="format-divider"></span>
         <button id="insertLink" type="button" title="Link">&#8599;</button>
-        <button id="attachImage" type="button" title="Insert Article Image">&#9635;</button>
-        <button id="attachFile" type="button" title="Attach File">&#8613;</button>
-        <button id="exportCurrentBtn" type="button" title="Export PDF / MD">PDF/MD</button>
+        <button id="attachCamera" type="button" title="Camera Photo">Cam</button>
+        <button id="attachImage" type="button" title="Gallery Image">Img</button>
+        <button id="attachFile" type="button" title="Attach File">File</button>
+        <button id="exportCurrentBtn" type="button" title="Export PDF / MD">PDF</button>
         <button id="shareCurrent" type="button" title="Share">&#8679;</button>
-      </div>
-      <div class="editor-scroll">
-        <div class="rich-editor" id="noteContent" contenteditable="true" data-placeholder="Write your note..."></div>
       </div>
       <div class="editor-foot"><span id="editorTimestamp">Created: --</span><span id="editorCount">0 chars</span></div>
     </section>

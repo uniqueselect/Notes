@@ -16,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.provider.MediaStore;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -49,6 +50,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_DEVICE_CREDENTIAL = 4304;
     private static final int REQUEST_SAVE_ATTACHMENT = 4305;
     private static final int REQUEST_NOTIF_PERM = 4306;
+    private static final int REQUEST_CAMERA = 4307;
 
     private static volatile WeakReference<MainActivity> liveRef = new WeakReference<>(null);
 
@@ -63,6 +65,7 @@ public final class MainActivity extends Activity {
     private volatile boolean biometricPromptActive;
     private File pendingSaveFile;
     private String pendingAttachmentPath;
+    private File cameraCaptureFile;
 
     static void notifyLiveUpdate(String script) {
         MainActivity act = liveRef.get();
@@ -194,7 +197,7 @@ public final class MainActivity extends Activity {
 
     void chooseAttachment(String kind) {
         pickerKind = kind == null ? "image" : kind;
-        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind);
+        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "feature".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
         picker.setType(isImage ? "image/*" : "*/*");
         if ("folder-file".equals(pickerKind) || "file".equals(pickerKind)) {
@@ -203,6 +206,23 @@ public final class MainActivity extends Activity {
         picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         internalActivityPending = true;
         startActivityForResult(picker, REQUEST_ATTACHMENT);
+    }
+
+    void chooseCameraImage(String kind) {
+        pickerKind = kind == null ? "image" : kind;
+        try {
+            File dir = new File(getCacheDir(), "camera");
+            dir.mkdirs();
+            cameraCaptureFile = new File(dir, "cam-" + System.currentTimeMillis() + ".jpg");
+            Uri outUri = NativeFileProvider.exposeWritable(this, cameraCaptureFile);
+            Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            cam.putExtra(MediaStore.EXTRA_OUTPUT, outUri);
+            cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            internalActivityPending = true;
+            startActivityForResult(cam, REQUEST_CAMERA);
+        } catch (Exception e) {
+            evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote("Camera unavailable on this device.") + ")");
+        }
     }
 
     void chooseBackup(String password) {
@@ -425,6 +445,29 @@ public final class MainActivity extends Activity {
                         evalJs("window.onNativeToast&&window.onNativeToast(" + JSONObject.quote("File saved to device.") + ")");
                     } catch (Exception error) {
                         evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote(message(error)) + ")");
+                    }
+                }
+            });
+            return;
+        }
+        if (requestCode == REQUEST_CAMERA) {
+            final File photo = cameraCaptureFile;
+            cameraCaptureFile = null;
+            final String kind = pickerKind;
+            if (resultCode != RESULT_OK || photo == null || !photo.isFile() || photo.length() == 0) {
+                if (photo != null) photo.delete();
+                return;
+            }
+            fileExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String output = bridge.savePickedAttachment(kind, Uri.fromFile(photo)).toString();
+                        evalJs("window.onNativeAttachment&&window.onNativeAttachment(" + JSONObject.quote(output) + ")");
+                    } catch (Exception error) {
+                        evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote(message(error)) + ")");
+                    } finally {
+                        photo.delete();
                     }
                 }
             });

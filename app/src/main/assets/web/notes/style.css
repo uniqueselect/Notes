@@ -234,8 +234,8 @@ button {
   display: flex;
   -webkit-flex-direction: column;
   flex-direction: column;
-  min-width: 50px;
-  padding: 0 11px;
+  min-width: 42px;
+  padding: 0 8px;
   border-right: 1px solid #283344;
 }
 .stat-block:first-child { padding-left: 0; }
@@ -731,15 +731,16 @@ button {
 
 .tool-btn {
   height: 37px;
-  min-width: 62px;
-  padding: 0 11px;
-  margin-left: 7px;
+  min-width: 50px;
+  padding: 0 8px;
+  margin-left: 5px;
   border: 1px solid #283143;
   border-radius: 10px;
   background: #141822;
   color: #b4bfd0;
   font-size: 10px;
   font-weight: 700;
+  white-space: nowrap;
 }
 .tool-btn.active {
   border-color: #4F8EF7;
@@ -760,13 +761,15 @@ button {
 .segment {
   -webkit-flex: 1 1 0;
   flex: 1 1 0;
-  height: 38px;
+  height: 36px;
   border-radius: 9px;
   background: transparent;
   color: #8c98a9;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  margin: 0 2px;
+  margin: 0 1px;
+  padding: 0 2px;
+  white-space: nowrap;
 }
 .segment:first-child { margin-left: 0; }
 .segment:last-child { margin-right: 0; }
@@ -937,26 +940,150 @@ button {
 }
 .title-input::placeholder { color: #586577; }
 
+.editor-head-right {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+.editor-head-right .save-button { margin-left: 6px; }
+.editor-locked .editor-meta,
+.editor-locked .editor-feature-bar,
+.editor-locked .format-bar {
+  display: none !important;
+}
 .format-bar {
-  height: 36px;
+  height: 40px;
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
-  border-bottom: 1px solid #252e39;
+  border-top: 1px solid #252e39;
+  background: #131923;
   overflow-x: auto;
+  padding: 2px 0;
 }
 .format-bar button {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  min-width: 30px;
+  height: 31px;
+  padding: 0 6px;
+  margin: 0 1px;
+  border-radius: 7px;
   background: transparent;
-  color: #a9b5c4;
-  font-size: 12px;
+  color: #b5c1d1;
+  font-size: 11px;
+  font-weight: 700;
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
+}
+.format-bar button:active {
+  background: #243042;
+}
+/* Compact Zero-Scroll 2-Column Locks Grid */
+.lock-tabs {
+  display: -webkit-flex;
+  display: flex;
+  background: #10151d;
+  border: 1px solid #293446;
+  border-radius: 9px;
+  padding: 2px;
+  margin: 6px 0;
+}
+.lock-tab-btn {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  height: 29px;
+  border-radius: 7px;
+  background: transparent;
+  color: #8c9ab0;
+  font-size: 10px;
+  font-weight: 700;
+}
+.lock-tab-btn.active {
+  background: rgba(79, 142, 247, 0.22);
+  color: #e6efff;
+}
+.lock-grid-2 {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  margin: 0 -3px;
+}
+.lock-tile {
+  width: calc(50% - 6px);
+  margin: 3px;
+  padding: 6px 7px;
+  border: 1px solid #283345;
+  border-radius: 9px;
+  background: #121821;
+}
+.lock-tile-top {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  color: #e1e8f2;
+}
+.lock-tile-btns {
+  display: -webkit-flex;
+  display: flex;
+  margin-top: 4px;
+}
+.lock-key-pill {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid #35507a;
+  background: #162338;
+  color: #9ec3ff;
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lock-rst-pill {
+  height: 22px;
+  padding: 0 6px;
+  margin-left: 4px;
+  border-radius: 6px;
+  background: #2f2027;
+  color: #f3a6ae;
+  font-size: 9px;
+  font-weight: 700;
+}
+.mini-pill-row {
+  display: -webkit-flex;
+  display: flex;
+  margin: 0 -3px 6px;
+}
+.mini-pill-row button, .mini-pill-row select {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  height: 31px;
+  margin: 0 3px;
+  border-radius: 8px;
+  border: 1px solid #2b3749;
+  background: #121821;
+  color: #cfd9e6;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 6px;
+}
+.mini-pill-row button.on {
+  border-color: #4F8EF7;
+  background: rgba(79, 142, 247, 0.2);
+  color: #e8f1ff;
 }
 .format-divider { height: 15px; width: 1px; background: #313a48; margin: 0 3px; }
 

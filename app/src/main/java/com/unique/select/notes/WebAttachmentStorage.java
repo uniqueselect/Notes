@@ -43,6 +43,7 @@ final class WebAttachmentStorage {
     private static final String LEGACY_KEY_PREF = "k_v2";
     private static final byte[] MAGIC = "USNWEB1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MAGIC_LEGACY = "USNWEB2".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC_APP_GCM = "USNWEB3".getBytes(StandardCharsets.US_ASCII);
     private static final int IV_SIZE = 12;
     private static final int CBC_IV_SIZE = 16;
 
@@ -147,17 +148,35 @@ final class WebAttachmentStorage {
 
     private static void encrypt(Context context, InputStream source, File destination) throws Exception {
         if (Build.VERSION.SDK_INT >= 23) {
-            SecretKey key = writeKeyApi23();
+            Cipher ksCipher = null;
+            try {
+                SecretKey key = writeKeyApi23();
+                ksCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                ksCipher.init(Cipher.ENCRYPT_MODE, key);
+            } catch (Exception ignored) {
+                ksCipher = null;
+            }
+            if (ksCipher != null) {
+                byte[] alias = KEY_ALIAS.getBytes(StandardCharsets.UTF_8);
+                try (FileOutputStream raw = new FileOutputStream(destination)) {
+                    raw.write(MAGIC); raw.write(alias.length); raw.write(alias); raw.write(ksCipher.getIV());
+                    try (CipherOutputStream encrypted = new CipherOutputStream(raw, ksCipher)) { copy(source, encrypted, MAX_ATTACHMENT_BYTES); }
+                }
+                return;
+            }
+        }
+        SecretKey key = legacyKey(context);
+        if (Build.VERSION.SDK_INT >= 21) {
+            byte[] iv = new byte[IV_SIZE];
+            new SecureRandom().nextBytes(iv);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, key);
-            byte[] alias = KEY_ALIAS.getBytes(StandardCharsets.UTF_8);
+            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
             try (FileOutputStream raw = new FileOutputStream(destination)) {
-                raw.write(MAGIC); raw.write(alias.length); raw.write(alias); raw.write(cipher.getIV());
+                raw.write(MAGIC_APP_GCM); raw.write(iv);
                 try (CipherOutputStream encrypted = new CipherOutputStream(raw, cipher)) { copy(source, encrypted, MAX_ATTACHMENT_BYTES); }
             }
             return;
         }
-        SecretKey key = legacyKey(context);
         byte[] iv = new byte[CBC_IV_SIZE];
         new SecureRandom().nextBytes(iv);
         Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
@@ -183,6 +202,13 @@ final class WebAttachmentStorage {
                 if (key == null) throw new IllegalStateException("The attachment encryption key is unavailable.");
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+                try (CipherInputStream clear = new CipherInputStream(input, cipher)) { copy(clear, destination); }
+                return;
+            }
+            if (read == MAGIC_APP_GCM.length && sameBytes(MAGIC_APP_GCM, header)) {
+                byte[] iv = new byte[IV_SIZE]; readFully(input, iv);
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, legacyKey(context), new GCMParameterSpec(128, iv));
                 try (CipherInputStream clear = new CipherInputStream(input, cipher)) { copy(clear, destination); }
                 return;
             }
