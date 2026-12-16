@@ -280,11 +280,12 @@ button:active {
   padding-left: 8px;
 }
 
-/* Main Content Area (Scrollable grid with sleek Frosted Ice-Blue draggable scrollbar) */
+/* Main Content Area (Flush right-edge sleek scrollbar with zero wasted padding) */
 .content-area {
   -webkit-flex: 1 1 auto;
   flex: 1 1 auto;
   min-height: 0;
+  margin-right: -12px;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -307,7 +308,7 @@ button:active {
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  padding-right: 22px;
+  padding-right: 15px;
 }
 .grid-scroll-wrap::-webkit-scrollbar { width: 0; display: none; }
 
@@ -315,8 +316,8 @@ button:active {
   position: absolute;
   top: 0;
   bottom: 0;
-  right: 0;
-  width: 20px;
+  right: 1px;
+  width: 13px;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -328,11 +329,11 @@ button:active {
 }
 .ice-scroll-rail.hidden { display: none; }
 .ice-jump-btn {
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  background: rgba(15, 36, 62, 0.65);
-  border: 1px solid rgba(125, 211, 252, 0.35);
+  width: 13px;
+  height: 15px;
+  border-radius: 4px;
+  background: rgba(15, 36, 62, 0.45);
+  border: 0;
   color: #bae6fd;
   display: -webkit-flex;
   display: flex;
@@ -342,10 +343,10 @@ button:active {
   justify-content: center;
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
-  opacity: 0.78;
+  opacity: 0.72;
 }
-.ice-jump-btn:active { opacity: 1; -webkit-transform: scale(0.92); transform: scale(0.92); }
-.ice-jump-btn svg { width: 11px; height: 11px; fill: currentColor; }
+.ice-jump-btn:active { opacity: 1; -webkit-transform: scale(0.9); transform: scale(0.9); }
+.ice-jump-btn svg { width: 10px; height: 10px; fill: currentColor; }
 .ice-scrollbar {
   position: relative;
   -webkit-flex: 1 1 auto;
@@ -2146,76 +2147,67 @@ body[data-theme="light"] .cat-top-strip {
 body[data-theme="light"] .format-bar button { color: #2b3a47; }
 body[data-theme="light"] .format-bar .fmt-icon-btn { background: #e8f3fc; border-color: #bae6fd; color: #0c4a6e; }
 
-/* Distinct Themes: FROST (Ice Blue Frost) vs GLASS (Actual Refractive Liquid Glass) */
+/* Fast 60fps Themes: FROST (Ice Blue Frost) & GLASS (Instant Specular Liquid Glass) */
 body[data-theme="frost"] {
   background: radial-gradient(circle at 12% 8%, #103258 0%, #07192e 55%, #04101f 100%);
   color: #e6f3ff;
 }
-body[data-theme="frost"] .glass-bg-orb {
-  opacity: 0.72;
-  filter: blur(22px);
-}
+body[data-theme="frost"] .glass-bg-orb { opacity: 0.7; }
 body[data-theme="frost"] .orb-1 {
   width: 240px; height: 240px; top: -40px; left: -40px;
-  background: radial-gradient(circle, rgba(125, 211, 252, 0.36), rgba(56, 189, 248, 0.08) 68%, transparent);
+  background: radial-gradient(circle, rgba(125, 211, 252, 0.34), rgba(56, 189, 248, 0.08) 55%, transparent 72%);
 }
 body[data-theme="frost"] .orb-2 {
   width: 260px; height: 260px; bottom: -50px; right: -40px;
-  background: radial-gradient(circle, rgba(186, 230, 253, 0.28), rgba(14, 165, 233, 0.06) 68%, transparent);
+  background: radial-gradient(circle, rgba(186, 230, 253, 0.24), rgba(14, 165, 233, 0.05) 55%, transparent 72%);
 }
 body[data-theme="frost"] .overview-card,
 body[data-theme="frost"] .note-card,
 body[data-theme="frost"] .folder-card,
 body[data-theme="frost"] .more-card,
-body[data-theme="frost"] .dialog-card,
-body[data-theme="frost"] .editor-panel,
 body[data-theme="frost"] .strip-icon-btn,
 body[data-theme="frost"] .filter-chip,
 body[data-theme="frost"] .search-box,
 body[data-theme="frost"] .segmented,
 body[data-theme="frost"] .secondary-action,
 body[data-theme="frost"] .sel-btn,
-body[data-theme="frost"] .empty-state,
-body[data-theme="frost"] .essentials-grid {
-  background: rgba(14, 48, 86, 0.56) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+body[data-theme="frost"] .empty-state {
+  background: rgba(14, 48, 86, 0.62) !important;
   border-color: rgba(125, 211, 252, 0.34) !important;
-  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.26), 0 8px 24px rgba(2, 12, 27, 0.4);
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.26), 0 6px 18px rgba(2, 12, 27, 0.35);
 }
-body[data-theme="frost"] .scrim {
-  background: rgba(4, 14, 28, 0.62);
+body[data-theme="frost"] .dialog-card,
+body[data-theme="frost"] .editor-panel,
+body[data-theme="frost"] .home-drawer {
+  background: rgba(12, 42, 76, 0.86) !important;
+  border-color: rgba(125, 211, 252, 0.36) !important;
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
+body[data-theme="frost"] .scrim { background: rgba(4, 14, 28, 0.72); }
 
-/* Actual Apple iOS-26 Style Refractive Liquid Glass Theme */
+/* Zero-Lag Refractive Specular Liquid Glass (GPU-fast gradients + bevel reflections, no scrolling blur lag) */
 body[data-theme="glass"] {
-  background: radial-gradient(ellipse at 20% 10%, #242b3d 0%, #090b10 48%, #161b26 100%);
+  background: radial-gradient(ellipse at 20% 10%, #242d42 0%, #090b10 48%, #151b28 100%);
   color: #ffffff;
 }
-body[data-theme="glass"] .glass-bg-orb {
-  opacity: 0.92;
-  filter: blur(28px);
-}
+body[data-theme="glass"] .glass-bg-orb { opacity: 0.88; }
 body[data-theme="glass"] .orb-1 {
   width: 280px; height: 280px; top: -50px; left: -60px;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.28), rgba(147, 197, 253, 0.16) 58%, transparent 74%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.24), rgba(147, 197, 253, 0.14) 52%, transparent 72%);
 }
 body[data-theme="glass"] .orb-2 {
   width: 310px; height: 310px; bottom: -60px; right: -50px;
-  background: radial-gradient(circle, rgba(244, 244, 245, 0.22), rgba(196, 181, 253, 0.14) 58%, transparent 74%);
+  background: radial-gradient(circle, rgba(244, 244, 245, 0.20), rgba(196, 181, 253, 0.12) 52%, transparent 72%);
 }
 body[data-theme="glass"] .orb-3 {
   width: 230px; height: 230px; top: 38%; left: 26%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.16), rgba(103, 232, 249, 0.08) 55%, transparent 74%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.14), rgba(103, 232, 249, 0.06) 52%, transparent 72%);
 }
 body[data-theme="glass"] .overview-card,
 body[data-theme="glass"] .note-card,
 body[data-theme="glass"] .folder-card,
 body[data-theme="glass"] .more-card,
-body[data-theme="glass"] .dialog-card,
-body[data-theme="glass"] .editor-panel,
 body[data-theme="glass"] .strip-icon-btn,
 body[data-theme="glass"] .filter-chip,
 body[data-theme="glass"] .search-box,
@@ -2224,23 +2216,22 @@ body[data-theme="glass"] .segmented,
 body[data-theme="glass"] .secondary-action,
 body[data-theme="glass"] .sel-btn,
 body[data-theme="glass"] .empty-state,
-body[data-theme="glass"] .essentials-grid,
-body[data-theme="glass"] .ed-act-btn,
+body[data-theme="glass"] .ed-icon-pill,
 body[data-theme="glass"] .meta-toggle {
-  background: linear-gradient(142deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 46%, rgba(255, 255, 255, 0.12) 100%) !important;
-  -webkit-backdrop-filter: blur(34px) saturate(215%) brightness(1.07);
-  backdrop-filter: blur(34px) saturate(215%) brightness(1.07);
-  border: 1px solid rgba(255, 255, 255, 0.36) !important;
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.65),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.14),
-    0 12px 32px rgba(0, 0, 0, 0.42);
+  background: linear-gradient(142deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.12) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.58), inset 0 -1px 1px rgba(255, 255, 255, 0.14), 0 8px 22px rgba(0, 0, 0, 0.36);
 }
-body[data-theme="glass"] .scrim {
-  background: rgba(5, 7, 11, 0.50);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+body[data-theme="glass"] .dialog-card,
+body[data-theme="glass"] .editor-panel,
+body[data-theme="glass"] .home-drawer {
+  background: linear-gradient(155deg, rgba(36, 42, 56, 0.90) 0%, rgba(16, 20, 30, 0.88) 60%, rgba(28, 34, 48, 0.92) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.52), 0 14px 36px rgba(0, 0, 0, 0.45);
 }
+body[data-theme="glass"] .scrim { background: rgba(5, 7, 11, 0.62); }
 body[data-theme="glass"] .cat-top-strip {
   background: linear-gradient(90deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.08));
   border-bottom-color: rgba(255, 255, 255, 0.30);
@@ -2251,8 +2242,7 @@ body[data-theme="light"] .crypto-address-text { color: #1b2932; }
 
 /* Searching mode: hide chrome so results fill the screen above the soft keyboard */
 body.searching .overview-card,
-body.searching .filter-row,
-body.searching .icon-strip,
+body.searching .home-drawer,
 body.searching .segmented,
 body.searching .bottom-actions,
 body.searching .select-actions {
@@ -2406,32 +2396,106 @@ body[data-theme="light"] .strip-icon-btn { background: #ffffff; border-color: #c
 }
 .text-float-bar button svg { width: 15px; height: 15px; fill: currentColor; }
 
-/* Single-Glance Balanced Format & Media Grid in Notepad */
-.essentials-grid {
+/* Sleek Draggable Home Slide Card */
+.home-drawer {
+  margin-bottom: 5px;
+  border-radius: 11px;
+  background: rgba(15, 34, 58, 0.72);
+  border: 1px solid rgba(125, 211, 252, 0.26);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.edge-handle {
+  width: 100%;
+  padding: 4px 8px 5px;
+  background: transparent;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+.edge-grip {
+  width: 34px;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(186, 230, 253, 0.65);
+  margin-bottom: 2px;
+}
+.edge-handle-label {
+  font-size: 9px;
+  font-weight: 700;
+  color: #bae6fd;
+  letter-spacing: 0.3px;
+}
+.edge-body {
+  padding: 4px 6px 6px;
+  border-top: 1px solid rgba(125, 211, 252, 0.16);
+}
+.home-drawer .filter-row { margin-bottom: 5px; }
+.home-drawer .icon-strip { margin-bottom: 0; }
+body[data-theme="light"] .home-drawer { background: #ffffff; border-color: #cbd5e1; }
+body[data-theme="light"] .edge-handle-label { color: #0369a1; }
+body[data-theme="light"] .edge-grip { background: rgba(2, 132, 199, 0.45); }
+
+/* Borderless Slideable Media & Format Icons Rail in Notepad */
+.essentials-rail {
+  height: 44px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid rgba(125, 211, 252, 0.14) !important;
+  padding: 3px 0 !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+}
+.essentials-rail::-webkit-scrollbar { height: 0; display: none; }
+.essentials-rail button {
+  min-width: 40px !important;
   height: 38px !important;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  border-radius: 10px;
-  border: 1px solid rgba(125, 211, 252, 0.2);
-  margin-bottom: 4px;
-  padding: 2px 3px !important;
-  overflow-x: hidden !important;
+  padding: 0 6px !important;
+  margin: 0 2px !important;
+  border: 0 !important;
+  background: transparent !important;
+  border-radius: 10px !important;
+  font-size: 14px !important;
+  color: #cce3f9 !important;
 }
-.essentials-grid button {
-  -webkit-flex: 1 1 0 !important;
-  flex: 1 1 0 !important;
-  min-width: 0 !important;
-  height: 32px !important;
-  padding: 0 !important;
-  margin: 0 1.5px !important;
-  font-size: 11px !important;
+.essentials-rail button:active,
+.essentials-rail button.active {
+  background: rgba(56, 189, 248, 0.22) !important;
+  color: #ffffff !important;
 }
-.essentials-grid .fmt-icon-btn svg {
-  width: 14px;
-  height: 14px;
+.essentials-rail .fmt-icon-btn svg {
+  width: 19px;
+  height: 19px;
   margin-right: 0 !important;
 }
-.ed-act-btn.icon-act {
+
+/* Well-Balanced Notepad Bottom Icons Row (Space, Pin, Timer, Ambience, Cover, Refresh, Lock, ..., Save) */
+.editor-bottom-icons {
+  height: 44px !important;
+  padding-top: 4px !important;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+}
+.ed-icon-pill {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  margin: 0 1.5px;
+  border-radius: 9px;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  background: rgba(20, 34, 54, 0.85);
+  color: #bae6fd;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -2439,15 +2503,38 @@ body[data-theme="light"] .strip-icon-btn { background: #ffffff; border-color: #c
   -webkit-justify-content: center;
   justify-content: center;
 }
-.ed-act-btn.icon-act svg {
-  width: 15px;
-  height: 15px;
-  fill: currentColor;
-  margin-right: 5px;
+.ed-icon-pill svg { width: 17px; height: 17px; fill: currentColor; }
+.ed-icon-pill.active {
+  border-color: #7dd3fc !important;
+  background: rgba(56, 189, 248, 0.28) !important;
+  color: #ffffff !important;
 }
+.ed-icon-pill.priv-on {
+  border-color: #f59e0b !important;
+  background: rgba(245, 158, 11, 0.24) !important;
+  color: #ffd99b !important;
+}
+.ed-save-icon {
+  -webkit-flex: 1.25 1 0;
+  flex: 1.25 1 0;
+  height: 36px !important;
+  margin-left: 2px;
+  padding: 0 !important;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+.ed-save-icon svg { width: 19px; height: 19px; fill: currentColor; }
+.editor-locked .essentials-rail,
+.editor-locked .editor-bottom-icons { display: none !important; }
+body[data-theme="light"] .essentials-rail button { color: #1e3a5f !important; }
+body[data-theme="light"] .ed-icon-pill { background: #ffffff; border-color: #cbd5e1; color: #0369a1; }
 body[data-theme="light"] .desc-input { color: #0369a1; border-bottom-color: #cbd5e1; }
 body[data-theme="light"] .ed-hdr-icon { background: #ffffff; border-color: #cbd5e1; color: #0369a1; }
-body[data-theme="light"] .ice-jump-btn { background: #e8f3fc; border-color: #bae6fd; color: #0369a1; }
+body[data-theme="light"] .ice-jump-btn { background: #e8f3fc; color: #0369a1; }
 body[data-theme="light"] .pinned-group-head { background: #e8f3fc; border-color: #bae6fd; color: #075985; }
 body[data-theme="light"] .pinned-group-head b { color: #0c4a6e; }
 
