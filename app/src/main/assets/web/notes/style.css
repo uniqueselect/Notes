@@ -2009,21 +2009,26 @@ body[data-theme="light"] .cat-top-strip {
 body[data-theme="light"] .format-bar button { color: #2b3a47; }
 body[data-theme="light"] .format-bar .fmt-icon-btn { background: #e8f3fc; border-color: #bae6fd; color: #0c4a6e; }
 
-/* Liquid Glass (Frosted Ice Blue) Theme */
+/* Actual Apple/iOS-style Refractive Liquid Glass Theme */
 body[data-theme="glass"] {
-  background: linear-gradient(155deg, #061326 0%, #0d2444 48%, #07192f 100%);
-  color: #eaf6ff;
+  background: radial-gradient(circle at 18% 12%, #1d2233 0%, #0a0c12 52%, #121722 100%);
+  color: #f8fafc;
 }
 body[data-theme="glass"] .glass-bg-orb {
-  opacity: 0.72;
+  opacity: 0.78;
+  filter: blur(26px);
 }
 body[data-theme="glass"] .orb-1 {
-  width: 280px; height: 280px; top: -60px; left: -60px;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.42), transparent 70%);
+  width: 260px; height: 260px; top: -40px; left: -50px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.22), rgba(148, 163, 184, 0.08) 65%, transparent 75%);
 }
 body[data-theme="glass"] .orb-2 {
-  width: 300px; height: 300px; bottom: -70px; right: -50px;
-  background: radial-gradient(circle, rgba(125, 211, 252, 0.34), transparent 70%);
+  width: 290px; height: 290px; bottom: -50px; right: -40px;
+  background: radial-gradient(circle, rgba(226, 232, 240, 0.18), rgba(96, 165, 250, 0.08) 65%, transparent 75%);
+}
+body[data-theme="glass"] .orb-3 {
+  width: 200px; height: 200px; top: 42%; left: 32%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.12), transparent 72%);
 }
 body[data-theme="glass"] .overview-card,
 body[data-theme="glass"] .note-card,
@@ -2031,31 +2036,39 @@ body[data-theme="glass"] .folder-card,
 body[data-theme="glass"] .more-card,
 body[data-theme="glass"] .dialog-card,
 body[data-theme="glass"] .editor-panel,
-body[data-theme="glass"] .util-btn,
+body[data-theme="glass"] .edge-drawer,
+body[data-theme="glass"] .strip-icon-btn,
 body[data-theme="glass"] .filter-chip,
 body[data-theme="glass"] .search-box,
 body[data-theme="glass"] .tool-btn,
 body[data-theme="glass"] .segmented,
 body[data-theme="glass"] .secondary-action,
 body[data-theme="glass"] .sel-btn,
-body[data-theme="glass"] .empty-state {
-  background: rgba(16, 40, 72, 0.48) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  backdrop-filter: blur(18px) saturate(165%);
-  border-color: rgba(186, 230, 253, 0.32) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 22px rgba(2, 10, 24, 0.32);
+body[data-theme="glass"] .empty-state,
+body[data-theme="glass"] .essentials-bar {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.11) 100%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.30) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.42), inset 0 -1px 1px rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.36);
 }
 body[data-theme="glass"] .scrim {
-  background: rgba(3, 12, 24, 0.62);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  background: rgba(6, 8, 12, 0.56);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+body[data-theme="glass"] .cat-top-strip {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.07));
+  border-bottom-color: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
 }
 body[data-theme="light"] .about-hero-title { color: #1b2932; }
 body[data-theme="light"] .crypto-address-text { color: #1b2932; }
 
 /* Searching mode: hide chrome so results fill the screen above the soft keyboard */
 body.searching .overview-card,
-body.searching .edge-drawer,
+body.searching .filter-row,
+body.searching .icon-strip,
 body.searching .segmented,
 body.searching .bottom-actions,
 body.searching .select-actions {
@@ -2095,7 +2108,131 @@ body[data-theme="light"] .bg-media-scrim {
   background: rgba(236, 245, 253, 0.68);
 }
 
-/* Minimal Icon-Only Square Toolbar Buttons */
+/* Full-Width Search Bar with Attached Global Box & Section Dropdown */
+.search-full {
+  padding: 0 4px 0 0 !important;
+  height: 39px !important;
+}
+.search-global-box {
+  width: 38px;
+  height: 100%;
+  margin-right: 7px;
+  background: rgba(56, 189, 248, 0.10);
+  border-right: 1px solid rgba(125, 211, 252, 0.22);
+  border-top-left-radius: 9px;
+  border-bottom-left-radius: 9px;
+  color: #88a4c2;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+.search-global-box svg { width: 17px; height: 17px; fill: currentColor; }
+.search-global-box.active {
+  background: rgba(56, 189, 248, 0.28);
+  color: #ffffff;
+  border-right-color: #7dd3fc;
+}
+.search-scope-sel {
+  max-width: 84px;
+  height: 27px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 7px;
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  background: rgba(18, 32, 52, 0.85);
+  color: #bae6fd;
+  font-size: 9px;
+  font-weight: 700;
+  outline: 0;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+.search-scope-sel:disabled { opacity: 0.45; }
+body[data-theme="light"] .search-global-box { background: #e8f3fc; color: #0369a1; border-right-color: #bae6fd; }
+body[data-theme="light"] .search-scope-sel { background: #f0f8ff; color: #0c4a6e; border-color: #bae6fd; }
+
+/* Minimal Icon-Only Dock Strip */
+.icon-strip {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.strip-icon-btn {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  height: 34px;
+  margin: 0 3px;
+  border-radius: 9px;
+  background: rgba(18, 31, 48, 0.9);
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  color: #bae6fd;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+.strip-icon-btn:first-child { margin-left: 0; }
+.strip-icon-btn:last-child { margin-right: 0; }
+.strip-icon-btn svg { width: 17px; height: 17px; fill: currentColor; }
+.strip-icon-btn.active { border-color: #7dd3fc; background: rgba(56, 189, 248, 0.24); color: #ffffff; }
+.strip-icon-btn.priv-sec { border-style: dashed; border-color: #f6c478 !important; color: #ffd99b !important; }
+body[data-theme="light"] .strip-icon-btn { background: #ffffff; border-color: #cbd5e1; color: #0369a1; }
+
+/* Floating Selection Bubble inside Notepad */
+.text-float-bar {
+  position: fixed;
+  z-index: 45;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(15, 32, 56, 0.86));
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.text-float-bar button {
+  min-width: 34px;
+  height: 32px;
+  margin: 0 2px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+.text-float-bar button svg { width: 15px; height: 15px; fill: currentColor; }
+
+/* Scroll-safe More Tools Edge Drawer inside Notepad */
+.editor-edge-drawer {
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  margin-bottom: 5px;
+}
+.editor-edge-drawer .edge-body {
+  max-height: 42vh;
+  overflow-y: auto;
+}
+.essentials-bar .fmt-icon-btn svg { margin-right: 0; }
 .tool-btn.icon-sq {
   min-width: 37px;
   width: 37px;

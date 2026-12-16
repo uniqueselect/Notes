@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Custom Background Ambience Layer (Image / Muted Video / Scheduled Song) -->
+  <!-- Background Ambience Layer (Mutually Exclusive Image OR Video + Optional Song) -->
   <div class="bg-media-layer hidden" id="bgMediaLayer" aria-hidden="true">
     <img id="bgImageEl" class="bg-media-el hidden" alt="">
     <video id="bgVideoEl" class="bg-media-el hidden" autoplay loop muted playsinline></video>
@@ -17,8 +17,10 @@
   </div>
   <audio id="bgAudioEl" loop></audio>
 
+  <!-- Liquid Glass Ambient Caustics -->
   <div class="glass-bg-orb orb-1" aria-hidden="true"></div>
   <div class="glass-bg-orb orb-2" aria-hidden="true"></div>
+  <div class="glass-bg-orb orb-3" aria-hidden="true"></div>
 
   <div class="app-shell" id="appShell" data-view="notes">
     <!-- Minimal Clean Top Bar -->
@@ -26,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.7.0</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.7.1</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -53,73 +55,70 @@
         <div class="stat-block"><strong id="statDrafts">0</strong><span id="lblStatDrafts">DRAFTS</span></div>
         <div class="stat-block"><strong id="statFolders">0</strong><span id="lblStatFolders">FOLDERS</span></div>
         <div class="stat-block"><strong id="statFiles">0</strong><span id="lblStatFiles">FILES</span></div>
-        <div class="overview-hint"><span id="overviewHint">Long-press tabs for Private</span></div>
+        <div class="overview-hint"><span id="overviewHint">Long-press tabs or cards</span></div>
       </div>
     </section>
 
-    <!-- Scrollable Cards Area with Frosted Ice-Blue Draggable Scrollbar -->
+    <!-- Scrollable Cards Area with Frosted Scrollbar -->
     <section class="content-area" id="contentArea" aria-live="polite"></section>
 
-    <!-- Minimal Sleek Bottom Dock + Frosted Ice-Blue Swipe-Up Edge Card -->
+    <!-- Minimal Sleek Bottom Dock -->
     <div class="bottom-dock" id="bottomDock">
-      <!-- Swipe-Up Frosted Edge Card for Secondary Filters, Categories, Tags, Actions & Ambience -->
-      <div class="edge-drawer" id="homeDrawer">
-        <button class="edge-handle" id="homeHandleBtn" type="button" aria-expanded="false">
-          <span class="edge-grip"></span>
-          <span class="edge-handle-label" id="homeHandleLabel">&#9652; Filters &middot; Categories &middot; Tags &middot; Tools</span>
-        </button>
-        <div class="edge-body hidden" id="homeDrawerBody">
-          <!-- Balanced Centered Actions & Space Sections Right Above Filter/Trash -->
-          <div class="drawer-action-row">
-            <button class="drawer-btn" id="btnCatSection" type="button" title="Tap for Categories · Long-press for Private Categories">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l-5.5 9h11L12 2zm0 3.84L13.93 9h-3.87L12 5.84zM17.5 13c-2.49 0-4.5 2.01-4.5 4.5s2.01 4.5 4.5 4.5 4.5-2.01 4.5-4.5-2.01-4.5-4.5-4.5zm0 7a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5zM3 21.5h8v-8H3v8zm2-6h4v4H5v-4z"/></svg>
-              <span id="lblBtnCats">Categories</span>
-            </button>
-            <button class="drawer-btn" id="btnTagSection" type="button" title="Tap for Tags · Long-press for Private Tags">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41s-.23-1.06-.59-1.42zM5.5 7A1.5 1.5 0 1 1 7 5.5 1.5 1.5 0 0 1 5.5 7z"/></svg>
-              <span id="lblBtnTags">Tags</span>
-            </button>
-            <button class="drawer-btn accent-edge" id="btnQuickActions" type="button" title="Item &amp; Section Actions">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
-              <span id="lblQuickActions">Actions</span>
-            </button>
-          </div>
-          <!-- Filter Chips (Long-press any chip for its Private Space) -->
-          <div class="filter-row" id="filterRow">
-            <button class="filter-chip active" data-filter="all" type="button"><span data-i18n="all">All</span> <b id="countAll">0</b></button>
-            <button class="filter-chip" data-filter="drafts" type="button"><span data-i18n="drafts">Drafts</span> <b id="countDrafts">0</b></button>
-            <button class="filter-chip" data-filter="hidden" type="button"><span data-i18n="hidden">Hidden</span> <b id="countHidden">0</b></button>
-            <button class="filter-chip" data-filter="archived" type="button"><span data-i18n="archived">Archive</span> <b id="countArchived">0</b></button>
-            <button class="filter-chip" data-filter="trash" type="button"><span data-i18n="trash">Trash</span> <b id="countTrash">0</b></button>
-          </div>
-          <!-- Secondary Tools -->
-          <div class="drawer-action-row" style="margin-bottom:0">
-            <button class="drawer-btn" id="universalSearchBtn" type="button">Global Search</button>
-            <button class="drawer-btn" id="sortButton" type="button"><span id="sortLabel">Filter</span></button>
-            <button class="drawer-btn" id="selectToggleBtn" type="button">Select</button>
-            <button class="drawer-btn" id="btnAmbienceQuick" type="button">Ambience</button>
-          </div>
-        </div>
+      <!-- Core Section Filter Chips Upfront (Long-press any chip for Private) -->
+      <div class="filter-row" id="filterRow">
+        <button class="filter-chip active" data-filter="all" type="button"><span data-i18n="all">All</span> <b id="countAll">0</b></button>
+        <button class="filter-chip" data-filter="drafts" type="button"><span data-i18n="drafts">Drafts</span> <b id="countDrafts">0</b></button>
+        <button class="filter-chip" data-filter="hidden" type="button"><span data-i18n="hidden">Hidden</span> <b id="countHidden">0</b></button>
+        <button class="filter-chip" data-filter="archived" type="button"><span data-i18n="archived">Archive</span> <b id="countArchived">0</b></button>
+        <button class="filter-chip" data-filter="trash" type="button"><span data-i18n="trash">Trash</span> <b id="countTrash">0</b></button>
       </div>
 
-      <!-- Clean Minimal Search & Bottom Icon Controls -->
+      <!-- Full-Size Google-Style Search Bar with Attached Global Box & Section Scope -->
       <section class="toolbar" id="toolbar">
-        <label class="search-box">
-          <span class="search-icon">&#8981;</span>
+        <div class="search-box search-full">
+          <button id="universalSearchBtn" class="search-global-box" type="button" title="Toggle Global Search (All Sections)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.81 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.07 16zm2.95-8H5.07a7.99 7.99 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.02 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/></svg>
+          </button>
           <input id="searchInput" type="search" placeholder="Search" autocomplete="off">
           <button id="clearSearch" class="clear-search hidden" type="button" aria-label="Clear search">&times;</button>
-        </label>
+          <select id="searchScopeSel" class="search-scope-sel" aria-label="Search scope" title="Search in specific section">
+            <option value="current">Here</option>
+            <option value="notes">Notes</option>
+            <option value="articles">Articles</option>
+            <option value="drafts">Drafts</option>
+            <option value="pinned">Pinned</option>
+            <option value="folders">Folders</option>
+            <option value="categories">Categories</option>
+            <option value="tags">Tags</option>
+            <option value="hidden">Hidden</option>
+            <option value="archived">Archive</option>
+            <option value="trash">Trash</option>
+          </select>
+        </div>
         <button id="searchDoneBtn" class="tool-btn hidden" type="button">Done</button>
-        <button class="tool-btn icon-sq" id="btnRefresh" type="button" title="Refresh workspace" aria-label="Refresh">
+      </section>
+
+      <!-- Minimal Icon-Only Dock Strip (Refresh, Categories, Tags, Filter, Actions, Lock) -->
+      <div class="icon-strip" id="homeIconStrip">
+        <button class="strip-icon-btn" id="btnRefresh" type="button" title="Refresh" aria-label="Refresh">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
         </button>
-        <button class="tool-btn icon-sq" id="btnQuickFilterIcon" type="button" title="Filter &amp; Sort" aria-label="Filter">
+        <button class="strip-icon-btn" id="btnCatSection" type="button" title="Categories (Long-press for Private)" aria-label="Categories">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l-5.5 9h11L12 2zm0 3.84L13.93 9h-3.87L12 5.84zM17.5 13c-2.49 0-4.5 2.01-4.5 4.5s2.01 4.5 4.5 4.5 4.5-2.01 4.5-4.5-2.01-4.5-4.5-4.5zm0 7a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5zM3 21.5h8v-8H3v8zm2-6h4v4H5v-4z"/></svg>
+        </button>
+        <button class="strip-icon-btn" id="btnTagSection" type="button" title="Tags (Long-press for Private)" aria-label="Tags">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41s-.23-1.06-.59-1.42zM5.5 7A1.5 1.5 0 1 1 7 5.5 1.5 1.5 0 0 1 5.5 7z"/></svg>
+        </button>
+        <button class="strip-icon-btn" id="sortButton" type="button" title="Filter &amp; Sort" aria-label="Filter">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
         </button>
-        <button class="tool-btn icon-sq" id="btnLockNow" type="button" title="Lock Workspace" aria-label="Lock">
+        <button class="strip-icon-btn" id="btnQuickActions" type="button" title="Workspace Actions" aria-label="Actions">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+        </button>
+        <button class="strip-icon-btn" id="btnLockNow" type="button" title="Lock Workspace" aria-label="Lock">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 1 1 4 0v2h-4V7zm3 8.73V17h-2v-1.27a1.5 1.5 0 1 1 2 0z"/></svg>
         </button>
-      </section>
+      </div>
 
       <!-- 5 Segmented Bottom Tabs -->
       <nav class="segmented" aria-label="Main sections">
@@ -136,7 +135,7 @@
         <button class="primary-action" id="btnPrimaryAction" type="button">+ New Note</button>
       </footer>
 
-      <!-- Single & Multi-Select Action Bar -->
+      <!-- Auto-Appearing Multi/Single-Select Bar (With Select All + Balanced Actions + Move + Export + Delete) -->
       <footer class="select-actions hidden" id="selectActions">
         <button class="sel-btn" id="selAllBtn" type="button">All</button>
         <button class="sel-btn accent-fill" id="selActionsBtn" type="button">Actions</button>
@@ -148,7 +147,7 @@
     </div>
   </div>
 
-  <!-- Minimal Sleek Notepad Editor (Essentials Only + Frosted Swipe-Up Edge Card) -->
+  <!-- Minimal Sleek Notepad Editor (Camera First + Image + Video + File + Bold + Link Icon + Floating Text Menu + Reliable More Tools Drawer) -->
   <div class="scrim hidden" id="editorScrim">
     <section class="editor-panel" id="editorPanel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
       <header class="editor-header">
@@ -173,11 +172,22 @@
         <div class="rich-editor" id="noteContent" contenteditable="true" data-placeholder="Write here..."></div>
       </div>
 
-      <!-- Swipe-Up Frosted Ice-Blue Notepad Edge Drawer (All Secondary Formatting, Folder, Meta, Export & Share) -->
+      <!-- Floating Liquid-Glass Selection Bubble (Bold, Italic, Underline, Hyperlink, Heading right on selected text) -->
+      <div class="text-float-bar hidden" id="textFloatBar">
+        <button data-float-cmd="bold" type="button" title="Bold"><b>B</b></button>
+        <button data-float-cmd="italic" type="button" title="Italic"><i>I</i></button>
+        <button data-float-cmd="underline" type="button" title="Underline"><u>U</u></button>
+        <button data-float-cmd="h2" type="button" title="Heading">H</button>
+        <button id="floatLinkBtn" type="button" title="Hyperlink">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
+        </button>
+      </div>
+
+      <!-- Reliable Swipe-Up / Toggle Frosted Liquid-Glass Notepad Edge Drawer -->
       <div class="edge-drawer editor-edge-drawer" id="editorDrawer">
         <button class="edge-handle" id="editorHandleBtn" type="button" aria-expanded="false">
           <span class="edge-grip"></span>
-          <span class="edge-handle-label" id="editorTimestamp">&#9652; More Tools &middot; Folder &middot; Meta &middot; Export</span>
+          <span class="edge-handle-label" id="editorTimestamp">&#9652; More Tools</span>
         </button>
         <div class="edge-body hidden" id="editorDrawerBody">
           <div class="editor-bottom-meta">
@@ -185,6 +195,7 @@
             <button class="meta-toggle" id="editorPrivate" type="button">Standard</button>
             <button class="meta-toggle" id="editorPin" type="button">Pin</button>
             <button class="meta-toggle" id="editorTimer" type="button">Timer</button>
+            <button class="meta-toggle" id="editorAmbienceBtn" type="button">Ambience</button>
             <button class="meta-toggle" id="editorFeatureBtn" type="button">Cover</button>
           </div>
           <div class="editor-bottom-meta editor-bottom-meta-2">
@@ -192,8 +203,10 @@
             <input class="meta-input" id="editorCategory" maxlength="32" placeholder="Category">
             <input class="meta-input" id="editorTags" maxlength="80" placeholder="Tags (a, b)">
           </div>
+          <div class="editor-bottom-meta editor-bottom-meta-2">
+            <input class="meta-input" id="editorDesc" maxlength="160" placeholder="Short description (shown on home card)">
+          </div>
           <div class="format-bar extra-format-bar">
-            <button id="attachCamera" class="fmt-icon-btn" type="button" title="Camera Photo">Cam</button>
             <button data-command="italic" type="button" title="Italic"><i>I</i></button>
             <button data-command="underline" type="button" title="Underline"><u>U</u></button>
             <button data-command="strikeThrough" type="button" title="Strikethrough"><s>S</s></button>
@@ -208,29 +221,31 @@
         </div>
       </div>
 
-      <!-- Always-Visible Essentials Bar: Image, Video, File, Bold, Hyperlink -->
+      <!-- Essentials Bar (Camera FIRST, Image, Video, File, Bold, Hyperlink Icon Only, More Tools Toggle) -->
       <div class="format-bar essentials-bar" id="editorFormatBar" aria-label="Essentials">
-        <button id="attachImage" class="fmt-icon-btn" type="button" title="Add Image">
+        <button id="attachCamera" class="fmt-icon-btn" type="button" title="Camera Photo" aria-label="Camera">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l1.5 2H13.5L15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4zm3 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>
+        </button>
+        <button id="attachImage" class="fmt-icon-btn" type="button" title="Image" aria-label="Image">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm2 0v9l3.5-3.5L13 14l2.5-2.5L18 14V5H6zm2.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>
-          <span>Image</span>
         </button>
-        <button id="attachVideo" class="fmt-icon-btn" type="button" title="Add Video">
+        <button id="attachVideo" class="fmt-icon-btn" type="button" title="Video" aria-label="Video">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8v8H5V8h10m1-2H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4V7a1 1 0 0 0-1-1z"/></svg>
-          <span>Video</span>
         </button>
-        <button id="attachFile" class="fmt-icon-btn" type="button" title="Attach File">
+        <button id="attachFile" class="fmt-icon-btn" type="button" title="File" aria-label="File">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6.5l-7.8 7.8a2.5 2.5 0 1 0 3.5 3.5l7.8-7.8a4.5 4.5 0 1 0-6.4-6.4L5.8 11.4a6.5 6.5 0 1 0 9.2 9.2l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <span>File</span>
         </button>
-        <button data-command="bold" class="fmt-icon-btn" type="button" title="Bold"><b>B</b></button>
-        <button id="insertLink" class="fmt-icon-btn" type="button" title="Hyperlink">&#8599; <span>Link</span></button>
+        <button data-command="bold" class="fmt-icon-btn" type="button" title="Bold" aria-label="Bold"><b>B</b></button>
+        <button id="insertLink" class="fmt-icon-btn" type="button" title="Hyperlink" aria-label="Hyperlink">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
+        </button>
+        <button id="editorToolsQuickBtn" class="fmt-icon-btn" type="button" title="More Tools" aria-label="More Tools">&bull;&bull;&bull;</button>
       </div>
 
       <!-- Essentials Bottom Action Row: Refresh, Lock, Save -->
       <div class="editor-bottom-actions" id="editorBottomActions">
-        <button class="ed-act-btn icon-act" id="editorRefreshBtn" type="button" title="Refresh Notepad">
+        <button class="ed-act-btn icon-act" id="editorRefreshBtn" type="button" title="Refresh Notepad" aria-label="Refresh">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-          <span>Refresh</span>
         </button>
         <button class="ed-act-btn" id="editorPadLock" type="button">&#128274; Lock</button>
         <button class="save-button ed-save-btn" id="saveNote" type="button">Save</button>
