@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.7.1</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.7.2</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -82,7 +82,7 @@
           <input id="searchInput" type="search" placeholder="Search" autocomplete="off">
           <button id="clearSearch" class="clear-search hidden" type="button" aria-label="Clear search">&times;</button>
           <select id="searchScopeSel" class="search-scope-sel" aria-label="Search scope" title="Search in specific section">
-            <option value="current">Here</option>
+            <option value="current">Current</option>
             <option value="notes">Notes</option>
             <option value="articles">Articles</option>
             <option value="drafts">Drafts</option>
@@ -135,10 +135,9 @@
         <button class="primary-action" id="btnPrimaryAction" type="button">+ New Note</button>
       </footer>
 
-      <!-- Auto-Appearing Multi/Single-Select Bar (With Select All + Balanced Actions + Move + Export + Delete) -->
+      <!-- Auto-Appearing Multi/Single-Select Bar (Actions lives in persistent hamburger menu) -->
       <footer class="select-actions hidden" id="selectActions">
         <button class="sel-btn" id="selAllBtn" type="button">All</button>
-        <button class="sel-btn accent-fill" id="selActionsBtn" type="button">Actions</button>
         <button class="sel-btn" id="selMoveBtn" type="button">Move</button>
         <button class="sel-btn" id="selExportBtn" type="button">Export</button>
         <button class="sel-btn danger" id="selDeleteBtn" type="button">Delete</button>
@@ -147,21 +146,36 @@
     </div>
   </div>
 
-  <!-- Minimal Sleek Notepad Editor (Camera First + Image + Video + File + Bold + Link Icon + Floating Text Menu + Reliable More Tools Drawer) -->
+  <!-- Clean All-At-Once Notepad Editor (Zero Hidden Slide Cards) -->
   <div class="scrim hidden" id="editorScrim">
     <section class="editor-panel" id="editorPanel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
       <header class="editor-header">
         <button class="text-button" id="editorCancel" type="button">Back</button>
         <div class="editor-heading-wrap">
-          <div class="eyebrow" id="editorKindLabel">NOTE</div>
+          <div class="eyebrow"><span id="editorKindLabel">NOTE</span> &middot; <span id="editorCount">0 chars</span></div>
           <h2 id="editorHeading">New note</h2>
         </div>
-        <div class="editor-head-meta">
-          <span id="editorCount">0 chars</span>
+        <div class="editor-hdr-icons">
+          <button class="ed-hdr-icon" id="exportCurrentBtn" type="button" title="Export Document" aria-label="Export">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+          </button>
+          <button class="ed-hdr-icon" id="shareCurrent" type="button" title="Share" aria-label="Share">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
+          </button>
+          <button class="ed-hdr-icon" id="editorMoreActions" type="button" title="Note Actions" aria-label="Note Actions">&bull;&bull;&bull;</button>
         </div>
       </header>
 
       <input class="title-input" id="noteTitle" maxlength="180" placeholder="Title" autocomplete="off">
+      <input class="desc-input" id="editorDesc" maxlength="160" placeholder="Short description (optional)" autocomplete="off">
+
+      <div class="editor-top-meta" id="editorTopMeta">
+        <button class="meta-toggle folder-pick-btn" id="editorFolderBtn" type="button">Folder</button>
+        <input class="meta-input-num" id="editorAssignNum" type="number" min="1" placeholder="#" title="Assigned Count">
+        <input class="meta-input" id="editorCategory" maxlength="32" placeholder="Category">
+        <input class="meta-input" id="editorTags" maxlength="80" placeholder="Tags">
+      </div>
+
       <div id="editorFeatureBar" class="editor-feature-bar hidden">
         <img id="editorFeaturePreview" alt="Feature image">
         <span id="editorFeatureBadge" class="feature-auto-tag">Cover Image</span>
@@ -172,7 +186,7 @@
         <div class="rich-editor" id="noteContent" contenteditable="true" data-placeholder="Write here..."></div>
       </div>
 
-      <!-- Floating Liquid-Glass Selection Bubble (Bold, Italic, Underline, Hyperlink, Heading right on selected text) -->
+      <!-- Floating Selection Bubble (Auto-positioned clear of Keyboard Toolbar & Android Cut/Copy Popup) -->
       <div class="text-float-bar hidden" id="textFloatBar">
         <button data-float-cmd="bold" type="button" title="Bold"><b>B</b></button>
         <button data-float-cmd="italic" type="button" title="Italic"><i>I</i></button>
@@ -183,47 +197,18 @@
         </button>
       </div>
 
-      <!-- Reliable Swipe-Up / Toggle Frosted Liquid-Glass Notepad Edge Drawer -->
-      <div class="edge-drawer editor-edge-drawer" id="editorDrawer">
-        <button class="edge-handle" id="editorHandleBtn" type="button" aria-expanded="false">
-          <span class="edge-grip"></span>
-          <span class="edge-handle-label" id="editorTimestamp">&#9652; More Tools</span>
-        </button>
-        <div class="edge-body hidden" id="editorDrawerBody">
-          <div class="editor-bottom-meta">
-            <button class="meta-toggle folder-pick-btn" id="editorFolderBtn" type="button">&#9635; Folder</button>
-            <button class="meta-toggle" id="editorPrivate" type="button">Standard</button>
-            <button class="meta-toggle" id="editorPin" type="button">Pin</button>
-            <button class="meta-toggle" id="editorTimer" type="button">Timer</button>
-            <button class="meta-toggle" id="editorAmbienceBtn" type="button">Ambience</button>
-            <button class="meta-toggle" id="editorFeatureBtn" type="button">Cover</button>
-          </div>
-          <div class="editor-bottom-meta editor-bottom-meta-2">
-            <input class="meta-input-num" id="editorAssignNum" type="number" min="1" placeholder="# No." title="Assigned Count">
-            <input class="meta-input" id="editorCategory" maxlength="32" placeholder="Category">
-            <input class="meta-input" id="editorTags" maxlength="80" placeholder="Tags (a, b)">
-          </div>
-          <div class="editor-bottom-meta editor-bottom-meta-2">
-            <input class="meta-input" id="editorDesc" maxlength="160" placeholder="Short description (shown on home card)">
-          </div>
-          <div class="format-bar extra-format-bar">
-            <button data-command="italic" type="button" title="Italic"><i>I</i></button>
-            <button data-command="underline" type="button" title="Underline"><u>U</u></button>
-            <button data-command="strikeThrough" type="button" title="Strikethrough"><s>S</s></button>
-            <button data-command="formatBlock" data-value="H2" type="button" title="Heading">H</button>
-            <button data-command="formatBlock" data-value="BLOCKQUOTE" type="button" title="Quote">&ldquo;</button>
-            <button data-command="insertUnorderedList" type="button" title="Bullet list">&bull;</button>
-            <button data-command="insertOrderedList" type="button" title="Numbered list">1.</button>
-            <button id="exportCurrentBtn" class="fmt-icon-btn" type="button">Export</button>
-            <button id="shareCurrent" class="fmt-icon-btn" type="button">Share</button>
-            <button id="editorMoreActions" class="fmt-icon-btn" type="button">Actions</button>
-          </div>
-        </div>
+      <!-- Bottom Notepad Controls Strip (All 5 Controls One Glance) -->
+      <div class="editor-bottom-meta editor-ctrl-row" id="editorCtrlRow">
+        <button class="meta-toggle" id="editorPrivate" type="button">Standard</button>
+        <button class="meta-toggle" id="editorPin" type="button">Pin</button>
+        <button class="meta-toggle" id="editorTimer" type="button">Timer</button>
+        <button class="meta-toggle" id="editorAmbienceBtn" type="button">Ambience</button>
+        <button class="meta-toggle" id="editorFeatureBtn" type="button">Cover</button>
       </div>
 
-      <!-- Essentials Bar (Camera FIRST, Image, Video, File, Bold, Hyperlink Icon Only, More Tools Toggle) -->
-      <div class="format-bar essentials-bar" id="editorFormatBar" aria-label="Essentials">
-        <button id="attachCamera" class="fmt-icon-btn" type="button" title="Camera Photo" aria-label="Camera">
+      <!-- All Media & Formatting Tools Spread Evenly in One Balanced Bar -->
+      <div class="format-bar essentials-grid" id="editorFormatBar" aria-label="Formatting & Media">
+        <button id="attachCamera" class="fmt-icon-btn" type="button" title="Camera" aria-label="Camera">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l1.5 2H13.5L15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4zm3 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>
         </button>
         <button id="attachImage" class="fmt-icon-btn" type="button" title="Image" aria-label="Image">
@@ -235,11 +220,16 @@
         <button id="attachFile" class="fmt-icon-btn" type="button" title="File" aria-label="File">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6.5l-7.8 7.8a2.5 2.5 0 1 0 3.5 3.5l7.8-7.8a4.5 4.5 0 1 0-6.4-6.4L5.8 11.4a6.5 6.5 0 1 0 9.2 9.2l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </button>
-        <button data-command="bold" class="fmt-icon-btn" type="button" title="Bold" aria-label="Bold"><b>B</b></button>
+        <button data-command="bold" type="button" title="Bold" aria-label="Bold"><b>B</b></button>
+        <button data-command="italic" type="button" title="Italic" aria-label="Italic"><i>I</i></button>
+        <button data-command="underline" type="button" title="Underline" aria-label="Underline"><u>U</u></button>
+        <button data-command="strikeThrough" type="button" title="Strikethrough" aria-label="Strike"><s>S</s></button>
+        <button data-command="formatBlock" data-value="H2" type="button" title="Heading" aria-label="Heading">H</button>
+        <button data-command="insertUnorderedList" type="button" title="Bullet list" aria-label="Bullets">&bull;</button>
+        <button data-command="insertOrderedList" type="button" title="Numbered list" aria-label="Numbers">1.</button>
         <button id="insertLink" class="fmt-icon-btn" type="button" title="Hyperlink" aria-label="Hyperlink">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
         </button>
-        <button id="editorToolsQuickBtn" class="fmt-icon-btn" type="button" title="More Tools" aria-label="More Tools">&bull;&bull;&bull;</button>
       </div>
 
       <!-- Essentials Bottom Action Row: Refresh, Lock, Save -->

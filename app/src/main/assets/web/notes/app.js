@@ -37,6 +37,9 @@
   var SVG_PLUS = '<svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>';
   var SVG_UPLOAD = '<svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>';
   var SVG_REORDER = '<svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z"/></svg>';
+  var SVG_FOLDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>';
+  var SVG_UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg>';
+  var SVG_DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>';
 
   var db = null;
   var state = {
@@ -46,6 +49,7 @@
       sort: 'recent', theme: 'DARK', themeHex: DEFAULT_HEX,
       timeFormat: '12h', timezone: 'auto', lang: 'en',
       defaultMediaWidth: 50, defaultMediaHeight: 0,
+      scrollWidth: 5, scrollOpacity: 55,
       ambience: {
         enabled: false, image: null, video: null, audio: null,
         opacity: 40, timingMode: 'always', startTime: '00:00:00', endTime: '23:59:59',
@@ -63,12 +67,12 @@
   var folderFilter = 'all';
   var folderId = null;
   var folderSubTab = 'all';
+  var pinnedSubTab = 'all';
   var activeCatFilter = '';
   var activeTagFilter = '';
   var query = '';
   var universalSearch = false;
   var searchScope = 'current';
-  var editorDrawerOpen = false;
   var pendingAmbienceTarget = 'global';
 
   var wholePrivate = false;
@@ -323,7 +327,7 @@
 
   function applyTheme(saveHex) {
     var rawMode = state.prefs.theme || 'DARK';
-    var mode = rawMode === 'LIGHT' ? 'light' : (rawMode === 'GLASS' ? 'glass' : 'dark');
+    var mode = rawMode === 'LIGHT' ? 'light' : (rawMode === 'GLASS' ? 'glass' : (rawMode === 'FROST' ? 'frost' : 'dark'));
     document.body.setAttribute('data-theme', mode);
     var lang = state.prefs.lang || 'en';
     document.documentElement.setAttribute('lang', lang);
@@ -334,6 +338,8 @@
     var r = parseInt(hex.substr(1, 2), 16), g = parseInt(hex.substr(3, 2), 16), b = parseInt(hex.substr(5, 2), 16);
     var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     var onColor = lum > 0.62 ? '#0b1626' : '#ffffff';
+    var scrW = Math.max(3, Math.min(12, parseInt(state.prefs.scrollWidth || 5, 10) || 5));
+    var scrAlpha = (Math.max(20, Math.min(100, parseInt(state.prefs.scrollOpacity || 55, 10) || 55)) / 100).toFixed(2);
     var style = $('#dynamicTheme');
     if (!style) {
       style = document.createElement('style'); style.id = 'dynamicTheme';
@@ -343,11 +349,12 @@
       '.brand-mark span,.live-pill i{background:' + hex + ' !important;}' +
       '.primary-action,.save-button,.sel-btn.accent-fill,.dialog-actions button.primary,.card-selected .sel-check,.action-list button.active-opt{background:' + hex + ' !important;border-color:' + hex + ' !important;color:' + onColor + ' !important;}' +
       '.more-icon,.more-card .value,.crypto-coin-badge,.swap-rank{color:' + hex + ' !important;}' +
-      '.segment.active,.filter-chip.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.card-selected,.pill-btn,.swap-row.swap-picked,.lock-tab-btn.active,.drawer-btn.active{border-color:' + hex + ' !important;background:rgba(' + r + ',' + g + ',' + b + ',0.22) !important;}' +
+      '.segment.active,.filter-chip.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.card-selected,.pill-btn,.swap-row.swap-picked,.lock-tab-btn.active{border-color:' + hex + ' !important;background:rgba(' + r + ',' + g + ',' + b + ',0.22) !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.16) !important;}' +
       '.overview-card{border-color:rgba(' + r + ',' + g + ',' + b + ',0.34) !important;}' +
-      '.ice-thumb{background:linear-gradient(180deg,rgba(224,242,254,0.88),' + hex + ') !important;}' +
-      '.dialog-input:focus,.dialog-select:focus,.search-box:focus-within,.meta-input:focus,.meta-input-num:focus{border-color:' + hex + ' !important;}';
+      '.ice-scrollbar{width:' + scrW + 'px !important;opacity:' + scrAlpha + ' !important;}' +
+      '.ice-thumb{background:linear-gradient(180deg,rgba(224,242,254,0.92),' + hex + ') !important;}' +
+      '.dialog-input:focus,.dialog-select:focus,.search-box:focus-within,.meta-input:focus,.meta-input-num:focus,.desc-input:focus{border-color:' + hex + ' !important;}';
     if (saveHex && hasNative()) {
       if (window.NativeNotes.setThemeHex) window.NativeNotes.setThemeHex(hex);
       if (window.NativeNotes.setTheme) window.NativeNotes.setTheme(rawMode);
@@ -371,15 +378,14 @@
       segs[s].textContent = t(segMap[vk] || vk);
     }
     $('#selAllBtn').textContent = t('all');
-    $('#selActionsBtn').textContent = t('actions');
     $('#selMoveBtn').textContent = t('move');
     $('#selExportBtn').textContent = t('exp');
     $('#selDeleteBtn').textContent = t('del');
     $('#selCancelBtn').textContent = t('done');
     $('#editorCancel').textContent = t('back');
     $('#saveNote').textContent = t('save');
-    $('#exportCurrentBtn').textContent = t('exp');
-    $('#editorMoreActions').textContent = t('actions');
+    if ($('#exportCurrentBtn')) $('#exportCurrentBtn').setAttribute('title', t('exp'));
+    if ($('#editorMoreActions')) $('#editorMoreActions').setAttribute('title', t('actions'));
     $('#noteTitle').placeholder = t('titlePh');
     $('#noteContent').setAttribute('data-placeholder', t('writePh'));
     if ($('#editorDesc')) $('#editorDesc').placeholder = 'Short description (optional)';
@@ -1236,14 +1242,14 @@
     return list;
   }
 
-  // ---- Frosted Ice-Blue Draggable Scrollbar ----
-  function wireIceScrollbar(wrap, bar, thumb, pill, totalItems) {
-    if (!wrap || !bar || !thumb) return;
+  // ---- Sleek Frosted Draggable Scrollbar + Quick Jump Top / Bottom ----
+  function wireIceScrollbar(wrap, rail, bar, thumb, pill, btnUp, btnDn, totalItems) {
+    if (!wrap || !rail || !bar || !thumb) return;
     function sync() {
       var ch = wrap.clientHeight, sh = wrap.scrollHeight;
-      if (sh <= ch + 4) { bar.classList.add('hidden'); return; }
-      bar.classList.remove('hidden');
-      var barH = bar.clientHeight, thumbH = Math.max(34, Math.round(barH * (ch / sh))), maxTop = Math.max(1, barH - thumbH);
+      if (sh <= ch + 4) { rail.classList.add('hidden'); return; }
+      rail.classList.remove('hidden'); bar.classList.remove('hidden');
+      var barH = bar.clientHeight, thumbH = Math.max(28, Math.round(barH * (ch / sh))), maxTop = Math.max(1, barH - thumbH);
       var ratio = wrap.scrollTop / Math.max(1, sh - ch);
       thumb.style.height = thumbH + 'px';
       thumb.style.top = Math.round(maxTop * ratio) + 'px';
@@ -1251,9 +1257,19 @@
     wrap.onscroll = sync;
     setTimeout(sync, 25);
 
+    if (btnUp) btnUp.onclick = function (e) {
+      e.stopPropagation();
+      if (wrap.scrollTo) wrap.scrollTo({ top: 0, behavior: 'smooth' }); else wrap.scrollTop = 0;
+    };
+    if (btnDn) btnDn.onclick = function (e) {
+      e.stopPropagation();
+      var maxY = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+      if (wrap.scrollTo) wrap.scrollTo({ top: maxY, behavior: 'smooth' }); else wrap.scrollTop = maxY;
+    };
+
     var dragging = false, hidePillTimer = null;
     function scrubToClientY(clientY) {
-      var rect = bar.getBoundingClientRect(), barH = Math.max(1, rect.height), thumbH = thumb.offsetHeight || 36;
+      var rect = bar.getBoundingClientRect(), barH = Math.max(1, rect.height), thumbH = thumb.offsetHeight || 30;
       var ratio = Math.max(0, Math.min(1, (clientY - rect.top - thumbH / 2) / Math.max(1, barH - thumbH)));
       wrap.scrollTop = ratio * Math.max(0, wrap.scrollHeight - wrap.clientHeight);
       sync();
@@ -1276,34 +1292,20 @@
     iceDragUpFn = stopDrag;
   }
 
-  // ---- Swipe-Up Frosted Drawer (Notepad More Tools) ----
-  function syncDrawerState() {
-    var bodyEl = $('#editorDrawerBody'), handleEl = $('#editorHandleBtn'), quickEl = $('#editorToolsQuickBtn');
-    if (bodyEl) bodyEl.classList.toggle('hidden', !editorDrawerOpen);
-    if (handleEl) handleEl.setAttribute('aria-expanded', editorDrawerOpen ? 'true' : 'false');
-    if (quickEl) quickEl.classList.toggle('active', editorDrawerOpen);
-  }
-
-  function wireEdgeDrawer(drawerEl, handleBtn) {
-    if (!drawerEl || !handleBtn) return;
-    var sy = 0, swiped = false;
-    drawerEl.addEventListener('touchstart', function (e) {
-      if (e.touches && e.touches.length) sy = e.touches[0].clientY;
-      swiped = false;
-    });
-    drawerEl.addEventListener('touchmove', function (e) {
-      if (!e.touches || !e.touches.length) return;
-      var dy = e.touches[0].clientY - sy;
-      if (dy < -22) { swiped = true; editorDrawerOpen = true; syncDrawerState(); }
-      else if (dy > 22) { swiped = true; editorDrawerOpen = false; syncDrawerState(); }
-    });
-    handleBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    handleBtn.addEventListener('click', function (e) {
-      e.preventDefault();
-      if (swiped) { swiped = false; return; }
-      editorDrawerOpen = !editorDrawerOpen;
-      syncDrawerState();
-    });
+  function mountScrollableContent(area, bodyEl, totalItems) {
+    var outer = document.createElement('div'); outer.className = 'grid-scroll-outer';
+    var wrap = document.createElement('div'); wrap.className = 'grid-scroll-wrap';
+    wrap.appendChild(bodyEl);
+    var rail = document.createElement('div'); rail.className = 'ice-scroll-rail hidden';
+    var btnUp = document.createElement('button'); btnUp.type = 'button'; btnUp.className = 'ice-jump-btn'; btnUp.title = 'Scroll to Top'; btnUp.innerHTML = SVG_UP;
+    var bar = document.createElement('div'); bar.className = 'ice-scrollbar';
+    var thumb = document.createElement('div'); thumb.className = 'ice-thumb'; bar.appendChild(thumb);
+    var btnDn = document.createElement('button'); btnDn.type = 'button'; btnDn.className = 'ice-jump-btn'; btnDn.title = 'Scroll to Bottom'; btnDn.innerHTML = SVG_DN;
+    rail.appendChild(btnUp); rail.appendChild(bar); rail.appendChild(btnDn);
+    var pill = document.createElement('div'); pill.className = 'ice-scroll-pill';
+    outer.appendChild(wrap); outer.appendChild(rail); outer.appendChild(pill);
+    area.appendChild(outer);
+    wireIceScrollbar(wrap, rail, bar, thumb, pill, btnUp, btnDn, totalItems);
   }
 
   // ---- Rendering ----
@@ -1311,7 +1313,6 @@
     ensureSectionCounts();
     applyStaticTranslations();
     syncAmbienceDom();
-    syncDrawerState();
 
     var shell = $('#appShell');
     shell.setAttribute('data-view', view);
@@ -1398,10 +1399,59 @@
   }
 
   function renderPinnedSection() {
-    var priv = isPrivateActive(), items = computePinnedSectionItems();
-    var btn = items.length > 1 ? '<button class="subtab-btn" id="btnReorderPinned" style="margin-left:8px">' + esc(t('reorder')) + '</button>' : '';
-    renderItemGrid((priv ? t('priv') + ' ' : '') + t('pinned'), items, priv, btn, 'Pin notes, articles, folders, or files to keep them here.');
+    var priv = isPrivateActive(), allPinned = computePinnedSectionItems();
+    var pNotes = [], pFolders = [], pFiles = [];
+    for (var i = 0; i < allPinned.length; i++) {
+      var it = allPinned[i];
+      if (it.kind === 'folder') pFolders.push(it);
+      else if (it.kind === 'file') pFiles.push(it);
+      else pNotes.push(it);
+    }
+    var pills = '<div class="folder-subtabs" style="margin:0 0 6px">' +
+      '<button class="subtab-btn' + (pinnedSubTab === 'all' ? ' active' : '') + '" data-pintab="all">All (' + allPinned.length + ')</button>' +
+      '<button class="subtab-btn' + (pinnedSubTab === 'notes' ? ' active' : '') + '" data-pintab="notes">Notes (' + pNotes.length + ')</button>' +
+      '<button class="subtab-btn' + (pinnedSubTab === 'folders' ? ' active' : '') + '" data-pintab="folders">Folders (' + pFolders.length + ')</button>' +
+      '<button class="subtab-btn' + (pinnedSubTab === 'files' ? ' active' : '') + '" data-pintab="files">Files (' + pFiles.length + ')</button>' +
+    '</div>';
+    var reorderBtn = allPinned.length > 1 ? '<button class="subtab-btn" id="btnReorderPinned" style="margin-left:8px">' + esc(t('reorder')) + '</button>' : '';
+
+    if (pinnedSubTab !== 'all') {
+      var subItems = pinnedSubTab === 'notes' ? pNotes : (pinnedSubTab === 'folders' ? pFolders : pFiles);
+      var subName = pinnedSubTab === 'notes' ? 'Pinned Notes' : (pinnedSubTab === 'folders' ? 'Pinned Folders' : 'Pinned Files');
+      renderItemGrid((priv ? t('priv') + ' ' : '') + subName, subItems, priv, reorderBtn, 'No pinned ' + pinnedSubTab + ' yet (unlimited pinning supported).', null, pills);
+    } else {
+      var area = $('#contentArea');
+      area.innerHTML =
+        '<div class="content-heading"><div class="content-heading-left"><h2>' + esc((priv ? t('priv') + ' ' : '') + t('pinned')) + '</h2>' + reorderBtn +
+        '</div><span class="result-total">' + allPinned.length + ' items</span></div>' + pills;
+
+      if (allPinned.length) {
+        var holder = document.createElement('div');
+        function renderGroup(label, list) {
+          if (!list.length) return '';
+          var html = '<div class="pinned-group-head"><span>' + esc(label) + '</span><b>' + list.length + '</b></div><div class="note-grid" style="margin-bottom:6px">';
+          for (var g = 0; g < list.length; g++) {
+            var item = list[g];
+            if (item.kind === 'file') html += renderFileCard(item.folder, item.file, priv);
+            else if (item.kind === 'folder') html += renderFolderCard(item.folder, priv);
+            else html += renderNoteCard(item.note, priv);
+          }
+          html += '</div>';
+          return html;
+        }
+        holder.innerHTML =
+          renderGroup('Pinned Notes', pNotes) +
+          renderGroup('Pinned Folders', pFolders) +
+          renderGroup('Pinned Files', pFiles);
+        mountScrollableContent(area, holder, allPinned.length);
+      } else {
+        renderItemGrid((priv ? t('priv') + ' ' : '') + t('pinned'), [], priv, reorderBtn, 'Pin unlimited notes, articles, folders, or files to organize them here.', null, pills);
+      }
+    }
+
     if ($('#btnReorderPinned')) $('#btnReorderPinned').onclick = function () { openReorderPinnedDialog(); };
+    var pTabs = $$('[data-pintab]');
+    for (var b = 0; b < pTabs.length; b++) pTabs[b].onclick = function () { pinnedSubTab = this.getAttribute('data-pintab') || 'all'; render(); };
   }
 
   function renderNotesOrFolder() {
@@ -1436,8 +1486,6 @@
       '</div><span class="result-total">' + items.length + ' items</span></div>' + (subBannerHtml || '');
 
     if (items.length) {
-      var outer = document.createElement('div'); outer.className = 'grid-scroll-outer';
-      var wrap = document.createElement('div'); wrap.className = 'grid-scroll-wrap';
       var grid = document.createElement('div'); grid.className = 'note-grid';
       var html = '';
       for (var k = 0; k < items.length; k++) {
@@ -1446,13 +1494,8 @@
         else if (it.kind === 'folder') html += renderFolderCard(it.folder, priv);
         else html += renderNoteCard(it.note, priv);
       }
-      grid.innerHTML = html; wrap.appendChild(grid);
-      var bar = document.createElement('div'); bar.className = 'ice-scrollbar hidden';
-      var thumb = document.createElement('div'); thumb.className = 'ice-thumb'; bar.appendChild(thumb);
-      var pill = document.createElement('div'); pill.className = 'ice-scroll-pill';
-      outer.appendChild(wrap); outer.appendChild(bar); outer.appendChild(pill);
-      area.appendChild(outer);
-      wireIceScrollbar(wrap, bar, thumb, pill, items.length);
+      grid.innerHTML = html;
+      mountScrollableContent(area, grid, items.length);
     } else {
       var empty = document.createElement('div'); empty.className = 'empty-state';
       empty.innerHTML =
@@ -1540,13 +1583,13 @@
     var tzLabel = (state.prefs.timezone === 'auto' || !state.prefs.timezone) ? 'AUTO' : state.prefs.timezone.split('/').pop();
     var cards = [
       ['locks', '&#128274;', t('secLocks'), t('secDesc'), lockText],
-      ['theme', '&#9681;', t('themeTime'), 'Liquid Glass, Ice Blue, Media Defaults & Time', (state.prefs.theme || 'DARK') + ' · ' + langLabel + ' · ' + tzLabel],
+      ['theme', '&#9681;', t('themeTime'), 'Dark, Ice Frost, Liquid Glass, Scrollbar & Time', (state.prefs.theme || 'DARK') + ' · ' + langLabel + ' · ' + tzLabel],
       ['ambience', '&#9835;', 'Background & Ambience', 'BG Image, Video, Song & Timings', (state.prefs.ambience && state.prefs.ambience.enabled) ? 'Active' : 'Off'],
       ['notif', '&#128276;', t('notifBar'), t('notifDesc'), quickOn ? 'Quick Bar: ON' : 'Quick Bar: OFF'],
       ['backup', '&#8681;', t('backupExp'), t('backupDesc'), 'On device'],
-      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, Repo & Crypto', 'Notes 2.7.1']
+      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, Repo & Crypto', 'Notes 2.7.2']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.7.1</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.7.2</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -2474,10 +2517,11 @@
     });
   }
 
-  // ---- Theme, Liquid Glass, Language, Timezone & Media Default Sliders ----
+  // ---- Theme, Ice Blue Frost, Liquid Glass, Scrollbar, Language, Timezone & Media Defaults ----
   function openThemeSettings() {
     var curHex = state.prefs.themeHex || DEFAULT_HEX;
     var defW = state.prefs.defaultMediaWidth || 50, defH = state.prefs.defaultMediaHeight || 0;
+    var scrW = state.prefs.scrollWidth || 5, scrOp = state.prefs.scrollOpacity || 55;
     var langOpts = '', langs = window.USN_LANGUAGES || [{ id: 'en', label: 'English' }];
     for (var i = 0; i < langs.length; i++) langOpts += '<option value="' + esc(langs[i].id) + '">' + esc(langs[i].label) + '</option>';
     var tzOpts = '', tzs = window.USN_TIMEZONES || [{ id: 'auto', label: 'System Default' }];
@@ -2487,20 +2531,24 @@
       '<div class="row-2"><div><label class="dialog-label">Language</label><select class="dialog-select" id="langSel">' + langOpts + '</select></div>' +
       '<div><label class="dialog-label">Clock Format</label><select class="dialog-select" id="timeFmtSel"><option value="12h">12-Hour (AM/PM)</option><option value="24h">24-Hour</option></select></div></div>' +
       '<div class="row-2"><div><label class="dialog-label">Time Zone</label><select class="dialog-select" id="tzSel">' + tzOpts + '</select></div>' +
-      '<div><label class="dialog-label">Workspace Theme</label><select class="dialog-select" id="themeModeSel"><option value="DARK">Dark Frosted Slate</option><option value="GLASS">Liquid Glass (Ice Blue)</option><option value="LIGHT">Light Mode</option></select></div></div>' +
+      '<div><label class="dialog-label">Workspace Theme</label><select class="dialog-select" id="themeModeSel"><option value="DARK">Dark Slate</option><option value="FROST">Ice Blue Frost</option><option value="GLASS">Liquid Glass (Refractive)</option><option value="LIGHT">Light Mode</option></select></div></div>' +
       '<label class="dialog-label">Theme Accent Color (HEX)</label>' +
       '<div class="hex-row"><div class="hex-swatch" id="hexSwatch" style="background:' + esc(curHex) + '"></div><input class="dialog-input" id="hexInput" maxlength="7" value="' + esc(curHex) + '" placeholder="#38BDF8"><button class="hex-btn" id="hexResetBtn" type="button">Default</button></div>' +
-      '<div class="range-row"><div class="range-row-head"><span>Default Image/Video Width</span><b id="defWVal">' + defW + '%</b></div><input id="defWRange" type="range" min="20" max="100" step="5" value="' + defW + '"></div>' +
-      '<div class="range-row"><div class="range-row-head"><span>Default Image/Video Height</span><b id="defHVal">' + (defH > 0 ? (defH + ' px') : 'Auto') + '</b></div><input id="defHRange" type="range" min="0" max="480" step="20" value="' + defH + '"></div>';
+      '<div class="row-2"><div><div class="range-row"><div class="range-row-head"><span>Scrollbar Sleekness</span><b id="scrWVal">' + scrW + 'px</b></div><input id="scrWRange" type="range" min="3" max="12" step="1" value="' + scrW + '"></div></div>' +
+      '<div><div class="range-row"><div class="range-row-head"><span>Scrollbar Opacity</span><b id="scrOVal">' + scrOp + '%</b></div><input id="scrORange" type="range" min="20" max="100" step="5" value="' + scrOp + '"></div></div></div>' +
+      '<div class="row-2"><div><div class="range-row"><div class="range-row-head"><span>Media Width</span><b id="defWVal">' + defW + '%</b></div><input id="defWRange" type="range" min="20" max="100" step="5" value="' + defW + '"></div></div>' +
+      '<div><div class="range-row"><div class="range-row-head"><span>Media Height</span><b id="defHVal">' + (defH > 0 ? (defH + ' px') : 'Auto') + '</b></div><input id="defHRange" type="range" min="0" max="480" step="20" value="' + defH + '"></div></div>';
 
     showDialog({
-      icon: '&#9681;', eyebrow: 'APPEARANCE, GLASS, TIME & MEDIA', title: t('themeTime'), wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'APPEARANCE, GLASS, SCROLLBAR & MEDIA', title: t('themeTime'), wide: true, body: body,
       actions: [
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Apply', primary: true, onClick: function () {
           var hex = validHex($('#hexInput').value); if (!hex) { showToast('Enter valid HEX like #38BDF8'); return; }
           state.prefs.lang = $('#langSel').value; state.prefs.timezone = $('#tzSel').value; state.prefs.timeFormat = $('#timeFmtSel').value;
           state.prefs.theme = $('#themeModeSel').value; state.prefs.themeHex = hex;
+          state.prefs.scrollWidth = parseInt($('#scrWRange').value, 10) || 5;
+          state.prefs.scrollOpacity = parseInt($('#scrORange').value, 10) || 55;
           state.prefs.defaultMediaWidth = parseInt($('#defWRange').value, 10) || 50;
           state.prefs.defaultMediaHeight = parseInt($('#defHRange').value, 10) || 0;
           applyTheme(true); closeDialog(); persist('Preferences saved.');
@@ -2511,6 +2559,8 @@
     $('#timeFmtSel').value = state.prefs.timeFormat || '12h'; $('#themeModeSel').value = state.prefs.theme || 'DARK';
     $('#hexInput').oninput = function () { var h = validHex(this.value); if (h) $('#hexSwatch').style.backgroundColor = h; };
     $('#hexResetBtn').onclick = function () { $('#hexInput').value = DEFAULT_HEX; $('#hexSwatch').style.backgroundColor = DEFAULT_HEX; };
+    $('#scrWRange').oninput = function () { $('#scrWVal').textContent = this.value + 'px'; };
+    $('#scrORange').oninput = function () { $('#scrOVal').textContent = this.value + '%'; };
     $('#defWRange').oninput = function () { $('#defWVal').textContent = this.value + '%'; };
     $('#defHRange').oninput = function () { var v = parseInt(this.value, 10); $('#defHVal').textContent = v > 0 ? (v + ' px') : 'Auto'; };
   }
@@ -2560,7 +2610,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.7.1</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.7.2</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">True Refractive Liquid Glass Notes, Articles, Drafts &amp; Unlimited File Manager with Scope/Global Search, Floating Text Bar, Per-Note Ambience, Full-App Timers, Security Locks &amp; ZIP/7z Export.</p></div>' +
       '<div class="action-list" style="margin-bottom:6px"><button class="primary" id="aboutFaqBtn" style="width:100%">Open FAQ &amp; How-To Guide</button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -2594,7 +2644,7 @@
     if (!editorNote) return;
     var f = currentFolder(editorNote.folderId);
     var label = f ? ('#' + (f.assignedNumber || '-') + ' ' + f.name + (f.isPrivate ? ' [Priv]' : '')) : (editorNote.isPrivate ? 'Root [Priv]' : t('folder'));
-    $('#editorFolderBtn').innerHTML = '&#9635; ' + esc(label);
+    $('#editorFolderBtn').innerHTML = SVG_FOLDER + '<span>' + esc(label) + '</span>';
     $('#editorFolderBtn').classList.toggle('active', !!f);
   }
 
@@ -2628,6 +2678,7 @@
     var editable = !editorPadLocked || !editorLockReadOnly;
     $('#noteContent').setAttribute('contenteditable', editable ? 'true' : 'false');
     $('#noteTitle').readOnly = !editable;
+    if ($('#editorDesc')) $('#editorDesc').readOnly = !editable;
     if (editorPadLocked) {
       $('#editorLockModeBadge').textContent = editorLockReadOnly ? t('padReadMode') : t('padWriteMode');
       $('#editorLockedSave').classList.toggle('hidden', editorLockReadOnly);
@@ -2813,9 +2864,7 @@
     $('#editorCategory').value = editorNote.category || ''; $('#editorTags').value = editorNote.tags || '';
     syncEditorFeatureBar(); updateEditorTimer();
     $('#noteContent').innerHTML = hydrateContent(editorNote.content || '', editorNote.assets);
-    $('#editorTimestamp').innerHTML = '&#9652; ' + esc(formatDateTimeSec(editorNote.createdAt)) + ' &middot; More Tools';
     updateEditorCount();
-    editorDrawerOpen = false; syncDrawerState();
     editorLockReadOnly = false; setNotepadLock(false, false);
     if ($('#textFloatBar')) $('#textFloatBar').classList.add('hidden');
     editorInitialSnap = JSON.stringify({
@@ -3304,7 +3353,6 @@
     if (!$('#lockScrim').classList.contains('hidden')) return lockCancelable ? (closeLockScreen(), true) : true;
     if (!$('#editorScrim').classList.contains('hidden')) {
       if (!$('#dialogScrim').classList.contains('hidden')) { closeDialog(); return true; }
-      if (editorDrawerOpen) { editorDrawerOpen = false; syncDrawerState(); return true; }
       if (editorPadLocked) { showToast('Notepad is locked. Tap Unlock to exit.'); return true; }
       handleEditorCancelClick(); return true;
     }
@@ -3360,12 +3408,6 @@
       }
       e.preventDefault();
     });
-
-    wireEdgeDrawer($('#editorDrawer'), $('#editorHandleBtn'));
-    if ($('#editorToolsQuickBtn')) {
-      $('#editorToolsQuickBtn').addEventListener('mousedown', function (e) { e.preventDefault(); });
-      $('#editorToolsQuickBtn').onclick = function (e) { e.preventDefault(); editorDrawerOpen = !editorDrawerOpen; syncDrawerState(); };
-    }
 
     $('#btnAudioQuickToggle').onclick = function () {
       var cur = getActiveAmbience();
@@ -3463,7 +3505,6 @@
     };
 
     $('#selAllBtn').onclick = selectAllInSection;
-    $('#selActionsBtn').onclick = openSelectedActionsMenu;
     $('#selMoveBtn').onclick = bulkMoveSelected;
     $('#selExportBtn').onclick = function () { openExportArchiveDialog(true); };
     $('#selDeleteBtn').onclick = openContextualDeleteDialog;
@@ -3612,7 +3653,7 @@
     $('#insertLink').addEventListener('mousedown', function (e) { e.preventDefault(); });
     $('#insertLink').onclick = function () { openLinkInsertPrompt(null); };
 
-    // Floating Selection Bubble on long-press / text selection in Notepad
+    // Floating Selection Bubble clear of Keyboard Suggestion Strip AND Android Cut/Copy Popup
     function syncTextFloatBar() {
       var bar = $('#textFloatBar'), ed = $('#noteContent');
       if (!bar || !ed || $('#editorScrim').classList.contains('hidden') || (editorPadLocked && editorLockReadOnly)) {
@@ -3626,13 +3667,28 @@
       if (!rect || (!rect.width && !rect.height)) { bar.classList.add('hidden'); return; }
       richSelectionRange = range.cloneRange();
       bar.classList.remove('hidden');
-      var top = rect.top - 48;
-      if (top < 54) top = rect.bottom + 10;
-      var bw = bar.offsetWidth || 190;
+
+      var vvTop = (window.visualViewport && typeof window.visualViewport.offsetTop === 'number') ? window.visualViewport.offsetTop : 0;
+      var vvH = (window.visualViewport && window.visualViewport.height) ? window.visualViewport.height : window.innerHeight;
+      var topMeta = $('#editorTopMeta'), fmtBar = $('#editorFormatBar');
+      var safeTop = Math.max(vvTop + 56, (topMeta ? topMeta.getBoundingClientRect().bottom : 112) + 6);
+      var safeBot = Math.min(vvTop + vvH - 10, (fmtBar ? fmtBar.getBoundingClientRect().top : (vvTop + vvH)) - 8);
+      var barH = bar.offsetHeight || 42;
+
+      // Keep 76px gap above selection (clears native Android Copy/Paste popup ~56px) OR 48px below (clears handles + sits above keyboard toolbar)
+      var abovePos = rect.top - barH - 76;
+      var belowPos = rect.bottom + 48;
+      var chosenTop;
+      if (abovePos >= safeTop) chosenTop = abovePos;
+      else if (belowPos + barH <= safeBot) chosenTop = belowPos;
+      else chosenTop = Math.max(safeTop, safeBot - barH - 2);
+
+      var bw = bar.offsetWidth || 195;
       var left = Math.max(10, Math.min(window.innerWidth - bw - 10, rect.left + (rect.width - bw) / 2));
-      bar.style.top = Math.round(top) + 'px';
+      bar.style.top = Math.round(chosenTop) + 'px';
       bar.style.left = Math.round(left) + 'px';
     }
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', syncTextFloatBar);
     document.addEventListener('selectionchange', syncTextFloatBar);
     $('#noteContent').addEventListener('mouseup', function () { setTimeout(syncTextFloatBar, 20); });
     $('#noteContent').addEventListener('touchend', function () { setTimeout(syncTextFloatBar, 40); });
@@ -3718,6 +3774,8 @@
             state.prefs.lang = stored.prefs.lang || 'en';
             if (typeof stored.prefs.defaultMediaWidth === 'number') state.prefs.defaultMediaWidth = stored.prefs.defaultMediaWidth;
             if (typeof stored.prefs.defaultMediaHeight === 'number') state.prefs.defaultMediaHeight = stored.prefs.defaultMediaHeight;
+            if (typeof stored.prefs.scrollWidth === 'number') state.prefs.scrollWidth = stored.prefs.scrollWidth;
+            if (typeof stored.prefs.scrollOpacity === 'number') state.prefs.scrollOpacity = stored.prefs.scrollOpacity;
             if (stored.prefs.ambience) state.prefs.ambience = stored.prefs.ambience;
           }
         }

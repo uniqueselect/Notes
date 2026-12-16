@@ -95,7 +95,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.7.1")
+                    .put("versionName", "2.7.2")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -218,12 +218,14 @@ public final class NotesBridge {
 
     @JavascriptInterface
     public String setTheme(String theme) {
-        if (!"DARK".equals(theme) && !"LIGHT".equals(theme) && !"GLASS".equals(theme)) {
+        if (!"DARK".equals(theme) && !"LIGHT".equals(theme) && !"GLASS".equals(theme) && !"FROST".equals(theme)) {
             return errorJson(new IllegalArgumentException("Unsupported theme."));
         }
         activity.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE).edit().putString("theme", theme).apply();
         final boolean light = "LIGHT".equals(theme);
-        final int barColor = light ? Color.rgb(235, 244, 252) : ("GLASS".equals(theme) ? Color.rgb(8, 22, 42) : Color.rgb(10, 17, 29));
+        final int barColor = light ? Color.rgb(235, 244, 252)
+                : ("FROST".equals(theme) ? Color.rgb(8, 28, 54)
+                : ("GLASS".equals(theme) ? Color.rgb(10, 12, 18) : Color.rgb(10, 17, 29)));
         activity.runOnUiThread(new Runnable() {
             @Override public void run() { activity.setSystemBars(barColor, light); }
         });
