@@ -41,8 +41,8 @@ public final class NotesBridge {
     private static final String DEFAULT_THEME_HEX = "#38BDF8";
     private static final String[] SCOPES = {
         "app", "whole", "std_whole", "notepad",
-        "all", "articles", "drafts", "folders", "pinned", "categories", "tags", "hidden", "archived", "trash",
-        "std_all", "std_articles", "std_drafts", "std_folders", "std_pinned", "std_categories", "std_tags", "std_hidden", "std_archived", "std_trash"
+        "all", "articles", "drafts", "folders", "files", "pinned", "categories", "tags", "hidden", "archived", "trash",
+        "std_all", "std_articles", "std_drafts", "std_folders", "std_files", "std_pinned", "std_categories", "std_tags", "std_hidden", "std_archived", "std_trash"
     };
 
     private final MainActivity activity;
@@ -95,7 +95,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.7.4")
+                    .put("versionName", "2.7.5")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -524,10 +524,91 @@ public final class NotesBridge {
     @JavascriptInterface
     public String shareNote(final String title, String html) {
         try {
-            final String text = Html.fromHtml(html == null ? "" : html).toString().trim();
-            final Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, title == null ? "Notes" : title)
-                    .putExtra(Intent.EXTRA_TEXT, text.isEmpty() ? (title == null ? "" : title) : text);
+            JSONObject obj = new JSONObject();
+            obj.put("title", title == null ? "" : title);
+            obj.put("html", html == null ? "" : html);
+            return shareNoteRich(obj.toString());
+        } catch (Exception error) { return errorJson(error); }
+    }
+
+    @JavascriptInterface
+    public String shareNoteRich(String payloadJson) {
+        try {
+            JSONObject payload = new JSONObject(payloadJson == null ? "{}" : payloadJson);
+            final String title = payload.optString("title", "").trim();
+            final String desc = payload.optString("description", "").trim();
+            String plain = payload.optString("contentText", "").trim();
+            String html = payload.optString("html", "");
+            if (plain.isEmpty() && !html.isEmpty()) {
+                plain = Html.fromHtml(html).toString().trim();
+            }
+
+            StringBuilder body = new StringBuilder();
+            if (!title.isEmpty()) body.append(title);
+            if (!desc.isEmpty()) {
+                if (body.length() > 0) body.append("\n");
+                body.append(desc);
+            }
+            if (!plain.isEmpty()) {
+                if (body.length() > 0) body.append("\n\n");
+                body.append(plain);
+            }
+            final String fullText = body.length() > 0 ? body.toString() : "Notes";
+            final String subj = title.isEmpty() ? "Notes" : title;
+
+            JSONArray imgArr = payload.optJSONArray("images");
+            final ArrayList<Uri> imageUris = new ArrayList<>();
+            if (imgArr != null) {
+                for (int i = 0; i < imgArr.length(); i++) {
+                    String path = imgArr.optString(i, "");
+                    if (path.isEmpty()) continue;
+                    try {
+                        File clear = WebAttachmentStorage.exposePlainCopy(activity, safeAttachmentPath(path), "share-" + (i + 1));
+                        imageUris.add(NativeFileProvider.expose(activity, clear));
+                    } catch (Exception ignored) { }
+                }
+            }
+
+            // Copy full text & primary image URI to Clipboard so Android Clipboard supports text + image too
+            try {
+                ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    if (!imageUris.isEmpty()) {
+                        ClipData clip = ClipData.newUri(activity.getContentResolver(), subj, imageUris.get(0));
+                        clip.addItem(new ClipData.Item(fullText, html == null ? fullText : html, null, null));
+                        cm.setPrimaryClip(clip);
+                    } else {
+                        cm.setPrimaryClip(ClipData.newHtmlText(subj, fullText, html == null ? fullText : html));
+                    }
+                }
+            } catch (Exception ignored) { }
+
+            final Intent send;
+            if (imageUris.size() == 1) {
+                send = new Intent(Intent.ACTION_SEND)
+                        .setType("image/*")
+                        .putExtra(Intent.EXTRA_SUBJECT, subj)
+                        .putExtra(Intent.EXTRA_TEXT, fullText)
+                        .putExtra(Intent.EXTRA_STREAM, imageUris.get(0))
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newUri(activity.getContentResolver(), subj, imageUris.get(0)));
+            } else if (imageUris.size() > 1) {
+                send = new Intent(Intent.ACTION_SEND_MULTIPLE)
+                        .setType("image/*")
+                        .putExtra(Intent.EXTRA_SUBJECT, subj)
+                        .putExtra(Intent.EXTRA_TEXT, fullText)
+                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, imageUris)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                ClipData cd = ClipData.newUri(activity.getContentResolver(), subj, imageUris.get(0));
+                for (int i = 1; i < imageUris.size(); i++) cd.addItem(new ClipData.Item(imageUris.get(i)));
+                send.setClipData(cd);
+            } else {
+                send = new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, subj)
+                        .putExtra(Intent.EXTRA_TEXT, fullText);
+            }
+
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() { activity.startActivity(Intent.createChooser(send, "Share note")); }
             });

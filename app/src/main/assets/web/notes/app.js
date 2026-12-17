@@ -41,6 +41,7 @@
   var SVG_UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm8 3l-6 6h4v5h4v-5h4l-6-6z"/></svg>';
   var SVG_DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16v2H4zm8-2l6-6h-4V4h-4v5H6l6 6z"/></svg>';
   var SVG_RESET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>';
+  var SVG_PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>';
   var PROPRIETARY_LICENSE =
     'PROPRIETARY SOFTWARE LICENSE\n' +
     'ALL RIGHTS RESERVED\n\n' +
@@ -99,6 +100,7 @@
   var folderId = null;
   var folderSubTab = 'all';
   var pinnedSubTab = 'all';
+  var pinnedFilter = 'all';
   var fileTypeTab = 'all';
   var activeCatFilter = '';
   var activeTagFilter = '';
@@ -108,6 +110,9 @@
   var homeDrawerOpen = true;
   var notepadFullscreen = false;
   var pendingAmbienceTarget = 'global';
+  var modalStack = [];
+  var currentDialogSpec = null;
+  var isReopeningDialog = false;
 
   var wholePrivate = false;
   var sectionPrivate = {
@@ -216,24 +221,11 @@
     return null;
   }
 
-  // ---- Unified Sequential # Count (Shared Folder Sequence + Deduplicated Buckets + Exact Trash Restore) ----
+  // ---- Unified Unique Space-Wide # Count (Strict 1-to-1 per Space + Swap-on-Assign + Exact Trash Restore) ----
   function getItemBucket(item, kind, parentFolder) {
     var priv = !!item.isPrivate ? 'p' : 's';
-    if (kind === 'file') {
-      return parentFolder ? ('in_folder:' + parentFolder.id + ':' + priv) : ('file:root:' + priv);
-    }
-    if (kind === 'folder') {
-      if (item.trashedAt) return 'folder:' + priv + ':trash';
-      if (item.archived) return 'folder:' + priv + ':archived';
-      if (item.hidden) return 'folder:' + priv + ':hidden';
-      return 'folder:' + priv + ':all';
-    }
-    if (item.trashedAt) return 'note:' + priv + ':trash';
-    if (item.archived) return 'note:' + priv + ':archived';
-    if (item.hidden) return 'note:' + priv + ':hidden';
-    if (item.isDraft) return 'note:' + priv + ':' + (item.kind === 'article' ? 'draft_art' : 'draft_note');
-    if (item.folderId && currentFolder(item.folderId)) return 'in_folder:' + item.folderId + ':' + priv;
-    return 'note:' + priv + ':' + (item.kind === 'article' ? 'articles' : 'notes');
+    if (kind === 'file') return (parentFolder && parentFolder.trashedAt) ? (priv + ':trash') : (priv + ':active');
+    return item.trashedAt ? (priv + ':trash') : (priv + ':active');
   }
 
   function listBucketEntries(bucketKey) {
@@ -260,13 +252,20 @@
     return arr;
   }
 
-  function nextFreeNumberInBucket(bucketKey) {
-    var entries = listBucketEntries(bucketKey), max = 0;
+  function firstFreeNumberInBucket(bucketKey, excludeItem) {
+    var entries = listBucketEntries(bucketKey), used = {};
     for (var i = 0; i < entries.length; i++) {
+      if (excludeItem && entries[i].item === excludeItem) continue;
       var n = entries[i].item.assignedNumber;
-      if (typeof n === 'number' && n > max) max = n;
+      if (typeof n === 'number' && n > 0) used[n] = true;
     }
-    return max + 1;
+    var cand = 1;
+    while (used[cand]) cand++;
+    return cand;
+  }
+
+  function nextFreeNumberInBucket(bucketKey) {
+    return firstFreeNumberInBucket(bucketKey, null);
   }
 
   function ensureSectionCounts() {
@@ -311,14 +310,45 @@
   }
 
   function insertIntoBucketAt(item, bucketKey, targetNumber) {
-    var pos = (typeof targetNumber === 'number' && targetNumber > 0) ? targetNumber : 1;
+    var pos = (typeof targetNumber === 'number' && targetNumber > 0) ? targetNumber : firstFreeNumberInBucket(bucketKey, item);
     var entries = listBucketEntries(bucketKey);
+    var conflict = false;
     for (var i = 0; i < entries.length; i++) {
       if (entries[i].item === item) continue;
-      var cur = entries[i].item.assignedNumber;
-      if (typeof cur === 'number' && cur >= pos) entries[i].item.assignedNumber = cur + 1;
+      if (entries[i].item.assignedNumber === pos) { conflict = true; break; }
+    }
+    if (conflict) {
+      for (var j = 0; j < entries.length; j++) {
+        if (entries[j].item === item) continue;
+        var cur = entries[j].item.assignedNumber;
+        if (typeof cur === 'number' && cur >= pos) entries[j].item.assignedNumber = cur + 1;
+      }
     }
     item.assignedNumber = pos;
+  }
+
+  function swapOrAssignNumber(item, bucketKey, targetNumber) {
+    var desired = (typeof targetNumber === 'number' && targetNumber > 0) ? targetNumber : firstFreeNumberInBucket(bucketKey, item);
+    var entries = listBucketEntries(bucketKey);
+    var oldNum = null, inBucket = false, holder = null;
+    for (var i = 0; i < entries.length; i++) {
+      var cur = entries[i].item;
+      if (cur === item) {
+        inBucket = true;
+        if (typeof cur.assignedNumber === 'number' && cur.assignedNumber > 0) oldNum = cur.assignedNumber;
+      } else if (cur.assignedNumber === desired) {
+        holder = cur;
+      }
+    }
+    item.assignedNumber = desired;
+    if (holder) {
+      if (inBucket && typeof oldNum === 'number' && oldNum > 0 && oldNum !== desired) {
+        holder.assignedNumber = oldNum;
+      } else {
+        holder.assignedNumber = firstFreeNumberInBucket(bucketKey, holder);
+      }
+    }
+    return holder;
   }
 
   function restoreItemCleanly(item, kind) {
@@ -349,7 +379,10 @@
       } else { item.trashedAt = now(); item.assignedNumber = null; item.updatedAt = now(); }
     }
     shiftBucketAfterRemove(oldBucket, oldNum);
-    if (!permanent) insertIntoBucketAt(item, getItemBucket(item, kind), 1);
+    if (!permanent) {
+      var tb = getItemBucket(item, kind);
+      insertIntoBucketAt(item, tb, firstFreeNumberInBucket(tb, item));
+    }
   }
 
   // ---- Theme, Frosted Ice Blue, Liquid Glass, Language, Timezone & Ambience ----
@@ -398,6 +431,8 @@
   function syncFullscreenMode() {
     var edOpen = $('#editorScrim') && !$('#editorScrim').classList.contains('hidden');
     var wantFs = edOpen ? (!!notepadFullscreen || !!state.prefs.appFullscreen) : !!state.prefs.appFullscreen;
+    document.body.classList.toggle('is-fullscreen', wantFs);
+    if ($('#btnHomeFullscreen')) $('#btnHomeFullscreen').classList.toggle('active', wantFs);
     if (hasNative() && window.NativeNotes.setFullscreen) window.NativeNotes.setFullscreen(wantFs);
     if ($('#editorFullscreenBtn')) $('#editorFullscreenBtn').classList.toggle('active', wantFs);
   }
@@ -416,7 +451,8 @@
     var segs = $$('.segment');
     for (var s = 0; s < segs.length; s++) {
       var vk = segs[s].getAttribute('data-view');
-      segs[s].textContent = t(segMap[vk] || vk);
+      var segSpan = segs[s].querySelector('[data-seg]') || segs[s];
+      segSpan.textContent = t(segMap[vk] || vk);
     }
     $('#selAllBtn').textContent = t('all');
     $('#selMoveBtn').textContent = t('move');
@@ -593,6 +629,8 @@
       '</div>';
 
     showDialog({
+      dialogId: 'ambience',
+      reopen: function () { openAmbienceDialog(targetNote); },
       icon: '&#9835;', eyebrow: isNoteScope ? 'NOTE AMBIENCE' : 'AMBIENCE & TIMINGS', title: isNoteScope ? 'Note Background' : 'Background Media', body: body,
       actions: [
         { label: 'Close', onClick: closeDialog },
@@ -748,7 +786,7 @@
             archived: false, hidden: false, isPrivate: false, trashedAt: null,
             expiresAt: null, expireAction: 'archive', assets: []
           };
-          insertIntoBucketAt(newNote, getItemBucket(newNote, 'note'), 1);
+          insertIntoBucketAt(newNote, getItemBucket(newNote, 'note'), nextFreeNumberInBucket(getItemBucket(newNote, 'note')));
           state.notes.unshift(newNote);
           changed = true;
         }
@@ -770,7 +808,11 @@
   window.openNewNoteFromNotif = function () { wholePrivate = false; resetAllSectionPrivate(); openEditor(null, 'note'); };
 
   // ---- Space & Sections (Including Private Categories & Private Tags) ----
-  function activeFilterKey() { return view === 'folders' ? folderFilter : filter; }
+  function activeFilterKey() {
+    if (view === 'folders') return folderFilter;
+    if (view === 'pinned') return pinnedFilter;
+    return filter;
+  }
   function isPrivateActive() {
     if (wholePrivate) return true;
     if (view === 'categories') return !!sectionPrivate.categories;
@@ -924,7 +966,7 @@
     if (view === 'more') titleText = t('settingsTools');
     else if (view === 'categories') titleText = activeCatFilter ? ('Category: ' + activeCatFilter) : t('cats');
     else if (view === 'tags') titleText = activeTagFilter ? ('Tag: #' + activeTagFilter) : t('tagsSec');
-    else if (view === 'pinned') titleText = t('pinned');
+    else if (view === 'pinned') titleText = (pinnedFilter !== 'all' ? (labelMap[pinnedFilter] + ' ') : '') + t('pinned');
     else if (view === 'files') titleText = t('files');
     else if (view === 'articles') titleText = labelMap[filter] + ' ' + t('articles');
     else if (view === 'folders') titleText = labelMap[folderFilter] + ' ' + t('folders');
@@ -947,30 +989,56 @@
 
   function syncFilterCounts() {
     var chips = $$('#filterRow .filter-chip');
-    var isF = view === 'folders', isArt = view === 'articles';
+    var isF = view === 'folders', isArt = view === 'articles', isPin = view === 'pinned';
     var counts = { all: 0, drafts: 0, hidden: 0, archived: 0, trash: 0 };
     var keys = ['all', 'drafts', 'hidden', 'archived', 'trash'];
-    var list = isF ? state.folders : state.notes;
+
+    function matchStatusCount(it, key) {
+      if (key === 'trash') return !!it.trashedAt;
+      if (it.trashedAt) return false;
+      if (key === 'archived') return !!it.archived;
+      if (it.archived) return false;
+      if (key === 'hidden') return !!it.hidden;
+      if (it.hidden) return false;
+      if (key === 'drafts') return !!it.isDraft;
+      return !it.isDraft;
+    }
 
     for (var k = 0; k < keys.length; k++) {
       var key = keys[k];
       if (isF && key === 'drafts') continue;
-      var secPriv = wholePrivate || !!sectionPrivate[key] || (isF && !!sectionPrivate.folders) || (isArt && key === 'all' && !!sectionPrivate.articles);
-      for (var i = 0; i < list.length; i++) {
-        var item = list[i];
-        if (!!item.isPrivate !== secPriv) continue;
-        if (!isF && folderId && item.folderId !== folderId) continue;
-        if (!isF && !folderId) {
-          var itemIsArt = item.kind === 'article';
-          if (isArt && !itemIsArt) continue;
-          if (!isArt && itemIsArt) continue;
-          if (key === 'all' && item.pinned && !item.trashedAt && !item.archived && !item.hidden && !item.isDraft) continue;
+      var secPriv = wholePrivate || !!sectionPrivate[key] || (isF && !!sectionPrivate.folders) || (isPin && !!sectionPrivate.pinned) || (isArt && key === 'all' && !!sectionPrivate.articles);
+      if (isPin) {
+        for (var ni = 0; ni < state.notes.length; ni++) {
+          var pn = state.notes[ni];
+          if (!!pn.isPrivate !== secPriv || (!pn.pinned && !pn.pinnedNotif)) continue;
+          if (matchStatusCount(pn, key)) counts[key]++;
         }
-        if (key === 'trash') { if (item.trashedAt) counts.trash++; }
-        else if (key === 'archived') { if (!item.trashedAt && item.archived) counts.archived++; }
-        else if (key === 'hidden') { if (!item.trashedAt && !item.archived && item.hidden) counts.hidden++; }
-        else if (key === 'drafts') { if (!item.trashedAt && !item.archived && !item.hidden && item.isDraft) counts.drafts++; }
-        else if (!item.trashedAt && !item.archived && !item.hidden && !item.isDraft) counts.all++;
+        for (var fi = 0; fi < state.folders.length; fi++) {
+          var pf = state.folders[fi];
+          if (!!pf.isPrivate === secPriv && pf.pinned && key !== 'drafts' && matchStatusCount(pf, key)) counts[key]++;
+          var patts = pf.attachments || [];
+          for (var pa = 0; pa < patts.length; pa++) {
+            var pfl = patts[pa];
+            if (!!pfl.isPrivate === secPriv && pfl.pinned) {
+              if (key === 'trash' ? !!pf.trashedAt : (!pf.trashedAt && key === 'all')) counts[key]++;
+            }
+          }
+        }
+      } else {
+        var list = isF ? state.folders : state.notes;
+        for (var i = 0; i < list.length; i++) {
+          var item = list[i];
+          if (!!item.isPrivate !== secPriv) continue;
+          if (!isF && folderId && item.folderId !== folderId) continue;
+          if (!isF && !folderId) {
+            var itemIsArt = item.kind === 'article';
+            if (isArt && !itemIsArt) continue;
+            if (!isArt && itemIsArt) continue;
+            if (key === 'all' && item.pinned && !item.trashedAt && !item.archived && !item.hidden && !item.isDraft) continue;
+          }
+          if (matchStatusCount(item, key)) counts[key]++;
+        }
       }
     }
 
@@ -1203,17 +1271,28 @@
   }
 
   function computePinnedSectionItems() {
-    var priv = isPrivateActive(), items = [];
+    var priv = isPrivateActive(), items = [], pfKey = pinnedFilter || 'all';
+    function pinnedStatusMatches(it) {
+      if (pfKey === 'trash') return !!it.trashedAt;
+      if (it.trashedAt) return false;
+      if (pfKey === 'archived') return !!it.archived;
+      if (it.archived) return false;
+      if (pfKey === 'hidden') return !!it.hidden;
+      if (it.hidden) return false;
+      if (pfKey === 'drafts') return !!it.isDraft;
+      return !it.isDraft;
+    }
     for (var i = 0; i < state.notes.length; i++) {
       var n = state.notes[i];
-      if (!!n.isPrivate !== priv || n.trashedAt || n.archived || n.hidden || n.isDraft || (!n.pinned && !n.pinnedNotif)) continue;
+      if (!!n.isPrivate !== priv || (!n.pinned && !n.pinnedNotif)) continue;
+      if (!pinnedStatusMatches(n)) continue;
       if (!noteMatchesAdv(n)) continue;
       if (!queryMatchesItem((n.title || '') + ' ' + plainText(n.content) + ' ' + (n.category || ''), n.assignedNumber, query)) continue;
       items.push({ kind: 'note', key: 'note:' + n.id, note: n, pinOrder: n.pinOrder, assignedNumber: n.assignedNumber, createdAt: n.createdAt || 0, updatedAt: n.updatedAt || 0, title: n.title || '' });
     }
     for (var j = 0; j < state.folders.length; j++) {
       var f = state.folders[j];
-      if (!!f.isPrivate === priv && !f.trashedAt && !f.archived && !f.hidden && f.pinned) {
+      if (!!f.isPrivate === priv && f.pinned && pfKey !== 'drafts' && pinnedStatusMatches(f)) {
         if (itemMatchesDateAdv(f.createdAt || 0) && queryMatchesItem((f.name || '') + ' ' + (f.category || ''), f.assignedNumber, query)) {
           items.push({ kind: 'folder', key: 'folder:' + f.id, folder: f, pinOrder: f.pinOrder, assignedNumber: f.assignedNumber, createdAt: f.createdAt || 0, updatedAt: f.updatedAt || 0, title: f.name || '' });
         }
@@ -1221,7 +1300,7 @@
       var atts = f.attachments || [];
       for (var a = 0; a < atts.length; a++) {
         var fl = atts[a];
-        if (!!fl.isPrivate === priv && fl.pinned) {
+        if (!!fl.isPrivate === priv && fl.pinned && (pfKey === 'trash' ? !!f.trashedAt : (!f.trashedAt && pfKey === 'all'))) {
           if (itemMatchesDateAdv(fl.addedAt || 0) && queryMatchesItem((fl.name || '') + ' ' + (fl.category || ''), fl.assignedNumber, query)) {
             items.push({ kind: 'file', key: 'file:' + f.id + ':' + fl.id, folder: f, file: fl, pinOrder: fl.pinOrder, assignedNumber: fl.assignedNumber, createdAt: fl.addedAt || 0, updatedAt: fl.addedAt || 0, title: fl.name || '' });
           }
@@ -1470,7 +1549,14 @@
     $('#btnTagSection').classList.toggle('active', view === 'tags');
     $('#btnTagSection').classList.toggle('priv-sec', !!sectionPrivate.tags && !wholePrivate);
 
-    $('#searchInput').placeholder = universalSearch ? (isPrivateActive() ? t('searchAllPriv') : t('searchAllStd')) : (isScopedSearchActive() ? ('Search in ' + searchScope + '...') : (view === 'folders' ? t('searchFolders') : t('search')));
+    var phKeyMap = {
+      notes: 'searchNotes', articles: 'searchArticles', pinned: 'searchPinned',
+      folders: 'searchFolders', files: 'searchFiles', categories: 'searchCats', tags: 'searchTags'
+    };
+    var phDefault = t(phKeyMap[folderId ? 'notes' : view] || 'search');
+    var scPhMap = { notes: 'searchNotes', articles: 'searchArticles', pinned: 'searchPinned', folders: 'searchFolders', files: 'searchFiles', categories: 'searchCats', tags: 'searchTags' };
+    var scPlaceholder = isScopedSearchActive() ? (scPhMap[searchScope] ? t(scPhMap[searchScope]) : ('Search ' + searchScope + '...')) : phDefault;
+    $('#searchInput').placeholder = universalSearch ? (isPrivateActive() ? t('searchAllPriv') : t('searchAllStd')) : scPlaceholder;
     $('#searchInput').value = query;
     $('#clearSearch').classList.toggle('hidden', !query);
 
@@ -1659,7 +1745,8 @@
           renderGroup('Pinned Files', pFiles);
         mountScrollableContent(area, holder, allPinned.length);
       } else {
-        renderItemGrid((priv ? t('priv') + ' ' : '') + t('pinned'), [], priv, reorderBtn, 'Pin unlimited notes, articles, folders, or files to organize them here.', null, pills);
+        var emptyPinLabel = pinnedFilter !== 'all' ? ('No pinned items in ' + pinnedFilter + '.') : 'Pin unlimited notes, articles, folders, or files to organize them here.';
+        renderItemGrid((priv ? t('priv') + ' ' : '') + t('pinned'), [], priv, reorderBtn, emptyPinLabel, null, pills);
       }
     }
 
@@ -1733,8 +1820,8 @@
     if (note.locked) badges += '<span class="badge priv">LOCK</span>';
     if (note.kind === 'article') badges += '<span class="badge cat">ART</span>';
     if (priv) badges += '<span class="badge priv">PRIV</span>';
-    if (note.pinned) badges += '<span class="badge pin">PIN</span>';
-    if (note.pinnedNotif) badges += '<span class="badge notif">BAR</span>';
+    if (note.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
+    if (note.pinnedNotif) badges += '<span class="badge notif">NOTIF BAR</span>';
     if (f && !folderId) badges += '<span class="badge">' + esc(f.name) + '</span>';
 
     var img = (note.featureImage && note.featureImage.path) ? note.featureImage : null, assets = note.assets || [];
@@ -1762,7 +1849,7 @@
     var numLabel = (typeof fld.assignedNumber === 'number' && fld.assignedNumber > 0) ? ('#' + fld.assignedNumber) : '#';
     var badges = '<button class="badge num-btn" type="button" data-assign-key="' + esc(key) + '" title="Tap to change # Count">' + esc(numLabel) + '</button>';
     if (priv) badges += '<span class="badge priv">PRIV</span>';
-    if (fld.pinned) badges += '<span class="badge pin">PIN</span>';
+    if (fld.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
     var descHtml = fld.description ? ('<div class="folder-desc">' + esc(fld.description) + '</div>') : '';
     return '<article class="folder-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-folder-id="' + esc(fld.id) + '">' +
       catTop + cover + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
@@ -1778,7 +1865,7 @@
     var numLabel = (typeof file.assignedNumber === 'number' && file.assignedNumber > 0) ? ('#' + file.assignedNumber) : '#';
     var badges = '<button class="badge num-btn" type="button" data-assign-key="' + esc(key) + '" title="Tap to change # Count">' + esc(numLabel) + '</button>';
     if (priv) badges += '<span class="badge priv">PRIV</span>';
-    if (file.pinned) badges += '<span class="badge pin">PIN</span>';
+    if (file.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
     badges += '<span class="badge file">' + esc(ext) + '</span>';
     var descHtml = file.description ? ('<div class="folder-desc">' + esc(file.description) + '</div>') : '';
     return '<article class="note-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-file-id="' + esc(file.id) + '" data-file-folder="' + esc(folder.id) + '">' +
@@ -1801,10 +1888,9 @@
       ['ambience', '&#9835;', 'Background & Ambience', 'BG Image, Video, Song & Timings', (state.prefs.ambience && state.prefs.ambience.enabled) ? 'Active' : 'Off'],
       ['notif', '&#128276;', t('notifBar'), t('notifDesc'), quickOn ? 'Quick Bar: ON' : 'Quick Bar: OFF'],
       ['backup', '&#8681;', t('backupExp'), t('backupDesc'), 'On device'],
-      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, Repo & Crypto', 'Notes 2.7.4'],
-      ['license', '&copy;', 'License', 'Proprietary Software License · © 2026 Unique Select', 'All Rights Reserved']
+      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, License & Repo', 'Notes 2.7.5']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.7.4</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.7.5</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -1987,7 +2073,11 @@
         (canNotif ? '<button' + clsBoth + ' data-pinopt="both">' + ((isSec && isBar) ? 'Both (ON)' : 'Pin to Both') + '</button>' : '') +
         '<button class="danger" data-pinopt="none">Unpin All</button>' +
       '</div>';
-    showDialog({ icon: '&#9733;', eyebrow: 'PIN OPTIONS', title: item.title || item.name || 'Pin', body: body, actions: [{ label: 'Close', onClick: closeDialog }] });
+    showDialog({
+      dialogId: 'pin-opt:' + (item.id || itemKind),
+      icon: '&#9733;', eyebrow: 'PIN OPTIONS', title: item.title || item.name || 'Pin', body: body,
+      actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
 
     var btns = $$('[data-pinopt]');
     for (var i = 0; i < btns.length; i++) btns[i].onclick = function () {
@@ -2016,7 +2106,7 @@
     var active = !!(editorNote.pinned || editorNote.pinnedNotif);
     $('#editorPin').classList.toggle('active', active);
     var lbl = (editorNote.pinned && editorNote.pinnedNotif) ? 'Pinned: Both'
-      : (editorNote.pinned ? 'Pinned to Section' : (editorNote.pinnedNotif ? 'Pinned to Bar' : t('pin')));
+      : (editorNote.pinned ? 'Pinned to Section' : (editorNote.pinnedNotif ? 'Pinned to Notification Bar' : t('pin')));
     $('#editorPin').setAttribute('title', lbl);
   }
 
@@ -2041,6 +2131,8 @@
         '<div class="swap-btns"><button type="button" data-swap-top="' + esc(idVal) + '">Top</button><button type="button" data-swap-up="' + esc(idVal) + '">&#9650;</button><button type="button" data-swap-dn="' + esc(idVal) + '">&#9660;</button></div></div>';
     }
     showDialog({
+      dialogId: 'reorder-pinned',
+      reopen: openReorderPinnedDialog,
       icon: '&#8645;', eyebrow: 'TAP TO SWAP OR MOVE', title: 'Reorder Pinned',
       body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Tap any row to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list">' + (rows || '<p class="dialog-copy">No pinned items.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Pinned order saved.'); } }]
@@ -2134,7 +2226,12 @@
     var html = '<p class="dialog-copy">Long-press any card to select multiple items (All appears automatically). Current: <b>' + esc(sectionDisplayName()) + '</b></p><div class="action-list">';
     for (var i = 0; i < btns.length; i++) if (btns[i]) html += '<button class="' + btns[i][2] + '" data-qa="' + btns[i][0] + '">' + btns[i][1] + '</button>';
     html += '</div>';
-    showDialog({ icon: '&#9776;', eyebrow: 'SECTION ACTIONS', title: 'Workspace Actions', body: html, actions: [{ label: 'Close', onClick: closeDialog }] });
+    showDialog({
+      dialogId: 'quick-actions',
+      reopen: openQuickActionsHub,
+      icon: '&#9776;', eyebrow: 'SECTION ACTIONS', title: 'Workspace Actions', body: html,
+      actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
     var els = $$('[data-qa]');
     for (var j = 0; j < els.length; j++) els[j].onclick = function () {
       var a = this.getAttribute('data-qa');
@@ -2168,7 +2265,12 @@
     var html = '<p class="dialog-copy">' + total + ' item(s) selected in ' + esc(sectionDisplayName()) + '.</p><div class="action-list">';
     for (var i = 0; i < btns.length; i++) if (btns[i]) html += '<button class="' + btns[i][2] + '" data-ba="' + btns[i][0] + '">' + btns[i][1] + '</button>';
     html += '</div>';
-    showDialog({ icon: '&#9776;', eyebrow: 'BULK ITEM ACTIONS', title: total + ' Selected Items', body: html, actions: [{ label: 'Close', onClick: closeDialog }] });
+    showDialog({
+      dialogId: 'bulk-actions',
+      reopen: openSelectedActionsMenu,
+      icon: '&#9776;', eyebrow: 'BULK ITEM ACTIONS', title: total + ' Selected Items', body: html,
+      actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
     var els = $$('[data-ba]');
     for (var b = 0; b < els.length; b++) els[b].onclick = function () {
       var act = this.getAttribute('data-ba');
@@ -2251,6 +2353,7 @@
       '<div><select class="dialog-select" id="moveNewFolderSpace"><option value="std">Standard Space</option><option value="priv">Private Space</option></select></div></div>';
 
     showDialog({
+      dialogId: 'dual-folder-modal',
       icon: '&#9635;', eyebrow: cfg.eyebrow || 'MOVE & ORGANIZE', title: cfg.title || 'Move & Organize',
       wide: true, body: body,
       actions: [
@@ -2266,7 +2369,7 @@
               isPrivate: isP, trashedAt: null, expiresAt: null, expireAction: 'archive',
               attachments: [], assignedNumber: null
             };
-            insertIntoBucketAt(nf, getItemBucket(nf, 'folder'), 1);
+            insertIntoBucketAt(nf, getItemBucket(nf, 'folder'), nextFreeNumberInBucket(getItemBucket(nf, 'folder')));
             state.folders.unshift(nf);
             cfg.onApply(nf.id, isP, nf, true);
             return;
@@ -2315,7 +2418,7 @@
           if (targetPriv) n.pinnedNotif = false;
           n.updatedAt = now();
           var newB = getItemBucket(n, 'note');
-          if (oldB !== newB) { shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(n, newB, targetId ? nextFreeNumberInBucket(newB) : 1); }
+          if (oldB !== newB) { shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(n, newB, nextFreeNumberInBucket(newB)); }
         }
         if (sel.files.length) {
           if (!tf) { showToast('Files require a destination folder.'); return; }
@@ -2341,7 +2444,8 @@
     var oldFb = getItemBucket(folder, 'folder'), oldFn = folder.assignedNumber;
     folder.isPrivate = toPrivate; folder.updatedAt = now();
     shiftBucketAfterRemove(oldFb, oldFn);
-    insertIntoBucketAt(folder, getItemBucket(folder, 'folder'), 1);
+    var newFb = getItemBucket(folder, 'folder');
+    insertIntoBucketAt(folder, newFb, nextFreeNumberInBucket(newFb));
     var atts = folder.attachments || [];
     for (var i = 0; i < atts.length; i++) atts[i].isPrivate = toPrivate;
     for (var j = 0; j < state.notes.length; j++) {
@@ -2349,7 +2453,8 @@
         var n = state.notes[j], oldNb = getItemBucket(n, 'note'), oldNn = n.assignedNumber;
         n.isPrivate = toPrivate; if (toPrivate) n.pinnedNotif = false; n.updatedAt = now();
         shiftBucketAfterRemove(oldNb, oldNn);
-        insertIntoBucketAt(n, getItemBucket(n, 'note'), 1);
+        var newNb = getItemBucket(n, 'note');
+        insertIntoBucketAt(n, newNb, nextFreeNumberInBucket(newNb));
       }
     }
   }
@@ -2361,7 +2466,9 @@
     for (var i = 0; i < sel.notes.length; i++) {
       var n = sel.notes[i], oldB = getItemBucket(n, 'note'), oldN = n.assignedNumber;
       n.isPrivate = toPrivate; if (toPrivate) n.pinnedNotif = false; n.updatedAt = now();
-      shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(n, getItemBucket(n, 'note'), 1);
+      shiftBucketAfterRemove(oldB, oldN);
+      var nb = getItemBucket(n, 'note');
+      insertIntoBucketAt(n, nb, nextFreeNumberInBucket(nb));
     }
     for (var j = 0; j < sel.files.length; j++) { sel.files[j].file.isPrivate = toPrivate; sel.files[j].folder.updatedAt = now(); }
     for (var k = 0; k < sel.folders.length; k++) moveFolderPrivacy(sel.folders[k], toPrivate);
@@ -2409,7 +2516,11 @@
         (secKeys.length ? '<button class="danger" id="delSecAct">' + (inTrash ? 'Empty ' : 'Delete All in ') + esc(secLabel) + ' (' + secKeys.length + ')</button>' : '') +
         '<button class="danger" id="delAllAppAct" style="width:100%">Delete Everything (Entire App · PIN/Pass)</button>' +
       '</div>';
-    showDialog({ icon: '&#9003;', eyebrow: 'DELETE OPTIONS', title: 'Delete Items', body: body, actions: [{ label: 'Cancel', onClick: closeDialog }] });
+    showDialog({
+      dialogId: 'del-ctx',
+      reopen: openContextualDeleteDialog,
+      icon: '&#9003;', eyebrow: 'DELETE OPTIONS', title: 'Delete Items', body: body, actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
     if ($('#delSelAct')) $('#delSelAct').onclick = function () {
       var keys = []; for (var k in selectedKeys) if (selectedKeys.hasOwnProperty(k) && selectedKeys[k]) keys.push(k);
       deleteItemsByKeys(keys, inTrash); clearSelection(); closeDialog(); persist(inTrash ? 'Deleted permanently.' : 'Moved to trash.');
@@ -2494,6 +2605,8 @@
       '<label class="toggle-row"><span>Notes as .html</span><input type="checkbox" id="expHtml" checked></label>' +
       '<label class="toggle-row"><span>Include notes-export.json (restorable)</span><input type="checkbox" id="expJson" checked></label>';
     showDialog({
+      dialogId: 'exp-zip:' + !!useSelection,
+      reopen: function () { openExportArchiveDialog(useSelection); },
       icon: '&#8679;', eyebrow: 'ARCHIVE EXPORT', title: 'Export ZIP / 7z', body: body,
       actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Share', onClick: function () { runArchiveExport(sel, 'share'); } }, { label: 'Save to Device', primary: true, onClick: function () { runArchiveExport(sel, 'save'); } }]
     });
@@ -2536,6 +2649,7 @@
       '</select>' +
       '<p class="dialog-copy">' + (hasFiles ? 'Attached videos/files detected: <b>.zip Bundle</b> or <b>.html</b> keeps videos &amp; files intact.' : 'Includes Cover image, inline aligned/sized images, category &amp; tags.') + '</p>';
     showDialog({
+      dialogId: 'exp-doc:' + (note.id || ''),
       icon: '&#8679;', eyebrow: 'EXPORT NOTE / ARTICLE', title: 'Export Document', body: body,
       actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Share', onClick: function () { runDocExport('share'); } }, { label: 'Save to Device', primary: true, onClick: function () { runDocExport('save'); } }]
     });
@@ -2667,6 +2781,8 @@
     }
 
     showDialog({
+      dialogId: 'sec-settings',
+      reopen: function () { openSecuritySettings(fromNotepad); },
       icon: '&#128274;', eyebrow: 'SPACED ZERO-SCROLL SECURITY', title: 'App, Section & Notepad Locks',
       wide: true, body: body,
       actions: [
@@ -2725,7 +2841,7 @@
     showDialog({
       icon: '&#128273;', eyebrow: 'KEY FOR ' + scope.toUpperCase(), title: 'Set PIN or Password', body: body,
       actions: [
-        { label: 'Back', onClick: openSecuritySettings },
+        { label: 'Cancel', onClick: function () { secDraft = null; closeDialog(); } },
         { label: 'Save Key', primary: true, onClick: function () {
           var tpe = fixedType || $('#secSetType').value, s1 = $('#newSecret1').value.trim(), s2 = $('#newSecret2').value.trim();
           if (s1.length < 4) { showToast('Use at least 4 characters.'); return; }
@@ -2830,14 +2946,14 @@
     var html = '<div class="trash-folder-list" style="max-height:56vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">Q: ' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ icon: '?', eyebrow: 'USER GUIDE', title: t('faqGuide'), body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ icon: '?', eyebrow: 'USER GUIDE', title: t('faqGuide'), body: html, actions: [{ label: 'Cancel', onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
     showDialog({
       icon: '&copy;', eyebrow: 'LEGAL · UNIQUE SELECT', title: 'Proprietary Software License', wide: true,
       body: '<pre class="license-pre">' + esc(PROPRIETARY_LICENSE) + '</pre>',
-      actions: [{ label: 'Close', primary: true, onClick: closeDialog }]
+      actions: [{ label: 'Cancel', onClick: closeDialog }]
     });
   }
 
@@ -2846,13 +2962,15 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.7.4</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.7.5</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-list" style="margin-bottom:6px"><button class="primary" id="aboutFaqBtn">FAQ &amp; Guide</button><button id="aboutLicBtn">License</button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
       '<select class="dialog-select" id="selectCryptoCoin"><option value="btc">Bitcoin (BTC)</option><option value="bnb">Binance (BNB / BEP20)</option><option value="usdc">USDC (ERC20 / Polygon)</option><option value="usdt">USDT (TRC20 / BEP20)</option><option value="sol">Solana (SOL)</option><option value="matic">Polygon (POL / MATIC)</option><option value="trx">Tron (TRX)</option><option value="ltc">Litecoin (LTC)</option></select>' +
       '<div class="crypto-address-card"><div class="crypto-coin-badge" id="cryptoBadge">' + CRYPTO_DATA.btc.network + '</div><div class="crypto-address-text" id="cryptoAddr">' + CRYPTO_DATA.btc.address + '</div><button class="hex-btn" id="btnCopyCrypto" type="button" style="margin-left:0">Copy Address</button></div>';
     showDialog({
+      dialogId: 'about-support',
+      reopen: openAboutSupport,
       icon: '#', eyebrow: 'ABOUT & SUPPORT US', title: 'Unique Select', body: body,
       actions: [{ label: 'GitHub Repo', onClick: function () { if (hasNative() && window.NativeNotes.openUrl) window.NativeNotes.openUrl(REPO_URL); } }, { label: 'Close', primary: true, onClick: closeDialog }]
     });
@@ -2939,7 +3057,11 @@
         '<button id="lockModeReadBtn">&#128065; Read-Only Mode</button>' +
         '<button id="lockModeAuthBtn" style="width:100%">&#128272; Notepad Security (' + esc(authStatus) + ')</button>' +
       '</div>';
-    showDialog({ icon: '&#128274;', eyebrow: 'NOTEPAD FOCUS LOCK', title: 'Choose Lock Mode', body: body, actions: [{ label: 'Cancel', onClick: closeDialog }] });
+    showDialog({
+      dialogId: 'pad-lock',
+      reopen: openNotepadLockPicker,
+      icon: '&#128274;', eyebrow: 'NOTEPAD FOCUS LOCK', title: 'Choose Lock Mode', body: body, actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
     function engage(isReadOnly) {
       closeDialog();
       if (hasNpAuth && !sessionUnlocked.notepad) {
@@ -2950,7 +3072,7 @@
     }
     $('#lockModeWriteBtn').onclick = function () { engage(false); };
     $('#lockModeReadBtn').onclick = function () { engage(true); };
-    $('#lockModeAuthBtn').onclick = function () { closeDialog(); openSecuritySettings(true); };
+    $('#lockModeAuthBtn').onclick = function () { openSecuritySettings(true); };
   }
 
   function applyMediaLayout(el) {
@@ -3127,16 +3249,20 @@
     var targetBucket = getItemBucket(editorNote, 'note'), idx = -1;
     for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === editorNote.id) { idx = i; break; }
     if (idx < 0) {
-      insertIntoBucketAt(editorNote, targetBucket, (!isNaN(numRaw) && numRaw > 0) ? numRaw : 1);
+      var freeN = nextFreeNumberInBucket(targetBucket);
+      if (!isNaN(numRaw) && numRaw > 0) swapOrAssignNumber(editorNote, targetBucket, numRaw);
+      else editorNote.assignedNumber = freeN;
       state.notes.unshift(editorNote);
     } else {
       var oldNote = state.notes[idx], oldBucket = getItemBucket(oldNote, 'note');
+      editorNote.assignedNumber = oldNote.assignedNumber;
       if (oldBucket !== targetBucket) {
         shiftBucketAfterRemove(oldBucket, oldNote.assignedNumber);
-        insertIntoBucketAt(editorNote, targetBucket, (!isNaN(numRaw) && numRaw > 0) ? numRaw : 1);
+        editorNote.assignedNumber = null;
+        var chosenN = (!isNaN(numRaw) && numRaw > 0) ? numRaw : nextFreeNumberInBucket(targetBucket);
+        swapOrAssignNumber(editorNote, targetBucket, chosenN);
       } else if (!isNaN(numRaw) && numRaw > 0 && numRaw !== oldNote.assignedNumber) {
-        shiftBucketAfterRemove(targetBucket, oldNote.assignedNumber);
-        insertIntoBucketAt(editorNote, targetBucket, numRaw);
+        swapOrAssignNumber(editorNote, targetBucket, numRaw);
       }
       state.notes[idx] = editorNote;
     }
@@ -3248,15 +3374,16 @@
 
   function openAssignCountDialog(targetObj, label, bucketKind, parentFolder) {
     showDialog({
+      dialogId: 'assign-count',
       icon: '#', eyebrow: 'ASSIGN COUNT', title: 'Set # Count · ' + label,
       body: '<input class="dialog-input" id="assignNumInp" type="number" min="1" value="' + esc(targetObj.assignedNumber || '') + '" placeholder="Enter count number">' +
-            '<p class="dialog-copy">Set custom order number in this section (e.g. 1 moves this item to #1).</p>',
-      actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Save', primary: true, onClick: function () {
+            '<p class="dialog-copy">Every item has a unique # in its space. Entering a number currently held by another item automatically swaps them.</p>',
+      actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Apply Swap', primary: true, onClick: function () {
         var v = parseInt($('#assignNumInp').value, 10); if (isNaN(v) || v < 1) { showToast('Enter 1 or higher.'); return; }
         var bkt = getItemBucket(targetObj, bucketKind || 'note', parentFolder);
-        shiftBucketAfterRemove(bkt, targetObj.assignedNumber);
-        insertIntoBucketAt(targetObj, bkt, v);
-        targetObj.updatedAt = now(); closeDialog(); persist('Assigned #' + v + '.');
+        var swappedWith = swapOrAssignNumber(targetObj, bkt, v);
+        targetObj.updatedAt = now(); closeDialog();
+        persist(swappedWith ? ('Swapped to #' + v + '.') : ('Assigned #' + v + '.'));
       } }]
     });
     setTimeout(function () { var el = $('#assignNumInp'); if (el) { el.focus(); el.select(); } }, 60);
@@ -3283,8 +3410,14 @@
         item.name = name; item.description = $('#folderDescInput').value.trim();
         item.category = $('#folderCatInput').value.trim(); item.tags = $('#folderTagsInput').value.trim();
         item.updatedAt = ts;
-        if (!folder) { insertIntoBucketAt(item, getItemBucket(item, 'folder'), (!isNaN(numV) && numV > 0) ? numV : 1); state.folders.unshift(item); }
-        else if (!isNaN(numV) && numV > 0) item.assignedNumber = numV;
+        if (!folder) {
+          var fbkt = getItemBucket(item, 'folder');
+          if (!isNaN(numV) && numV > 0) swapOrAssignNumber(item, fbkt, numV);
+          else item.assignedNumber = nextFreeNumberInBucket(fbkt);
+          state.folders.unshift(item);
+        } else if (!isNaN(numV) && numV > 0 && numV !== item.assignedNumber) {
+          swapOrAssignNumber(item, getItemBucket(item, 'folder'), numV);
+        }
         closeDialog(); view = 'folders'; folderId = null; persist(isEdit ? 'Folder updated.' : 'Folder created.');
       } }]
     });
@@ -3305,9 +3438,10 @@
       : (fromEditor
           ? [
               (inSpecial ? ['restore', 'Restore to ' + (note.kind === 'article' ? 'Articles' : 'Notes'), 'primary'] : null),
-              ['pinopt', 'Pin Options (' + (note.pinned && note.pinnedNotif ? 'Both' : (note.pinned ? 'Pinned' : (note.pinnedNotif ? 'Bar' : 'Off'))) + ')', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
+              ['pinopt', 'Pin Options (' + (note.pinned && note.pinnedNotif ? 'Both' : (note.pinned ? 'Pinned' : (note.pinnedNotif ? 'Notif Bar' : 'Off'))) + ')', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
               ['assign', 'Assign # Count (#' + (note.assignedNumber || '-') + ')', ''],
               ['folderpick', 'Move to Folder / Space', ''],
+              ['share', 'Share (Title, Desc, Content & Images)', ''],
               ['exportdoc', 'Export (.zip / .html / .pdf / .md)', ''],
               ['priv', note.isPrivate ? 'Move to Standard Space' : 'Move to Private Space', ''],
               ['kind', note.kind === 'article' ? 'Switch to Notes' : 'Switch to Articles', ''],
@@ -3320,8 +3454,9 @@
           : [
               ['edit', 'Edit / Open', 'primary'],
               (inSpecial ? ['restore', 'Restore to ' + (note.kind === 'article' ? 'Articles' : 'Notes'), 'primary'] : null),
-              ['pinopt', 'Pin Options (' + (note.pinned && note.pinnedNotif ? 'Both' : (note.pinned ? 'Pinned' : (note.pinnedNotif ? 'Bar' : 'Off'))) + ')', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
+              ['pinopt', 'Pin Options (' + (note.pinned && note.pinnedNotif ? 'Both' : (note.pinned ? 'Pinned' : (note.pinnedNotif ? 'Notif Bar' : 'Off'))) + ')', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
               ['assign', 'Assign # Count (#' + (note.assignedNumber || '-') + ')', ''],
+              ['share', 'Share (Title, Desc, Content & Images)', ''],
               ['exportdoc', 'Export (.zip / .html / .pdf / .md)', ''],
               ['priv', note.isPrivate ? 'Move to Standard Space' : 'Move to Private Space', ''],
               ['kind', note.kind === 'article' ? 'Move to Notes' : 'Move to Articles', ''],
@@ -3336,11 +3471,17 @@
     var html = '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(note.createdAt)) + '</p><div class="action-list">';
     for (var j = 0; j < opts.length; j++) if (opts[j]) html += '<button class="' + opts[j][2] + '" data-na="' + opts[j][0] + '">' + opts[j][1] + '</button>';
     html += '</div>';
-    showDialog({ icon: '&#8942;', eyebrow: fromEditor ? 'NOTE TOOLS' : 'ITEM ACTIONS', title: note.title || 'Untitled', body: html, actions: [{ label: 'Close', onClick: closeDialog }] });
+    showDialog({
+      dialogId: 'note-actions:' + id + ':' + (!!fromEditor),
+      reopen: function () { openNoteActions(id, fromEditor); },
+      icon: '&#8942;', eyebrow: fromEditor ? 'NOTE TOOLS' : 'ITEM ACTIONS', title: note.title || 'Untitled', body: html,
+      actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
     var btns = $$('[data-na]');
     for (var b = 0; b < btns.length; b++) btns[b].onclick = function () {
       var act = this.getAttribute('data-na');
       if (act === 'edit') { closeDialog(); openEditor(note); return; }
+      if (act === 'share') { closeDialog(); shareNoteObject(note.title || '', note.description || '', note.content || '', note); return; }
       if (act === 'pinopt') { openPinOptionsDialog(note, 'note'); return; }
       if (act === 'folderpick') { openEditorFolderPicker(); return; }
       if (act === 'exportdoc') { openExportNoteDocDialog(note); return; }
@@ -3370,7 +3511,7 @@
       else if (act === 'archive') note.archived = !note.archived;
       else if (act === 'hide') note.hidden = !note.hidden;
       var newB = getItemBucket(note, 'note');
-      if (oldB !== newB) { shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(note, newB, 1); }
+      if (oldB !== newB) { shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(note, newB, nextFreeNumberInBucket(newB)); }
       note.updatedAt = now();
       if (fromEditor && editorNote && editorNote.id === note.id) {
         updateEditorSpaceButton(!!note.isPrivate);
@@ -3398,13 +3539,18 @@
     var html = '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(folder.createdAt)) + '</p><div class="action-list">';
     for (var j = 0; j < opts.length; j++) if (opts[j]) html += '<button class="' + opts[j][2] + '" data-fa="' + opts[j][0] + '">' + opts[j][1] + '</button>';
     html += '</div>';
-    showDialog({ icon: '&#9635;', eyebrow: 'FOLDER ACTIONS', title: folder.name, body: html, actions: [{ label: 'Close', onClick: closeDialog }] });
+    showDialog({
+      dialogId: 'folder-actions:' + id,
+      reopen: function () { openFolderActions(id); },
+      icon: '&#9635;', eyebrow: 'FOLDER ACTIONS', title: folder.name, body: html,
+      actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
     var btns = $$('[data-fa]');
     for (var b = 0; b < btns.length; b++) btns[b].onclick = function () {
       var act = this.getAttribute('data-fa');
       if (act === 'open') { closeDialog(); folderId = folder.id; view = 'notes'; filter = 'all'; folderSubTab = 'all'; render(); return; }
       if (act === 'import') { closeDialog(); attachToFolder(folder); return; }
-      if (act === 'edit') { closeDialog(); openFolderForm(folder); return; }
+      if (act === 'edit') { openFolderForm(folder); return; }
       if (act === 'assign') { openAssignCountDialog(folder, folder.name, 'folder'); return; }
       if (act === 'timer') { openTimerDialog(folder, 'folder'); return; }
       if (act === 'select') { closeDialog(); selectMode = true; selectedKeys['folder:' + folder.id] = true; render(); return; }
@@ -3417,7 +3563,7 @@
       else if (act === 'archive') folder.archived = !folder.archived;
       else if (act === 'hide') folder.hidden = !folder.hidden;
       var newB = getItemBucket(folder, 'folder');
-      if (oldB !== newB) { shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(folder, newB, 1); }
+      if (oldB !== newB) { shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(folder, newB, nextFreeNumberInBucket(newB)); }
       folder.updatedAt = now(); closeDialog(); persist('Folder updated.');
     };
   }
@@ -3437,7 +3583,12 @@
     var html = '<p class="dialog-copy">Added: ' + esc(formatDateTimeSec(file.addedAt)) + '</p><div class="action-list">';
     for (var j = 0; j < opts.length; j++) html += '<button class="' + opts[j][2] + '" data-fia="' + opts[j][0] + '">' + opts[j][1] + '</button>';
     html += '</div>';
-    showDialog({ icon: '&#8613;', eyebrow: 'FILE ACTIONS', title: file.name || 'File', body: html, actions: [{ label: 'Close', onClick: closeDialog }] });
+    showDialog({
+      dialogId: 'file-actions:' + fid + ':' + fileId,
+      reopen: function () { openFileActions(fid, fileId); },
+      icon: '&#8613;', eyebrow: 'FILE ACTIONS', title: file.name || 'File', body: html,
+      actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
     var btns = $$('[data-fia]');
     for (var b = 0; b < btns.length; b++) btns[b].onclick = function () {
       var act = this.getAttribute('data-fia');
@@ -3479,7 +3630,7 @@
       for (var i = 0; i < state.folders.length; i++) if (!state.folders[i].trashedAt && !!state.folders[i].isPrivate === priv) candidates.push(state.folders[i]);
       if (!candidates.length) {
         var ts = now(), newF = { id: uid(), name: priv ? 'Private Files' : 'Files', description: 'Imported files', category: '', tags: '', createdAt: ts, updatedAt: ts, pinned: false, pinOrder: 999, hidden: false, archived: false, isPrivate: priv, trashedAt: null, expiresAt: null, expireAction: 'archive', attachments: [], assignedNumber: null };
-        insertIntoBucketAt(newF, getItemBucket(newF, 'folder'), 1);
+        insertIntoBucketAt(newF, getItemBucket(newF, 'folder'), nextFreeNumberInBucket(getItemBucket(newF, 'folder')));
         state.folders.unshift(newF); persist(); folder = newF;
       } else if (candidates.length === 1) folder = candidates[0];
       else {
@@ -3508,12 +3659,14 @@
     else if (action === 'license') openLicenseDialog();
     else if (action === 'backup') {
       showDialog({
+        dialogId: 'backup-hub',
+        reopen: function () { handleMore('backup'); },
         icon: '&#8681;', eyebrow: 'BACKUP & EXPORT', title: t('backupExp'),
         body: '<p class="dialog-copy">Export full workspace, export all assigned counts &amp; titles as <code>.txt</code>, or restore from JSON / ZIP.</p>' +
               '<input class="dialog-input" id="restorePw" type="password" placeholder="Archive password (for encrypted ZIP)" autocomplete="off">' +
               '<div class="action-list"><button class="primary" id="btnFullExport">Export Full ZIP/7z</button><button id="btnRestoreFile">Restore File</button>' +
               '<button id="btnAllTxtExport" style="width:100%">All Assigned Counts &amp; Titles (.txt)</button></div>',
-        actions: [{ label: 'Close', onClick: closeDialog }]
+        actions: [{ label: 'Cancel', onClick: closeDialog }]
       });
       $('#btnFullExport').onclick = function () { openExportArchiveDialog(false); };
       $('#btnAllTxtExport').onclick = function () { openExportTxtDialog(false); };
@@ -3621,15 +3774,54 @@
 
   window.receiveSharedText = function (text) { openEditor(null, 'note'); $('#noteContent').textContent = text; updateEditorCount(); };
 
+  function htmlToShareText(html) {
+    if (!html) return '';
+    var norm = String(html)
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|h1|h2|h3|h4|h5|h6|blockquote|tr)>/gi, '\n');
+    var holder = document.createElement('div');
+    holder.innerHTML = sanitizeHtml(norm);
+    return (holder.innerText || holder.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function shareNoteObject(title, desc, html, noteObj) {
+    if (!hasNative()) { showToast('Share unavailable.'); return; }
+    var images = [], seen = {};
+    function pushImg(path) { if (path && !seen[path]) { seen[path] = true; images.push(path); } }
+    if (noteObj) {
+      if (noteObj.featureImage && noteObj.featureImage.path && !noteObj.noAutoCover) pushImg(noteObj.featureImage.path);
+      var assets = noteObj.assets || [];
+      for (var i = 0; i < assets.length; i++) if (assets[i].kind === 'image' && assets[i].path) pushImg(assets[i].path);
+    }
+    var payload = {
+      title: title || '',
+      description: desc || '',
+      contentText: htmlToShareText(html || ''),
+      images: images
+    };
+    if (window.NativeNotes.shareNoteRich) {
+      window.NativeNotes.shareNoteRich(JSON.stringify(payload));
+      showToast(images.length ? 'Sharing text & image(s) (copied to clipboard).' : 'Sharing note (copied to clipboard).');
+    } else if (window.NativeNotes.shareNote) {
+      window.NativeNotes.shareNote(title || 'Notes', html || '');
+    }
+  }
+
   window.handleBackFromAndroid = function () {
     if (!$('#lockScrim').classList.contains('hidden')) return lockCancelable ? (closeLockScreen(), true) : true;
     if (!$('#editorScrim').classList.contains('hidden')) {
-      if (!$('#dialogScrim').classList.contains('hidden')) { closeDialog(); return true; }
+      if (!$('#dialogScrim').classList.contains('hidden')) {
+        if (modalStack.length > 0) goDialogBack(); else closeDialog();
+        return true;
+      }
       if (editorPadLocked) { showToast('Notepad is locked. Tap Unlock to exit.'); return true; }
       handleEditorCancelClick(); return true;
     }
     if (document.body.classList.contains('searching')) { exitSearchMode(); return true; }
-    if (!$('#dialogScrim').classList.contains('hidden')) { closeDialog(); return true; }
+    if (!$('#dialogScrim').classList.contains('hidden')) {
+      if (modalStack.length > 0) goDialogBack(); else closeDialog();
+      return true;
+    }
     if (homeDrawerOpen) { homeDrawerOpen = false; syncHomeDrawerState(); return true; }
     if (selectMode) { clearSelection(); render(); return true; }
     if (folderId) { folderId = null; view = 'folders'; render(); return true; }
@@ -3640,14 +3832,40 @@
   function enterSearchMode() { document.body.classList.add('searching'); $('#searchDoneBtn').classList.remove('hidden'); }
   function exitSearchMode() { document.body.classList.remove('searching'); $('#searchDoneBtn').classList.add('hidden'); $('#searchInput').blur(); }
 
+  function goDialogBack() {
+    if (!modalStack.length) { closeDialog(); return; }
+    var prevReopen = modalStack.pop();
+    currentDialogSpec = null;
+    if (prevReopen) {
+      isReopeningDialog = true;
+      try { prevReopen(); } finally { isReopeningDialog = false; }
+    } else {
+      closeDialog();
+    }
+  }
+
   function showDialog(cfg) {
+    var scrim = $('#dialogScrim');
+    if (!isReopeningDialog && scrim && !scrim.classList.contains('hidden') && currentDialogSpec) {
+      if (!(cfg.dialogId && currentDialogSpec.dialogId && cfg.dialogId === currentDialogSpec.dialogId)) {
+        if (currentDialogSpec.reopen) modalStack.push(currentDialogSpec.reopen);
+      }
+    }
+    currentDialogSpec = { dialogId: cfg.dialogId || null, reopen: cfg.reopen || null };
+    if ($('#dialogBackBtn')) $('#dialogBackBtn').classList.toggle('hidden', modalStack.length === 0);
+
     var card = $('#dialogCard'); if (card) card.classList.toggle('wide-modal', !!cfg.wide);
     $('#dialogIcon').innerHTML = cfg.icon || '*';
     $('#dialogEyebrow').textContent = cfg.eyebrow || 'WORKSPACE';
     $('#dialogTitle').textContent = cfg.title || '';
     $('#dialogBody').innerHTML = cfg.body || '';
     var actBox = $('#dialogActions'); actBox.innerHTML = '';
-    var actions = cfg.actions || [];
+    var actions = (cfg.actions || []).slice();
+    if (modalStack.length > 0) {
+      var hasBackBtn = false;
+      for (var k = 0; k < actions.length; k++) if (actions[k].isBack || actions[k].label === 'Back') { hasBackBtn = true; break; }
+      if (!hasBackBtn) actions.unshift({ label: 'Back', isBack: true, onClick: goDialogBack });
+    }
     for (var i = 0; i < actions.length; i++) {
       (function (a) {
         var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = a.label;
@@ -3655,9 +3873,13 @@
         btn.onclick = a.onClick; actBox.appendChild(btn);
       })(actions[i]);
     }
-    $('#dialogScrim').classList.remove('hidden');
+    scrim.classList.remove('hidden');
   }
-  function closeDialog() { $('#dialogScrim').classList.add('hidden'); }
+  function closeDialog() {
+    $('#dialogScrim').classList.add('hidden');
+    modalStack = [];
+    currentDialogSpec = null;
+  }
 
   function bindTapAndLongPress(el, onTap, onLongPress) {
     var timer = null, fired = false, sx = 0, sy = 0;
@@ -3735,7 +3957,9 @@
         var key = chip.getAttribute('data-filter');
         bindTapAndLongPress(chip, function () {
           checkSectionAccess(view, key, function () {
-            if (view === 'folders') folderFilter = key; else filter = key;
+            if (view === 'folders') folderFilter = key;
+            else if (view === 'pinned') pinnedFilter = key;
+            else filter = key;
             if (view === 'categories' || view === 'tags') view = 'notes';
             clearSelection(); render();
           });
@@ -3744,6 +3968,12 @@
     }
 
     $('#btnSpaceExit').onclick = function () { exitPrivateToStandard(); };
+    if ($('#btnHomeFullscreen')) $('#btnHomeFullscreen').onclick = function () {
+      state.prefs.appFullscreen = !state.prefs.appFullscreen;
+      syncFullscreenMode();
+      writeWorkspace();
+      showToast(state.prefs.appFullscreen ? 'Fullscreen ON' : 'Status bar restored');
+    };
     $('#spacePillBtn').onclick = function () { if (isPrivateActive()) $('#btnSpaceExit').click(); else toggleWholePrivate(); };
     $('#btnLockNow').onclick = function () {
       refreshLockConfig();
@@ -4006,8 +4236,17 @@
       draft.assignedNumber = (!isNaN(num) && num > 0) ? num : null;
       openExportNoteDocDialog(draft);
     };
-    $('#shareCurrent').onclick = function () { if (editorNote && hasNative()) window.NativeNotes.shareNote($('#noteTitle').value || 'Notes', $('#noteContent').innerHTML); };
+    $('#shareCurrent').onclick = function () {
+      if (!editorNote) return;
+      shareNoteObject(
+        $('#noteTitle').value.trim(),
+        $('#editorDesc') ? $('#editorDesc').value.trim() : '',
+        $('#noteContent').innerHTML,
+        editorNote
+      );
+    };
 
+    if ($('#dialogBackBtn')) $('#dialogBackBtn').onclick = goDialogBack;
     $('#dialogCloseX').onclick = closeDialog;
     $('#dialogScrim').onclick = function (e) { if (e.target === this) closeDialog(); };
     $('#lockCancelBtn').onclick = closeLockScreen;
