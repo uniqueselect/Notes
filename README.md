@@ -10,19 +10,19 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`2.7.9`** *(Current)*: `v2.7.9` (`versionCode 35`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.7.9)
-> * **`2.7.7`** / **`2.7.6`** / **`2.6.3`** / **`2.6.2`**: Prior version branches preserved separately for clarity.
+> * **`2.8.0`** *(Current)*: `v2.8.0` (`versionCode 36`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.8.0)
+> * **`2.7.9`** / **`2.7.7`** / **`2.7.6`** / **`2.6.3`** / **`2.6.2`**: Prior version branches preserved separately for clarity.
 
 ---
 
 ## Core Capabilities
 
-* **One-Glance Minimal Workspace**: Zero-scroll overview + collapsed swipe-up tool desk (`Notes`, `Articles`, `Pinned`, `Folders`, `Files`, `Settings`, `Categories`, `Tags`, `Filter`, `Lock`, `Refresh`, `Actions`) and spacious icon-grid Action Hubs (`Export`, `Discard`, `Delete Note`, `Share`).
-* **Standard & Private Spaces + Item Locks**: Isolated PIN, Password, or Biometric locks per Space, Section, Notepad Focus Mode (`Write & Read` or `Read-Only`), and **exclusive per-Note & per-Folder locks** with custom keys, plus dual-space Move & Organize.
-* **Hybrid Notes, Articles, Folders & Files**: Import any device file with automatic type grouping, **folder & note covers**, inline/HTML rich editing (`Compose` ↔ `<> HTML`), **Rich Paste w/ Images** or **Plain Paste toggle**, and complete Clipboard/Intent Share.
-* **Strict `#` Ordering, Reordering & Pinning**: Unique 1-to-1 numbered count across Notes, Articles, Pinned, Folders, Files, Categories & Tags with swap-on-assign, universal section reordering, exact H:M:S expiry timers, live-count scoped & global search (keyboard-inset aware), and sticky Android Notification pinning.
-* **Themes, Opacity & Ambience**: `Dark`, `Ice Blue Frost`, `Liquid Glass` (Refractive), `Black & White`, and `Light` modes with **HEX** tinting, adjustable **surface transparency**, global or per-note scheduled Image, animated **GIF**, Video, and Audio ambience, plus optional workspace see-through behind Notepad.
-* **Complete Offline Backup & Export**: Encrypted/unencrypted ZIP & 7z archives (block size, method, level, split volumes), `.pdf`, `.md`, `.html`, `.txt` counts & titles, and zero `INTERNET` permission (`connect-src 'none'`).
+* **One-Glance Workspace & Universal `+ Create / Import`**: Collapsed swipe-up drawer, cross-section Create/Import hub (`Notes`, `Articles`, `Pinned`, `Folders`, `Files`, `Categories`, `Tags`), any-format file creation (`.txt`, `.md`, `.html`, `.json`, `.csv`, etc.), and Storage/SD directory or external Share (`SEND`/`SEND_MULTIPLE`) import.
+* **Unified `Files` Section, Subsections & Nested Subfolders**: View every standalone file, folder file, and note asset/cover together with origin badges (`From: ...`), organize sections into reorderable **Subsections** or keep items at **Root**, and create/move notes, files, or folders across deep nested **Subfolders**.
+* **Cross-Section Multi-Select, Merge & Scoped Export**: Persist selections across tabs to batch-move/pin/lock, **Merge** 2+ Notes, Articles, or Folders in Ascending or Descending order, or export archives per **Specific Section** / entire workspace.
+* **Standard & Private Spaces + Item Locks**: Isolated PIN, Password, or Biometric locks per Space, Section, Notepad (`Write & Read` or `Read-Only`), and exclusive **per-Note & per-Folder** locks, plus dual-space Move & Organize.
+* **Strict `#` Ordering, Pinning, Timers & Search**: Unique `#` counts with swap-on-assign across all items, section & subsection reordering, exact H:M:S expiry timers, live-count scoped/global search, and sticky Android Notification pinning.
+* **Themes, Opacity, Editor & Offline Backup**: `Dark`, `Ice Blue Frost`, `Liquid Glass`, `Black & White`, and `Light` themes w/ HEX accent & transparency sliders, per-note/global Image/GIF/Video/Song ambience, `Compose` ↔ `<> HTML` & Rich Paste w/ images, encrypted ZIP/7z export, `.pdf`/`.md`/`.txt`, and zero `INTERNET` permission.
 
 ---
 
@@ -31,18 +31,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v2.7.9` (`versionCode 35`) |
+| **Current Release** | `v2.8.0` (`versionCode 36`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private Encrypted Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v2.7.9.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.7.9) |
+| **Download APK** | [`Unique-Select-Notes-v2.8.0.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.8.0) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`2.7.9`)
+## Build From Source (`2.8.0`)
 
 ```bash
-git clone -b 2.7.9 https://github.com/uniqueselect/Notes.git
+git clone -b 2.8.0 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
