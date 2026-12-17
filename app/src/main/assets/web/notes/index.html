@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.7.6</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.7.7</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -78,7 +78,7 @@
         <button class="sel-btn" id="selAllBtn" type="button">All</button>
         <button class="sel-btn" id="selMoveBtn" type="button">Move</button>
         <button class="sel-btn" id="selExportBtn" type="button">Export</button>
-        <button class="sel-btn accent-fill" id="selActionsBtn" type="button">Actions</button>
+        <button class="sel-btn" id="selActionsBtn" type="button">Actions</button>
         <button class="sel-btn danger" id="selDeleteBtn" type="button">Delete</button>
         <button class="sel-btn" id="selCancelBtn" type="button">Done</button>
       </footer>
@@ -238,6 +238,7 @@
 
       <div class="editor-scroll" id="editorScroll">
         <div class="rich-editor" id="noteContent" contenteditable="true" data-placeholder="Write here..."></div>
+        <textarea class="html-source-editor hidden" id="noteHtmlSource" spellcheck="false" placeholder="&lt;h2&gt;Write HTML here...&lt;/h2&gt;"></textarea>
       </div>
 
       <!-- Floating Selection Bubble (Auto-positioned clear of Keyboard Toolbar & Android Cut/Copy Popup) -->
@@ -275,6 +276,8 @@
         <button data-command="strikeThrough" type="button" title="Strikethrough" aria-label="Strike"><s>S</s></button>
         <button data-command="formatBlock" data-value="H2" type="button" title="Heading" aria-label="Heading">H</button>
         <button data-command="insertUnorderedList" type="button" title="Bullet list" aria-label="Bullets">&bull;</button>
+        <button id="editorPasteModeBtn" class="fmt-icon-btn" type="button" title="Toggle Paste: Rich Formatting vs Plain Text">Paste: Rich</button>
+        <button id="editorHtmlToggleBtn" class="fmt-icon-btn" type="button" title="Toggle Visual Compose / Raw HTML View">&lt;&gt; HTML</button>
       </div>
 
       <!-- Bottom Balanced Action Icons Row: Standard/Private, Pin, Timer, Ambience, Cover, Refresh, Lock, ..., Save -->

@@ -77,6 +77,11 @@ final class WebAttachmentStorage {
     }
 
     static StoredFile saveNormalizedImage(Context context, Uri uri, String prefix) throws Exception {
+        String rawMime = context.getContentResolver().getType(uri);
+        String rawName = queryName(context.getContentResolver(), uri);
+        if ("image/gif".equalsIgnoreCase(rawMime) || (rawName != null && rawName.toLowerCase().endsWith(".gif"))) {
+            return saveFile(context, uri, prefix);
+        }
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream input = context.getContentResolver().openInputStream(uri)) {

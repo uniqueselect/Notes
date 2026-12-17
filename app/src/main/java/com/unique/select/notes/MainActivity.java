@@ -256,11 +256,12 @@ public final class MainActivity extends Activity {
 
     void chooseAttachment(String kind) {
         pickerKind = kind == null ? "image" : kind;
+        boolean isGif = "bg-gif".equals(pickerKind);
         boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind);
         boolean isVideo = "video".equals(pickerKind) || "bg-video".equals(pickerKind);
         boolean isAudio = "audio".equals(pickerKind) || "bg-audio".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType(isImage ? "image/*" : (isVideo ? "video/*" : (isAudio ? "audio/*" : "*/*")));
+        picker.setType(isGif ? "image/gif" : (isImage ? "image/*" : (isVideo ? "video/*" : (isAudio ? "audio/*" : "*/*"))));
         if ("folder-file".equals(pickerKind) || "file".equals(pickerKind) || "video".equals(pickerKind)) {
             picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         }

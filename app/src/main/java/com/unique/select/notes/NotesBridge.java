@@ -95,7 +95,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.7.6")
+                    .put("versionName", "2.7.7")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -218,14 +218,15 @@ public final class NotesBridge {
 
     @JavascriptInterface
     public String setTheme(String theme) {
-        if (!"DARK".equals(theme) && !"LIGHT".equals(theme) && !"GLASS".equals(theme) && !"FROST".equals(theme)) {
+        if (!"DARK".equals(theme) && !"LIGHT".equals(theme) && !"GLASS".equals(theme) && !"FROST".equals(theme) && !"BW".equals(theme)) {
             return errorJson(new IllegalArgumentException("Unsupported theme."));
         }
         activity.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE).edit().putString("theme", theme).apply();
         final boolean light = "LIGHT".equals(theme);
         final int barColor = light ? Color.rgb(235, 244, 252)
+                : ("BW".equals(theme) ? Color.BLACK
                 : ("FROST".equals(theme) ? Color.rgb(8, 28, 54)
-                : ("GLASS".equals(theme) ? Color.rgb(10, 12, 18) : Color.rgb(10, 17, 29)));
+                : ("GLASS".equals(theme) ? Color.rgb(10, 12, 18) : Color.rgb(10, 17, 29))));
         activity.runOnUiThread(new Runnable() {
             @Override public void run() { activity.setSystemBars(barColor, light); }
         });
@@ -275,6 +276,17 @@ public final class NotesBridge {
                 secSecrets.put(sc, new JSONObject()
                         .put("hasPin", p.contains(hashKey(sc, "pin")))
                         .put("hasPass", p.contains(hashKey(sc, "password"))));
+            }
+            for (String k : p.getAll().keySet()) {
+                if (!k.startsWith("sec_")) continue;
+                String dynScope = null;
+                if (k.endsWith("_pin_hash")) dynScope = k.substring(4, k.length() - 9);
+                else if (k.endsWith("_password_hash")) dynScope = k.substring(4, k.length() - 14);
+                if (dynScope != null && !dynScope.isEmpty() && !secSecrets.has(dynScope)) {
+                    secSecrets.put(dynScope, new JSONObject()
+                            .put("hasPin", p.contains(hashKey(dynScope, "pin")))
+                            .put("hasPass", p.contains(hashKey(dynScope, "password"))));
+                }
             }
 
             return new JSONObject()
@@ -646,6 +658,69 @@ public final class NotesBridge {
                 @Override public void run() { activity.startActivity(Intent.createChooser(send, "Share file")); }
             });
             return okJson();
+        } catch (Exception error) { return errorJson(error); }
+    }
+
+    @JavascriptInterface
+    public String savePastedImage(String dataUrlOrBase64, String mimeType, String name) {
+        try {
+            String raw = dataUrlOrBase64 == null ? "" : dataUrlOrBase64.trim();
+            String detectedMime = blank(mimeType, "image/png");
+            int comma = raw.indexOf(',');
+            if (raw.startsWith("data:") && comma > 0) {
+                String head = raw.substring(5, comma);
+                int semi = head.indexOf(';');
+                if (semi > 0) detectedMime = head.substring(0, semi);
+                raw = raw.substring(comma + 1);
+            }
+            byte[] bytes = Base64.decode(raw, Base64.DEFAULT);
+            if (bytes == null || bytes.length == 0) throw new IllegalArgumentException("Empty image data.");
+            String path = WebAttachmentStorage.saveBytes(activity, bytes, "pasted-img");
+            String ext = detectedMime.toLowerCase().contains("gif") ? ".gif"
+                    : (detectedMime.toLowerCase().contains("jpeg") || detectedMime.toLowerCase().contains("jpg") ? ".jpg"
+                    : (detectedMime.toLowerCase().contains("webp") ? ".webp" : ".png"));
+            return new JSONObject().put("ok", true).put("kind", "image")
+                    .put("path", path)
+                    .put("name", blank(name, "pasted" + ext))
+                    .put("mimeType", detectedMime).toString();
+        } catch (Exception error) { return errorJson(error); }
+    }
+
+    @JavascriptInterface
+    public String readClipboardRich() {
+        try {
+            final ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return new JSONObject().put("ok", true).put("hasData", false).toString();
+            ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return new JSONObject().put("ok", true).put("hasData", false).toString();
+            StringBuilder textOut = new StringBuilder();
+            String htmlOut = "";
+            JSONArray imagesOut = new JSONArray();
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                ClipData.Item item = clip.getItemAt(i);
+                Uri uri = item.getUri();
+                if (uri != null) {
+                    try {
+                        String uMime = activity.getContentResolver().getType(uri);
+                        if (uMime != null && uMime.toLowerCase().startsWith("image/")) {
+                            imagesOut.put(savePickedAttachment("image", uri));
+                        }
+                    } catch (Exception ignored) { }
+                }
+                if (htmlOut.isEmpty() && Build.VERSION.SDK_INT >= 16 && item.getHtmlText() != null) {
+                    htmlOut = item.getHtmlText();
+                }
+                CharSequence cs = item.getText();
+                if (cs == null) cs = item.coerceToText(activity);
+                if (cs != null && cs.length() > 0) {
+                    if (textOut.length() > 0) textOut.append('\n');
+                    textOut.append(cs);
+                }
+            }
+            return new JSONObject().put("ok", true).put("hasData", true)
+                    .put("text", textOut.toString())
+                    .put("html", htmlOut)
+                    .put("images", imagesOut).toString();
         } catch (Exception error) { return errorJson(error); }
     }
 
