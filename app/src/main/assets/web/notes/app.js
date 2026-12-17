@@ -42,6 +42,7 @@
   var SVG_DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16v2H4zm8-2l6-6h-4V4h-4v5H6l6 6z"/></svg>';
   var SVG_RESET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>';
   var SVG_PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>';
+  var SVG_BELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>';
   var PROPRIETARY_LICENSE =
     'PROPRIETARY SOFTWARE LICENSE\n' +
     'ALL RIGHTS RESERVED\n\n' +
@@ -107,7 +108,7 @@
   var query = '';
   var universalSearch = false;
   var searchScope = 'current';
-  var homeDrawerOpen = true;
+  var homeDrawerOpen = false;
   var notepadFullscreen = false;
   var pendingAmbienceTarget = 'global';
   var modalStack = [];
@@ -412,16 +413,32 @@
       style = document.createElement('style'); style.id = 'dynamicTheme';
       document.getElementsByTagName('head')[0].appendChild(style);
     }
+    var isLight = mode === 'light';
+    var tintSurface = isLight
+      ? ('background:linear-gradient(155deg,rgba(255,255,255,0.96),rgba(' + r + ',' + g + ',' + b + ',0.08)) !important;border-color:rgba(' + r + ',' + g + ',' + b + ',0.28) !important;')
+      : (mode === 'glass'
+          ? ('background:linear-gradient(142deg,rgba(255,255,255,0.20) 0%,rgba(' + r + ',' + g + ',' + b + ',0.08) 52%,rgba(255,255,255,0.12) 100%) !important;border-color:rgba(255,255,255,0.34) !important;')
+          : (mode === 'frost'
+              ? ('background:rgba(14,48,86,0.64) !important;border-color:rgba(' + r + ',' + g + ',' + b + ',0.36) !important;')
+              : ('background:linear-gradient(160deg,rgba(16,35,61,0.86),rgba(' + Math.round(r * 0.22 + 12) + ',' + Math.round(g * 0.22 + 24) + ',' + Math.round(b * 0.22 + 44) + ',0.88)) !important;border-color:rgba(' + r + ',' + g + ',' + b + ',0.28) !important;')));
+    var bodyGrad = isLight
+      ? ('background:linear-gradient(165deg,#eef4fa 0%,rgba(' + r + ',' + g + ',' + b + ',0.10) 100%) !important;')
+      : (mode === 'glass' ? '' : (mode === 'frost' ? '' : ('background:linear-gradient(165deg,#0b1628 0%,rgb(' + Math.round(r * 0.14 + 10) + ',' + Math.round(g * 0.14 + 22) + ',' + Math.round(b * 0.14 + 40) + ') 58%,#0b1526 100%) !important;')));
+
     style.textContent =
+      (bodyGrad ? ('html,body{' + bodyGrad + '}') : '') +
       '.brand-mark span,.live-pill i{background:' + hex + ' !important;}' +
       '.primary-action,.save-button,.sel-btn.accent-fill,.dialog-actions button.primary,.card-selected .sel-check,.action-list button.active-opt{background:' + hex + ' !important;border-color:' + hex + ' !important;color:' + onColor + ' !important;}' +
       '.more-icon,.more-card .value,.crypto-coin-badge,.swap-rank{color:' + hex + ' !important;}' +
+      '.overview-card,.note-card,.folder-card,.more-card,.tax-select,.tax-act-btn,.subtab-btn,.home-drawer{' + tintSurface + '}' +
+      '.tax-act-btn.danger{background:rgba(190,40,62,0.22) !important;border-color:rgba(248,113,113,0.45) !important;color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;}' +
+      '.cat-top-strip,.pinned-group-head{background:linear-gradient(90deg,rgba(' + r + ',' + g + ',' + b + ',0.24),rgba(' + r + ',' + g + ',' + b + ',0.09)) !important;border-bottom-color:rgba(' + r + ',' + g + ',' + b + ',0.30) !important;}' +
       '.segment.active,.filter-chip.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.card-selected,.pill-btn,.swap-row.swap-picked,.lock-tab-btn.active{border-color:' + hex + ' !important;background:rgba(' + r + ',' + g + ',' + b + ',0.22) !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.16) !important;}' +
       '.overview-card{border-color:rgba(' + r + ',' + g + ',' + b + ',0.34) !important;}' +
       '.ice-scrollbar{width:' + scrW + 'px !important;opacity:' + scrAlpha + ' !important;}' +
       '.ice-thumb{background:linear-gradient(180deg,rgba(224,242,254,0.92),' + hex + ') !important;}' +
-      '.dialog-input:focus,.dialog-select:focus,.search-box:focus-within,.meta-input:focus,.meta-input-num:focus,.desc-input:focus{border-color:' + hex + ' !important;}';
+      '.dialog-input:focus,.dialog-select:focus,.tax-select:focus,.search-box:focus-within,.meta-input:focus,.meta-input-num:focus,.desc-input:focus{border-color:' + hex + ' !important;}';
     if (saveHex && hasNative()) {
       if (window.NativeNotes.setThemeHex) window.NativeNotes.setThemeHex(hex);
       if (window.NativeNotes.setTheme) window.NativeNotes.setTheme(rawMode);
@@ -457,6 +474,7 @@
     $('#selAllBtn').textContent = t('all');
     $('#selMoveBtn').textContent = t('move');
     $('#selExportBtn').textContent = t('exp');
+    if ($('#selActionsBtn')) $('#selActionsBtn').textContent = t('actions');
     $('#selDeleteBtn').textContent = t('del');
     $('#selCancelBtn').textContent = t('done');
     $('#editorCancel').textContent = t('back');
@@ -1678,24 +1696,117 @@
     renderItemGrid(t('global') + ' ' + t('search') + ' (' + (priv ? t('priv') : t('standard')) + ')', items, priv, '', '');
   }
 
-  function renderTaxonomySection(mode) {
-    var priv = isPrivateActive(), res = computeCategoryOrTagItems(mode);
-    var keys = Object.keys(res.taxonomy).sort();
-    var activeVal = mode === 'categories' ? activeCatFilter : activeTagFilter;
-    var pills = '<div class="folder-subtabs" style="flex-wrap:wrap;margin:0 0 6px">' +
-      '<button class="subtab-btn' + (!activeVal ? ' active' : '') + '" data-taxval="">All (' + res.items.length + ')</button>';
+  function removeTaxonomyValues(mode, valuesToRemove) {
+    if (!valuesToRemove || !valuesToRemove.length) return 0;
+    var priv = isPrivateActive(), lookup = {}, touched = 0, ts = now();
+    for (var v = 0; v < valuesToRemove.length; v++) {
+      var lv = String(valuesToRemove[v] || '').trim().toLowerCase();
+      if (lv) lookup[lv] = true;
+    }
+    function scrubItem(item) {
+      if (!item || !!item.isPrivate !== priv) return false;
+      if (mode === 'categories') {
+        var c = (item.category || '').trim().toLowerCase();
+        if (c && lookup[c]) { item.category = ''; item.updatedAt = ts; return true; }
+      } else {
+        if (!item.tags) return false;
+        var parts = item.tags.split(','), kept = [], changed = false;
+        for (var p = 0; p < parts.length; p++) {
+          var s = parts[p].trim();
+          if (!s) continue;
+          if (lookup[s.toLowerCase()]) changed = true;
+          else kept.push(s);
+        }
+        if (changed) { item.tags = kept.join(', '); item.updatedAt = ts; return true; }
+      }
+      return false;
+    }
+    for (var i = 0; i < state.notes.length; i++) if (!state.notes[i].trashedAt && scrubItem(state.notes[i])) touched++;
+    for (var j = 0; j < state.folders.length; j++) {
+      var f = state.folders[j];
+      if (!f.trashedAt && scrubItem(f)) touched++;
+      var atts = f.attachments || [];
+      for (var a = 0; a < atts.length; a++) if (scrubItem(atts[a])) touched++;
+    }
+    return touched;
+  }
+
+  function openManageTaxonomyDialog(mode) {
+    var res = computeCategoryOrTagItems(mode), keys = Object.keys(res.taxonomy).sort();
+    var isCat = mode === 'categories', labelSingle = isCat ? 'Category' : 'Tag', labelPlural = isCat ? 'Categories' : 'Tags';
+    if (!keys.length) { showToast('No ' + labelPlural.toLowerCase() + ' to manage.'); return; }
+    var rows = '';
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
-      pills += '<button class="subtab-btn' + (activeVal.toLowerCase() === k.toLowerCase() ? ' active' : '') + '" data-taxval="' + esc(k) + '">' + (mode === 'tags' ? '#' : '') + esc(k) + ' (' + res.taxonomy[k] + ')</button>';
+      rows += '<label class="toggle-row"><span>' + (isCat ? '' : '#') + esc(k) + ' <b style="opacity:0.7">(' + res.taxonomy[k] + ')</b></span><input type="checkbox" class="tax-rm-chk" value="' + esc(k) + '"></label>';
     }
-    pills += '</div>';
-    renderItemGrid((priv ? t('priv') + ' ' : '') + (mode === 'categories' ? t('cats') : t('tagsSec')), res.items, priv, '', mode === 'categories' ? 'Set a Category on any Note, Article, Folder, or File to see it here.' : 'Add comma-separated Tags on any Note, Article, Folder, or File.', null, pills);
-    var tBtns = $$('[data-taxval]');
-    for (var b = 0; b < tBtns.length; b++) tBtns[b].onclick = function () {
-      var v = this.getAttribute('data-taxval') || '';
-      if (mode === 'categories') activeCatFilter = v; else activeTagFilter = v;
-      render();
+    showDialog({
+      dialogId: 'tax-manage:' + mode,
+      icon: isCat ? '&#9635;' : '#',
+      eyebrow: 'REMOVE ' + labelPlural.toUpperCase(),
+      title: 'Manage ' + labelPlural,
+      body: '<p class="dialog-copy">Select ' + labelPlural.toLowerCase() + ' to remove across ' + (isPrivateActive() ? 'Private' : 'Standard') + ' items (your notes, folders &amp; files remain intact).</p>' +
+            '<div class="trash-folder-list" style="max-height:48vh">' + rows + '</div>',
+      actions: [
+        { label: 'Cancel', onClick: closeDialog },
+        { label: 'Remove Selected', danger: true, onClick: function () {
+          var chks = $$('.tax-rm-chk'), picks = [];
+          for (var c = 0; c < chks.length; c++) if (chks[c].checked) picks.push(chks[c].value);
+          if (!picks.length) { showToast('Select at least one ' + labelSingle.toLowerCase() + '.'); return; }
+          var nTouched = removeTaxonomyValues(mode, picks);
+          if (isCat) { for (var p = 0; p < picks.length; p++) if (activeCatFilter.toLowerCase() === picks[p].toLowerCase()) activeCatFilter = ''; }
+          else { for (var q = 0; q < picks.length; q++) if (activeTagFilter.toLowerCase() === picks[q].toLowerCase()) activeTagFilter = ''; }
+          closeDialog();
+          persist('Removed ' + picks.length + ' ' + (picks.length === 1 ? labelSingle : labelPlural).toLowerCase() + ' (' + nTouched + ' updated).');
+        } }
+      ]
+    });
+  }
+
+  function renderTaxonomySection(mode) {
+    var priv = isPrivateActive(), res = computeCategoryOrTagItems(mode);
+    var keys = Object.keys(res.taxonomy).sort(), isCat = mode === 'categories';
+    var activeVal = isCat ? activeCatFilter : activeTagFilter;
+    if (activeVal) {
+      var foundKey = false;
+      for (var fx = 0; fx < keys.length; fx++) if (keys[fx].toLowerCase() === activeVal.toLowerCase()) { foundKey = true; break; }
+      if (!foundKey) { activeVal = ''; if (isCat) activeCatFilter = ''; else activeTagFilter = ''; }
+    }
+    var opts = '<option value="">All ' + (isCat ? t('cats') : t('tagsSec')) + ' (' + keys.length + ' · ' + res.items.length + ' items)</option>';
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      opts += '<option value="' + esc(k) + '">' + (isCat ? '' : '#') + esc(k) + ' (' + res.taxonomy[k] + ')</option>';
+    }
+    var barHtml = keys.length ? (
+      '<div class="tax-bar">' +
+        '<select class="tax-select" id="taxFilterSel" aria-label="Select ' + (isCat ? 'category' : 'tag') + '">' + opts + '</select>' +
+        (activeVal ? '<button class="tax-act-btn danger" id="taxRemoveOneBtn" type="button">Remove</button>' : '') +
+        '<button class="tax-act-btn" id="taxManageBtn" type="button">Manage</button>' +
+      '</div>'
+    ) : '';
+    renderItemGrid((priv ? t('priv') + ' ' : '') + (isCat ? t('cats') : t('tagsSec')), res.items, priv, '', isCat ? 'Set a Category on any Note, Article, Folder, or File to see it here.' : 'Add comma-separated Tags on any Note, Article, Folder, or File.', null, barHtml);
+    if ($('#taxFilterSel')) {
+      $('#taxFilterSel').value = activeVal || '';
+      $('#taxFilterSel').onchange = function () {
+        var v = this.value || '';
+        if (isCat) activeCatFilter = v; else activeTagFilter = v;
+        render();
+      };
+    }
+    if ($('#taxRemoveOneBtn')) $('#taxRemoveOneBtn').onclick = function () {
+      var label = (isCat ? '' : '#') + activeVal;
+      showDialog({
+        icon: '&times;', eyebrow: 'REMOVE ' + (isCat ? 'CATEGORY' : 'TAG'), title: 'Remove ' + label + '?',
+        body: '<p class="dialog-copy">Clears <b>' + esc(label) + '</b> from all matching items in ' + (priv ? 'Private' : 'Standard') + ' space without deleting your notes or files.</p>',
+        actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Remove', danger: true, onClick: function () {
+          removeTaxonomyValues(mode, [activeVal]);
+          if (isCat) activeCatFilter = ''; else activeTagFilter = '';
+          closeDialog();
+          persist('Removed ' + label + '.');
+        } }]
+      });
     };
+    if ($('#taxManageBtn')) $('#taxManageBtn').onclick = function () { openManageTaxonomyDialog(mode); };
   }
 
   function renderPinnedSection() {
@@ -1821,7 +1932,7 @@
     if (note.kind === 'article') badges += '<span class="badge cat">ART</span>';
     if (priv) badges += '<span class="badge priv">PRIV</span>';
     if (note.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
-    if (note.pinnedNotif) badges += '<span class="badge notif">NOTIF BAR</span>';
+    if (note.pinnedNotif) badges += '<span class="badge notif icon-only-badge" title="Pinned to Notification Bar">' + SVG_BELL + '</span>';
     if (f && !folderId) badges += '<span class="badge">' + esc(f.name) + '</span>';
 
     var img = (note.featureImage && note.featureImage.path) ? note.featureImage : null, assets = note.assets || [];
@@ -1888,9 +1999,9 @@
       ['ambience', '&#9835;', 'Background & Ambience', 'BG Image, Video, Song & Timings', (state.prefs.ambience && state.prefs.ambience.enabled) ? 'Active' : 'Off'],
       ['notif', '&#128276;', t('notifBar'), t('notifDesc'), quickOn ? 'Quick Bar: ON' : 'Quick Bar: OFF'],
       ['backup', '&#8681;', t('backupExp'), t('backupDesc'), 'On device'],
-      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, License & Repo', 'Notes 2.7.5']
+      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, License & Repo', 'Notes 2.7.6']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.7.5</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.7.6</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -2962,7 +3073,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.7.5</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.7.6</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-list" style="margin-bottom:6px"><button class="primary" id="aboutFaqBtn">FAQ &amp; Guide</button><button id="aboutLicBtn">License</button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -3438,7 +3549,7 @@
       : (fromEditor
           ? [
               (inSpecial ? ['restore', 'Restore to ' + (note.kind === 'article' ? 'Articles' : 'Notes'), 'primary'] : null),
-              ['pinopt', 'Pin Options (' + (note.pinned && note.pinnedNotif ? 'Both' : (note.pinned ? 'Pinned' : (note.pinnedNotif ? 'Notif Bar' : 'Off'))) + ')', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
+              ['pinopt', 'Pin Options (' + (note.pinned && note.pinnedNotif ? 'Pinned + Bell' : (note.pinned ? 'Pinned' : (note.pinnedNotif ? 'Notification Bar' : 'Off'))) + ')', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
               ['assign', 'Assign # Count (#' + (note.assignedNumber || '-') + ')', ''],
               ['folderpick', 'Move to Folder / Space', ''],
               ['share', 'Share (Title, Desc, Content & Images)', ''],
@@ -3454,7 +3565,7 @@
           : [
               ['edit', 'Edit / Open', 'primary'],
               (inSpecial ? ['restore', 'Restore to ' + (note.kind === 'article' ? 'Articles' : 'Notes'), 'primary'] : null),
-              ['pinopt', 'Pin Options (' + (note.pinned && note.pinnedNotif ? 'Both' : (note.pinned ? 'Pinned' : (note.pinnedNotif ? 'Notif Bar' : 'Off'))) + ')', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
+              ['pinopt', 'Pin Options (' + (note.pinned && note.pinnedNotif ? 'Pinned + Bell' : (note.pinned ? 'Pinned' : (note.pinnedNotif ? 'Notification Bar' : 'Off'))) + ')', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
               ['assign', 'Assign # Count (#' + (note.assignedNumber || '-') + ')', ''],
               ['share', 'Share (Title, Desc, Content & Images)', ''],
               ['exportdoc', 'Export (.zip / .html / .pdf / .md)', ''],
@@ -4014,6 +4125,7 @@
     $('#selAllBtn').onclick = selectAllInSection;
     $('#selMoveBtn').onclick = bulkMoveSelected;
     $('#selExportBtn').onclick = function () { openExportArchiveDialog(true); };
+    if ($('#selActionsBtn')) $('#selActionsBtn').onclick = openSelectedActionsMenu;
     $('#selDeleteBtn').onclick = openContextualDeleteDialog;
     $('#selCancelBtn').onclick = function () { clearSelection(); render(); };
 
