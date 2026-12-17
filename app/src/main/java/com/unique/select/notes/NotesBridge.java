@@ -5,9 +5,11 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.DocumentsContract;
 import android.text.Html;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -68,6 +70,46 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
+    public void chooseFolderTree() {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { activity.chooseFolderTree(); }
+        });
+    }
+
+    @JavascriptInterface
+    public void chooseExternalFiles() {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { activity.chooseExternalFiles(); }
+        });
+    }
+
+    @JavascriptInterface
+    public String createLocalFile(String name, String textContent, String mimeType) {
+        try {
+            String safeName = blank(name, "untitled.txt");
+            String mime = blank(mimeType, guessMimeFromName(safeName));
+            byte[] bytes = (textContent == null ? "" : textContent).getBytes(StandardCharsets.UTF_8);
+            String path = WebAttachmentStorage.saveBytes(activity, bytes, "created-file");
+            return new JSONObject().put("ok", true).put("kind", "file")
+                    .put("path", path).put("name", safeName).put("mimeType", mime).toString();
+        } catch (Exception error) {
+            return errorJson(error);
+        }
+    }
+
+    private static String guessMimeFromName(String name) {
+        String lower = name == null ? "" : name.toLowerCase();
+        if (lower.endsWith(".txt") || lower.endsWith(".log") || lower.endsWith(".md") || lower.endsWith(".csv")) return "text/plain";
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+        if (lower.endsWith(".json")) return "application/json";
+        if (lower.endsWith(".xml")) return "application/xml";
+        if (lower.endsWith(".js")) return "application/javascript";
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        return "application/octet-stream";
+    }
+
+    @JavascriptInterface
     public void chooseCameraImage(final String kind) {
         activity.runOnUiThread(new Runnable() {
             @Override public void run() { activity.chooseCameraImage(kind); }
@@ -95,7 +137,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.7.9")
+                    .put("versionName", "2.8.0")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -782,10 +824,78 @@ public final class NotesBridge {
             return new JSONObject().put("ok", true).put("kind", kind)
                     .put("path", stored.path).put("name", stored.name).put("mimeType", stored.mimeType);
         }
-        WebAttachmentStorage.StoredFile stored = WebAttachmentStorage.saveFile(
-                activity, uri, "folder-file".equals(kind) ? "folder-file" : "note-file");
+        String prefix = ("folder-file".equals(kind) || "standalone-file".equals(kind)) ? "folder-file" : "note-file";
+        WebAttachmentStorage.StoredFile stored = WebAttachmentStorage.saveFile(activity, uri, prefix);
         return new JSONObject().put("ok", true).put("kind", kind)
                 .put("path", stored.path).put("name", stored.name).put("mimeType", stored.mimeType);
+    }
+
+    JSONObject saveSharedUris(java.util.List<Uri> uris, String extraText) throws Exception {
+        JSONArray files = new JSONArray();
+        if (uris != null) {
+            for (Uri u : uris) {
+                if (u == null) continue;
+                try { files.put(savePickedAttachment("standalone-file", u)); } catch (Exception ignored) { }
+            }
+        }
+        return new JSONObject().put("ok", true).put("files", files).put("text", extraText == null ? "" : extraText);
+    }
+
+    JSONObject savePickedTree(Uri treeUri) throws Exception {
+        if (Build.VERSION.SDK_INT < 21) throw new IllegalArgumentException("Folder tree picker requires Android 5.0+.");
+        String rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
+        String rootName = queryTreeDocName(treeUri, rootDocId);
+        JSONObject rootNode = walkTreeNode(treeUri, rootDocId, blank(rootName, "Imported Folder"), 0);
+        return new JSONObject().put("ok", true).put("root", rootNode);
+    }
+
+    private String queryTreeDocName(Uri treeUri, String docId) {
+        if (Build.VERSION.SDK_INT < 21) return docId;
+        Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+        try (Cursor c = activity.getContentResolver().query(
+                docUri, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) { }
+        return "Imported Folder";
+    }
+
+    private JSONObject walkTreeNode(Uri treeUri, String docId, String name, int depth) throws Exception {
+        JSONObject node = new JSONObject();
+        node.put("name", blank(name, "Folder"));
+        JSONArray filesArr = new JSONArray();
+        JSONArray foldersArr = new JSONArray();
+        if (depth < 8 && Build.VERSION.SDK_INT >= 21) {
+            Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId);
+            String[] proj = new String[]{
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+            };
+            try (Cursor c = activity.getContentResolver().query(childrenUri, proj, null, null, null)) {
+                if (c != null) {
+                    while (c.moveToNext()) {
+                        String cid = c.getString(0);
+                        String cname = c.getString(1);
+                        String cmime = c.getString(2);
+                        if (DocumentsContract.Document.MIME_TYPE_DIR.equals(cmime)) {
+                            foldersArr.put(walkTreeNode(treeUri, cid, cname, depth + 1));
+                        } else {
+                            Uri fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, cid);
+                            try {
+                                WebAttachmentStorage.StoredFile st = WebAttachmentStorage.saveFile(activity, fileUri, "folder-file");
+                                filesArr.put(new JSONObject()
+                                        .put("name", blank(cname, st.name))
+                                        .put("mimeType", blank(cmime, st.mimeType))
+                                        .put("path", st.path));
+                            } catch (Exception ignored) { }
+                        }
+                    }
+                }
+            }
+        }
+        node.put("files", filesArr);
+        node.put("folders", foldersArr);
+        return node;
     }
 
     String readBackup(Uri uri, char[] password) throws Exception {

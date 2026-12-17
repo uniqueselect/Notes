@@ -3090,3 +3090,77 @@ body[data-theme="light"] .space-card.space-priv .space-card-head { color: #92400
   .segment { height: 34px; }
   .secondary-action, .primary-action { height: 38px; }
 }
+
+/* Subsections Bar & Origin Badges (v2.8.0) */
+.subsec-bar {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0 6px;
+  margin-bottom: 4px;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+.subsec-bar::-webkit-scrollbar { height: 0; display: none; }
+.subsec-chip {
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: rgba(16, 36, 62, 0.78);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  color: #cce3fb;
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 4px;
+}
+.subsec-chip b {
+  font-size: 8.5px;
+  opacity: 0.78;
+}
+.subsec-chip.active {
+  background: #38BDF8 !important;
+  border-color: #38BDF8 !important;
+  color: #ffffff !important;
+}
+.subsec-chip.add-chip {
+  border-style: dashed;
+}
+.badge.origin-badge {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(125, 211, 252, 0.34);
+  color: #bae6fd;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body[data-theme="light"] .subsec-chip {
+  background: #ffffff;
+  color: #075985;
+  border-color: #bae6fd;
+}
+body[data-theme="light"] .badge.origin-badge {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #075985;
+}
+body[data-theme="bw"] .subsec-chip {
+  background: #161616;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.30);
+}
+body[data-theme="bw"] .subsec-chip.active {
+  background: #ffffff !important;
+  color: #000000 !important;
+}

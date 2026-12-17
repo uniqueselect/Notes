@@ -54,6 +54,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_SAVE_ATTACHMENT = 4305;
     private static final int REQUEST_NOTIF_PERM = 4306;
     private static final int REQUEST_CAMERA = 4307;
+    private static final int REQUEST_FOLDER_TREE = 4308;
 
     private static volatile WeakReference<MainActivity> liveRef = new WeakReference<>(null);
 
@@ -284,12 +285,35 @@ public final class MainActivity extends Activity {
         boolean isAudio = "audio".equals(pickerKind) || "bg-audio".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
         picker.setType(isGif ? "image/gif" : (isImage ? "image/*" : (isVideo ? "video/*" : (isAudio ? "audio/*" : "*/*"))));
-        if ("folder-file".equals(pickerKind) || "file".equals(pickerKind) || "video".equals(pickerKind)) {
+        if ("folder-file".equals(pickerKind) || "standalone-file".equals(pickerKind) || "file".equals(pickerKind) || "video".equals(pickerKind)) {
             picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         }
         picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         internalActivityPending = true;
         startActivityForResult(picker, REQUEST_ATTACHMENT);
+    }
+
+    void chooseExternalFiles() {
+        pickerKind = "standalone-file";
+        Intent picker = new Intent(Intent.ACTION_GET_CONTENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("*/*");
+        if (Build.VERSION.SDK_INT >= 18) picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        internalActivityPending = true;
+        startActivityForResult(Intent.createChooser(picker, "Import Files (Storage / File Manager)"), REQUEST_ATTACHMENT);
+    }
+
+    void chooseFolderTree() {
+        if (Build.VERSION.SDK_INT < 21) {
+            evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote("Folder tree import requires Android 5.0+.") + ")");
+            return;
+        }
+        pickerKind = "folder-tree";
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        internalActivityPending = true;
+        startActivityForResult(intent, REQUEST_FOLDER_TREE);
     }
 
     void chooseCameraImage(String kind) {
@@ -557,6 +581,22 @@ public final class MainActivity extends Activity {
             });
             return;
         }
+        if (requestCode == REQUEST_FOLDER_TREE) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            final Uri treeUri = data.getData();
+            fileExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String out = bridge.savePickedTree(treeUri).toString();
+                        evalJs("window.onNativeFolderTree&&window.onNativeFolderTree(" + JSONObject.quote(out) + ")");
+                    } catch (Exception error) {
+                        evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote(message(error)) + ")");
+                    }
+                }
+            });
+            return;
+        }
         if (requestCode != REQUEST_ATTACHMENT && requestCode != REQUEST_BACKUP) return;
         if (resultCode != RESULT_OK || data == null) {
             clearBackupPassword();
@@ -626,14 +666,47 @@ public final class MainActivity extends Activity {
             return;
         }
         String action = getIntent().getStringExtra("native_action");
+        String actName = getIntent().getAction();
         if ("quick_capture".equals(action)) {
             evalJs("window.openNewNoteFromNotif&&window.openNewNoteFromNotif()");
-        } else if (Intent.ACTION_SEND.equals(getIntent().getAction())) {
-            CharSequence shared = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
-            if (shared != null && shared.length() > 0) {
-                evalJs("window.receiveSharedText&&window.receiveSharedText(" + JSONObject.quote(shared.toString()) + ")");
-            }
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(actName)) {
+            final ArrayList<Uri> streams = getIntent().getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            CharSequence cs = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
+            final String extraText = cs == null ? "" : cs.toString();
             setIntent(new Intent(this, MainActivity.class));
+            if (streams != null && !streams.isEmpty()) {
+                fileExecutor.execute(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            String res = bridge.saveSharedUris(streams, extraText).toString();
+                            evalJs("window.onNativeSharedImport&&window.onNativeSharedImport(" + JSONObject.quote(res) + ")");
+                        } catch (Exception error) {
+                            evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote(message(error)) + ")");
+                        }
+                    }
+                });
+            }
+        } else if (Intent.ACTION_SEND.equals(actName)) {
+            final Uri streamUri = getIntent().getParcelableExtra(Intent.EXTRA_STREAM);
+            CharSequence shared = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
+            final String extraText = shared == null ? "" : shared.toString();
+            setIntent(new Intent(this, MainActivity.class));
+            if (streamUri != null) {
+                fileExecutor.execute(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            ArrayList<Uri> one = new ArrayList<>();
+                            one.add(streamUri);
+                            String res = bridge.saveSharedUris(one, extraText).toString();
+                            evalJs("window.onNativeSharedImport&&window.onNativeSharedImport(" + JSONObject.quote(res) + ")");
+                        } catch (Exception error) {
+                            evalJs("window.onNativeError&&window.onNativeError(" + JSONObject.quote(message(error)) + ")");
+                        }
+                    }
+                });
+            } else if (!extraText.isEmpty()) {
+                evalJs("window.receiveSharedText&&window.receiveSharedText(" + JSONObject.quote(extraText) + ")");
+            }
         }
         getIntent().removeExtra("native_action");
     }

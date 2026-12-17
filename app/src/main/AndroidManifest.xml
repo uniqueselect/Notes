@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.unique.select.notes"
-    android:versionCode="35"
-    android:versionName="2.7.9">
+    android:versionCode="36"
+    android:versionName="2.8.0">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="37" />
 
@@ -52,6 +52,16 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
         <receiver android:name=".NoteActionReceiver" android:exported="false" />
