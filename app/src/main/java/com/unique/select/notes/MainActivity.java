@@ -22,6 +22,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -144,7 +145,25 @@ public final class MainActivity extends Activity {
             }
         });
 
-        setContentView(webView);
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(12, 15, 20));
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                    int topPad = fullscreenEnabled ? 0 : bars.top;
+                    int botPad = Math.max(bars.bottom, ime.bottom);
+                    v.setPadding(bars.left, topPad, bars.right, botPad);
+                    return WindowInsets.CONSUMED;
+                }
+            });
+        }
+        setContentView(root);
         webView.loadUrl("https://" + ASSET_HOST + "/assets/notes/index.html");
         NoteNotificationHelper.showQuickCapture(this);
     }
@@ -204,6 +223,9 @@ public final class MainActivity extends Activity {
                     } else {
                         wic.show(WindowInsets.Type.statusBars());
                     }
+                }
+                if (webView != null && webView.getParent() instanceof View) {
+                    ((View) webView.getParent()).requestApplyInsets();
                 }
             } else {
                 w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
