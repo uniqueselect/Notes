@@ -733,7 +733,7 @@ public final class MainActivity extends Activity {
             if (NativeFileProvider.syncAllWritableChanges(this) && pageReady) {
                 evalJs("window.onExternalFileSynced&&window.onExternalFileSynced()");
             }
-        } catch (Exception ignored) { }
+        } catch (Throwable ignored) { }
         if (internalActivityPending) {
             internalActivityPending = false;
             return;
