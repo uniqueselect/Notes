@@ -729,6 +729,11 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        try {
+            if (NativeFileProvider.syncAllWritableChanges(this) && pageReady) {
+                evalJs("window.onExternalFileSynced&&window.onExternalFileSynced()");
+            }
+        } catch (Exception ignored) { }
         if (internalActivityPending) {
             internalActivityPending = false;
             return;

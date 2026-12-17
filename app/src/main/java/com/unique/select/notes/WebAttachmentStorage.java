@@ -183,6 +183,50 @@ final class WebAttachmentStorage {
         return copy;
     }
 
+    /** Creates an unencrypted cache copy inside an isolated subdir keeping the exact display filename. */
+    static File exposePlainNamedCopy(Context context, String path, String exactName) throws Exception {
+        File source = new File(path).getCanonicalFile();
+        if (!source.isFile()) throw new IllegalArgumentException("The attachment file is missing.");
+        File baseDir = new File(new File(context.getCacheDir(), "shared_attachments"), UUID.randomUUID().toString());
+        baseDir.mkdirs();
+        String cleanName = exactName == null ? "" : exactName.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "_").trim();
+        if (cleanName.isEmpty()) cleanName = source.getName();
+        File copy = new File(baseDir, cleanName);
+        try (FileOutputStream out = new FileOutputStream(copy)) { decryptTo(context, source, out); }
+        catch (Exception error) { copy.delete(); throw error; }
+        return copy;
+    }
+
+    /** Encrypts updated bytes back into an existing attachment path inside app-private attachments directory. */
+    static void overwriteBytes(Context context, String existingPath, byte[] bytes) throws Exception {
+        File target = new File(existingPath).getCanonicalFile();
+        File root = attachmentDirectory(context).getCanonicalFile();
+        if (!target.getPath().startsWith(root.getPath() + File.separator)) {
+            throw new SecurityException("Attachment path is outside app storage.");
+        }
+        if (bytes == null) bytes = new byte[0];
+        File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
+        try (ByteArrayInputStream source = new ByteArrayInputStream(bytes)) { encrypt(context, source, tmp); }
+        catch (Exception error) { tmp.delete(); throw error; }
+        if (target.exists() && !target.delete()) {
+            try (FileOutputStream out = new FileOutputStream(target, false);
+                 FileInputStream in = new FileInputStream(tmp)) {
+                copy(in, out);
+            } finally {
+                tmp.delete();
+            }
+            return;
+        }
+        if (!tmp.renameTo(target)) {
+            try (FileOutputStream out = new FileOutputStream(target, false);
+                 FileInputStream in = new FileInputStream(tmp)) {
+                copy(in, out);
+            } finally {
+                tmp.delete();
+            }
+        }
+    }
+
     private static void encrypt(Context context, InputStream source, File destination) throws Exception {
         if (Build.VERSION.SDK_INT >= 23) {
             Cipher ksCipher = null;

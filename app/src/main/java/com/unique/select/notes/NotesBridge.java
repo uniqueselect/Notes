@@ -137,7 +137,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.8.0")
+                    .put("versionName", "2.8.1")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -517,7 +517,55 @@ public final class NotesBridge {
         });
     }
 
-    // ---- Multi-Select Archive Export (ZIP normal/encrypted & 7z) ----
+    @JavascriptInterface
+    public String applySettingsLocks(String locksJson) {
+        try {
+            JSONObject obj = new JSONObject(locksJson == null ? "{}" : locksJson);
+            SharedPreferences p = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE);
+            SharedPreferences.Editor ed = p.edit();
+            boolean hasAppSecret = p.getString("pin_hash", null) != null || p.getString("pass_hash", null) != null;
+            if (obj.has("lockMethod")) ed.putString("lock_method", obj.optString("lockMethod", "pin"));
+            if (obj.has("useBiometric")) ed.putBoolean("use_biometric", obj.optBoolean("useBiometric", false));
+            if (obj.has("appLock") && (hasAppSecret || obj.optBoolean("useBiometric", false))) {
+                ed.putBoolean("app_lock", obj.optBoolean("appLock", false));
+            }
+            JSONObject secLocks = obj.optJSONObject("sectionLocks");
+            if (secLocks != null) ed.putString("section_locks", secLocks.toString());
+            ed.commit();
+            return okJson();
+        } catch (Exception error) { return errorJson(error); }
+    }
+
+    @JavascriptInterface
+    public void exportRawFile(final String content, final String fileName, final String mimeType, final String actionMode) {
+        activity.fileExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String safe = (fileName == null || fileName.trim().isEmpty()) ? "notes-settings.json" : fileName.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "_").trim();
+                    File exportDir = new File(activity.getCacheDir(), "exports");
+                    exportDir.mkdirs();
+                    final File out = new File(exportDir, safe);
+                    try (Writer w = new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8)) {
+                        w.write(content == null ? "" : content);
+                    }
+                    final String mime = blank(mimeType, "application/json");
+                    if ("save".equals(actionMode)) {
+                        activity.runOnUiThread(new Runnable() {
+                            @Override public void run() { activity.saveExportToDevice(out, mime); }
+                        });
+                    } else {
+                        shareFiles(Collections.singletonList(out), mime);
+                    }
+                    String resultJson = new JSONObject().put("ok", true).put("name", out.getName()).toString();
+                    activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(resultJson) + ")");
+                } catch (Exception error) {
+                    String errJson = errorJson(error);
+                    activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(errJson) + ")");
+                }
+            }
+        });
+    }
 
     @JavascriptInterface
     public void exportArchive(final String payloadJson, final String optionsJson, final String actionMode) {
@@ -672,17 +720,52 @@ public final class NotesBridge {
 
     @JavascriptInterface
     public String openAttachment(String path, String mimeType) {
+        return openAttachmentNamed(path, mimeType, null);
+    }
+
+    @JavascriptInterface
+    public String openAttachmentNamed(String path, String mimeType, String exactName) {
         try {
-            File clear = WebAttachmentStorage.exposePlainCopy(activity, safeAttachmentPath(path), "open");
-            Uri uri = NativeFileProvider.expose(activity, clear);
+            String safePath = safeAttachmentPath(path);
+            NativeFileProvider.syncAllWritableChanges(activity);
+            String resolvedName = blank(exactName, new File(safePath).getName());
+            File clear = WebAttachmentStorage.exposePlainNamedCopy(activity, safePath, resolvedName);
+            Uri uri = NativeFileProvider.exposeWritableWithSync(activity, clear, safePath);
+            String finalMime = blank(mimeType, guessMimeFromName(resolvedName));
             final Intent view = new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, blank(mimeType, "application/octet-stream"))
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    .setDataAndType(uri, finalMime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            try { view.putExtra(Intent.EXTRA_TITLE, resolvedName); } catch (Exception ignored) { }
+            if (Build.VERSION.SDK_INT >= 16) {
+                view.setClipData(ClipData.newUri(activity.getContentResolver(), resolvedName, uri));
+            }
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() {
                     try { activity.startActivity(Intent.createChooser(view, "Open file")); } catch (Exception ignored) { }
                 }
             });
+            return okJson();
+        } catch (Exception error) { return errorJson(error); }
+    }
+
+    @JavascriptInterface
+    public String readAttachmentText(String path) {
+        try {
+            String safePath = safeAttachmentPath(path);
+            NativeFileProvider.syncAllWritableChanges(activity);
+            byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safePath);
+            String text = new String(raw, StandardCharsets.UTF_8);
+            return new JSONObject().put("ok", true).put("text", text).toString();
+        } catch (Exception error) { return errorJson(error); }
+    }
+
+    @JavascriptInterface
+    public String writeAttachmentText(String path, String text) {
+        try {
+            String safePath = safeAttachmentPath(path);
+            byte[] bytes = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
+            WebAttachmentStorage.overwriteBytes(activity, safePath, bytes);
+            NativeFileProvider.updateTrackedCacheForAttachment(safePath, bytes);
             return okJson();
         } catch (Exception error) { return errorJson(error); }
     }
