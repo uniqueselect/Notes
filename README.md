@@ -10,19 +10,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`2.7.6`** *(Current)*: `v2.7.6` (`versionCode 32`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.7.6)
-> * **`2.6.3`** / **`2.6.2`**: Prior version branches preserved separately for clarity.
+> * **`2.7.7`** *(Current)*: `v2.7.7` (`versionCode 33`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.7.7)
+> * **`2.7.6`** / **`2.6.3`** / **`2.6.2`**: Prior version branches preserved separately for clarity.
 
 ---
 
 ## Core Capabilities
 
-* **One-Glance Workspace**: Zero-scroll overview + collapsed swipe-up tool desk (`Notes`, `Articles`, `Pinned`, `Folders`, `Files`, `Settings`, `Categories`, `Tags`, `Filter`, `Lock`, `Refresh`, `Actions`).
-* **Standard & Private Spaces**: Isolated PIN, Password, or Biometric locks per Space, Section, and Notepad Focus Mode (`Write & Read` or `Read-Only`), plus dual-space Move & Organize.
-* **Hybrid Notes, Articles & Files**: Import any device file with automatic type grouping (`Images`, `Videos`, `Docs`, `Archives`, `Audio`, `Other`), inline/cover images & videos with layout controls, and rich Clipboard/Intent Share.
-* **Unique `#` Ordering & Filters**: Strict 1-to-1 numbered count per Space with instant swap-on-assign, Drafts/Hidden/Archive/Trash status filters inside both main views and `Pinned`, exact H:M:S expiry timers, global & scoped search, and Category/Tag dropdown management.
-* **Notification Bar Integration**: Save titled quick notes from the notification shade and pin multiple sticky note cards.
-* **Adaptive Themes & Ambience**: `Dark`, `Ice Blue Frost`, `Liquid Glass`, and `Light` themes tinted dynamically with any custom **HEX** color, plus global or per-note scheduled image/video/audio ambience.
+* **One-Glance Minimal Workspace**: Zero-scroll overview + collapsed swipe-up tool desk (`Notes`, `Articles`, `Pinned`, `Folders`, `Files`, `Settings`, `Categories`, `Tags`, `Filter`, `Lock`, `Refresh`, `Actions`) and spacious icon-grid Action Hubs.
+* **Standard & Private Spaces + Item Locks**: Isolated PIN, Password, or Biometric locks per Space, Section, Notepad Focus Mode (`Write & Read` or `Read-Only`), and **exclusive per-Note & per-Folder locks** with custom keys, plus dual-space Move & Organize.
+* **Hybrid Notes, Articles, Folders & Files**: Import any device file with automatic type grouping, **folder & note covers**, inline/HTML rich editing (`Compose` ↔ `<> HTML`), **Rich Paste w/ Images** or **Plain Paste toggle**, and complete Clipboard/Intent Share.
+* **Strict `#` Ordering, Reordering & Pinning**: Unique 1-to-1 numbered count across Notes, Articles, Pinned, Folders, Files, Categories & Tags with swap-on-assign, universal section reordering, exact H:M:S expiry timers, and multi-bar sticky Android Notification pinning.
+* **Themes, Custom Opacity & Ambience**: `Dark`, `Ice Blue Frost`, `Liquid Glass` (Refractive), `Black & White`, and `Light` modes with custom **HEX** tinting, adjustable **surface transparency**, plus global or per-note scheduled Image, animated **GIF**, Video, and Audio ambience.
 * **Complete Offline Backup & Export**: Encrypted/unencrypted ZIP & 7z archives (block size, method, level, split volumes), `.pdf`, `.md`, `.html`, `.txt` counts & titles, and zero `INTERNET` permission (`connect-src 'none'`).
 
 ---
@@ -32,18 +31,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v2.7.6` (`versionCode 32`) |
+| **Current Release** | `v2.7.7` (`versionCode 33`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private Encrypted Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v2.7.6.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.7.6) |
+| **Download APK** | [`Unique-Select-Notes-v2.7.7.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.7.7) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`2.7.6`)
+## Build From Source (`2.7.7`)
 
 ```bash
-git clone -b 2.7.6 https://github.com/uniqueselect/Notes.git
+git clone -b 2.7.7 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
