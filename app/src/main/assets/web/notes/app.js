@@ -195,6 +195,7 @@
   var toastTimer = null;
   var iceDragMoveFn = null;
   var iceDragUpFn = null;
+  var dragCleanupFn = null;
   var lastBgImgPath = '';
   var lastBgVidPath = '';
   var lastBgAudPath = '';
@@ -569,8 +570,8 @@
       '.badge.num-btn{border-color:' + hex + ' !important;box-shadow:0 2px 8px rgba(' + r + ',' + g + ',' + b + ',0.32),inset 0 1px 0 rgba(255,255,255,0.28) !important;}' +
       '.tax-act-btn.danger,.action-hub-btn.danger,.action-list button.danger,.lock-rst-pill{background:rgba(190,40,62,0.24) !important;border-color:rgba(248,113,113,0.48) !important;color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;-webkit-text-fill-color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;}' +
       '.cat-top-strip,.pinned-group-head{background:linear-gradient(90deg,rgba(' + r + ',' + g + ',' + b + ',0.24),rgba(' + r + ',' + g + ',' + b + ',0.09)) !important;border-bottom-color:rgba(' + r + ',' + g + ',' + b + ',0.30) !important;}' +
-      '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.action-list button.active-opt,.action-hub-btn.active-opt,.swap-row.swap-picked,.card-selected{background:' + hex + ' !important;border-color:' + hex + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;box-shadow:0 2px 10px rgba(' + r + ',' + g + ',' + b + ',0.38) !important;}' +
-      '.filter-chip.active b,.segment.active svg,.strip-icon-btn.active svg{color:' + onColor + ' !important;fill:' + onColor + ' !important;}' +
+      '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.action-list button.active-opt,.action-hub-btn.active-opt,.action-hub-btn.primary,.swap-row.swap-picked,.card-selected{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50),inset 0 -3px 0 ' + (isLight ? 'rgba(255,255,255,0.65)' : 'rgba(0,0,0,0.45)') + ' !important;}' +
+      '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.subtab-btn.active svg,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.action-hub-btn.active-opt svg,.action-hub-btn.primary svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.16) !important;}' +
       '.overview-card{border-color:rgba(' + r + ',' + g + ',' + b + ',0.34) !important;}' +
       '.ice-scrollbar{width:' + scrW + 'px !important;opacity:' + scrAlpha + ' !important;}' +
@@ -1234,15 +1235,87 @@
     return item.subSectionId === subF;
   }
 
+  function wireDragReorder(containerSel, rowSel, onCommitMove) {
+    if (dragCleanupFn) { try { dragCleanupFn(); } catch (e) { } dragCleanupFn = null; }
+    var listEl = $(containerSel); if (!listEl) return;
+    var rows = $$(rowSel, listEl);
+    if (rows.length < 2) return;
+    var dragFrom = -1, dragTo = -1, activeRow = null;
+
+    function clientYOf(ev) {
+      if (ev.touches && ev.touches.length) return ev.touches[0].clientY;
+      if (ev.changedTouches && ev.changedTouches.length) return ev.changedTouches[0].clientY;
+      return ev.clientY || 0;
+    }
+    function clearMarks() {
+      for (var i = 0; i < rows.length; i++) rows[i].classList.remove('dragging-row', 'drag-over-above', 'drag-over-below');
+    }
+    function onMove(ev) {
+      if (dragFrom < 0) return;
+      if (ev.cancelable) ev.preventDefault();
+      var y = clientYOf(ev), targetIdx = dragFrom;
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i].getBoundingClientRect();
+        if (y >= r.top && y <= r.bottom) { targetIdx = i; break; }
+        if (i === 0 && y < r.top) { targetIdx = 0; break; }
+        if (i === rows.length - 1 && y > r.bottom) { targetIdx = rows.length - 1; break; }
+      }
+      dragTo = targetIdx;
+      for (var j = 0; j < rows.length; j++) {
+        rows[j].classList.remove('drag-over-above', 'drag-over-below');
+        if (j === dragTo && dragTo < dragFrom) rows[j].classList.add('drag-over-above');
+        else if (j === dragTo && dragTo > dragFrom) rows[j].classList.add('drag-over-below');
+      }
+    }
+    function cleanupListeners() {
+      document.removeEventListener('touchmove', onMove);
+      document.removeEventListener('touchend', onEnd);
+      document.removeEventListener('touchcancel', onEnd);
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onEnd);
+    }
+    function onEnd() {
+      var f = dragFrom, tIdx = dragTo;
+      dragFrom = -1; dragTo = -1; activeRow = null;
+      clearMarks();
+      cleanupListeners();
+      dragCleanupFn = null;
+      if (f >= 0 && tIdx >= 0 && f !== tIdx) onCommitMove(f, tIdx);
+    }
+    function startDrag(idx, rowEl, ev) {
+      if (ev.cancelable) ev.preventDefault();
+      ev.stopPropagation();
+      dragFrom = idx; dragTo = idx; activeRow = rowEl;
+      clearMarks();
+      rowEl.classList.add('dragging-row');
+      document.addEventListener('touchmove', onMove, { passive: false });
+      document.addEventListener('touchend', onEnd);
+      document.addEventListener('touchcancel', onEnd);
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onEnd);
+      dragCleanupFn = function () { cleanupListeners(); clearMarks(); dragFrom = -1; dragTo = -1; };
+    }
+    for (var i = 0; i < rows.length; i++) {
+      (function (idx, row) {
+        var grip = $('.drag-grip', row);
+        if (!grip) return;
+        grip.ontouchstart = function (ev) { startDrag(idx, row, ev); };
+        grip.onmousedown = function (ev) { startDrag(idx, row, ev); };
+      })(i, rows[i]);
+    }
+  }
+
   function buildSubsecQuickOptionsHtml(secKey, priv, act, qText) {
     var subs = getSubsectionsFor(secKey, priv), ql = String(qText || '').trim().toLowerCase();
-    var opts = '<option value="__all__">All Subsections (' + subs.length + ')</option>' +
-               '<option value="__root__"' + (act === '__root__' ? ' selected' : '') + '>Root (No Subsection)</option>';
+    var opts = ql ? '' : ('<option value="__all__">All Subsections (' + subs.length + ')</option>');
+    var matchCount = 0;
     for (var i = 0; i < subs.length; i++) {
       var s = subs[i], lbl = '#' + (s.order || (i + 1)) + ' ' + s.name;
-      if (ql && lbl.toLowerCase().indexOf(ql) < 0 && act !== s.id) continue;
+      if (ql && lbl.toLowerCase().indexOf(ql) < 0) continue;
+      matchCount++;
       opts += '<option value="' + esc(s.id) + '"' + (act === s.id ? ' selected' : '') + '>' + esc(lbl) + '</option>';
     }
+    if (ql && !matchCount) opts = '<option value="">No matching subsection</option>';
     return opts;
   }
 
@@ -1250,24 +1323,23 @@
     if (folderId || view === 'more') return '';
     var subs = getSubsectionsFor(secKey, priv), act = getActiveSubFilter(secKey);
     var ql = String(activeSubSecSearch || '').trim().toLowerCase();
-    var html = '';
-    if (subs.length > 0) {
-      html += '<div class="subsec-quick-row">' +
-        '<input class="dialog-input" id="subsecQuickSearch" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
-        '<select class="tax-select" id="subsecQuickSel" aria-label="Subsection">' + buildSubsecQuickOptionsHtml(secKey, priv, act, ql) + '</select>' +
-      '</div>';
+    var html = '<div class="subsec-quick-row">' +
+      '<input class="dialog-input" id="subsecQuickSearch" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
+      '<select class="tax-select" id="subsecQuickSel" aria-label="Subsection">' + buildSubsecQuickOptionsHtml(secKey, priv, act, ql) + '</select>' +
+    '</div>';
+    html += '<div class="subsec-bar" id="subsecBar">';
+    if (!ql) {
+      html += '<button type="button" class="subsec-chip' + (act === '__all__' ? ' active' : '') + '" data-subsec="__all__">All</button>' +
+        '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
     }
-    html += '<div class="subsec-bar" id="subsecBar">' +
-      '<button type="button" class="subsec-chip' + (act === '__all__' ? ' active' : '') + '" data-subsec="__all__">All</button>' +
-      '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
     for (var i = 0; i < subs.length; i++) {
       var s = subs[i], lbl = '#' + (s.order || (i + 1)) + ' ' + s.name;
-      if (ql && lbl.toLowerCase().indexOf(ql) < 0 && act !== s.id) continue;
+      if (ql && lbl.toLowerCase().indexOf(ql) < 0) continue;
       html += '<button type="button" class="subsec-chip' + (act === s.id ? ' active' : '') + '" data-subsec="' + esc(s.id) + '">' +
         '<b>#' + (s.order || (i + 1)) + '</b> ' + esc(s.name) + '</button>';
     }
     html += '<button type="button" class="subsec-chip add-chip" id="btnAddSubsec" title="Add Subsection" aria-label="Add Subsection">+</button>';
-    if (subs.length > 1) html += '<button type="button" class="subsec-chip reorder-chip" id="btnReorderSubsec" title="Reorder Subsections">&#8645; Reorder</button>';
+    if (subs.length >= 1) html += '<button type="button" class="subsec-chip reorder-chip" id="btnReorderSubsec" title="Reorder Subsections">&#8645; Reorder</button>';
     html += '</div>';
     return html;
   }
@@ -1303,25 +1375,33 @@
     bindChips();
     var qEl = $('#subsecQuickSearch'), sEl = $('#subsecQuickSel');
     if (sEl) {
-      sEl.value = getActiveSubFilter(secKey);
-      sEl.onchange = function () { activeSubSections[secKey] = this.value || '__all__'; render(); };
+      var act0 = getActiveSubFilter(secKey);
+      sEl.value = (act0 === '__root__' && !activeSubSecSearch) ? '__all__' : act0;
+      sEl.onchange = function () {
+        if (!this.value) return;
+        activeSubSections[secKey] = this.value || '__all__';
+        render();
+      };
     }
     if (qEl) qEl.oninput = function () {
       activeSubSecSearch = this.value || '';
       var priv = isPrivateActive(), subs = getSubsectionsFor(secKey, priv), act = getActiveSubFilter(secKey), ql = activeSubSecSearch.trim().toLowerCase();
       if (sEl) {
         sEl.innerHTML = buildSubsecQuickOptionsHtml(secKey, priv, act, ql);
-        sEl.value = act;
+        if (!ql && act !== '__root__') sEl.value = act;
       }
-      var cHtml = '<button type="button" class="subsec-chip' + (act === '__all__' ? ' active' : '') + '" data-subsec="__all__">All</button>' +
-        '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
+      var cHtml = '';
+      if (!ql) {
+        cHtml += '<button type="button" class="subsec-chip' + (act === '__all__' ? ' active' : '') + '" data-subsec="__all__">All</button>' +
+          '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
+      }
       for (var i = 0; i < subs.length; i++) {
         var s = subs[i], lbl = '#' + (s.order || (i + 1)) + ' ' + s.name;
-        if (ql && lbl.toLowerCase().indexOf(ql) < 0 && act !== s.id) continue;
+        if (ql && lbl.toLowerCase().indexOf(ql) < 0) continue;
         cHtml += '<button type="button" class="subsec-chip' + (act === s.id ? ' active' : '') + '" data-subsec="' + esc(s.id) + '"><b>#' + (s.order || (i + 1)) + '</b> ' + esc(s.name) + '</button>';
       }
       cHtml += '<button type="button" class="subsec-chip add-chip" id="btnAddSubsec" title="Add Subsection" aria-label="Add Subsection">+</button>';
-      if (subs.length > 1) cHtml += '<button type="button" class="subsec-chip reorder-chip" id="btnReorderSubsec" title="Reorder Subsections">&#8645; Reorder</button>';
+      if (subs.length >= 1) cHtml += '<button type="button" class="subsec-chip reorder-chip" id="btnReorderSubsec" title="Reorder Subsections">&#8645; Reorder</button>';
       bar.innerHTML = cHtml;
       bindChips();
     };
@@ -1355,16 +1435,22 @@
     for (var k = 0; k < subs.length; k++) {
       var s = subs[k], pickedCls = swapPickedId === s.id ? ' swap-picked' : '';
       rows += '<div class="swap-row' + pickedCls + '" data-sswap-pick="' + esc(s.id) + '">' +
-        '<div class="swap-row-main"><span class="swap-rank">#' + (k + 1) + '</span><span class="swap-title">' + esc(s.name) + '</span></div>' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + (k + 1) + '</span><span class="swap-title">' + esc(s.name) + '</span></div>' +
         '<div class="swap-btns"><button type="button" data-sswap-top="' + esc(s.id) + '">Top</button><button type="button" data-sswap-up="' + esc(s.id) + '">&#9650;</button><button type="button" data-sswap-dn="' + esc(s.id) + '">&#9660;</button><button type="button" class="danger" data-sswap-del="' + esc(s.id) + '">&times;</button></div></div>';
     }
     showDialog({
       dialogId: 'reorder-subsec:' + secKey,
       reopen: function () { openReorderSubsectionsDialog(secKey); },
       icon: '&#8645;', eyebrow: 'SUBSECTIONS', title: 'Reorder / Manage Subsections',
-      body: '<p class="dialog-copy">Tap any two rows to swap order, or use Top / ▲ / ▼ / &times; (removing moves items back to Root).</p>' +
-            '<div class="trash-folder-list">' + (rows || '<p class="dialog-copy">No subsections yet.</p>') + '</div>',
+      body: '<p class="dialog-copy">Drag &#8942;&#8942; handle, tap two rows to swap, or use Top / ▲ / ▼ / &times;.</p>' +
+            '<div class="trash-folder-list" id="subsecReorderList">' + (rows || '<p class="dialog-copy">No subsections yet.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Subsections updated.'); } }]
+    });
+    wireDragReorder('#subsecReorderList', '[data-sswap-pick]', function (fromIdx, toIdx) {
+      var moved = subs.splice(fromIdx, 1)[0];
+      subs.splice(toIdx, 0, moved);
+      for (var i = 0; i < subs.length; i++) subs[i].order = i + 1;
+      swapPickedId = null; openReorderSubsectionsDialog(secKey);
     });
     function swapIds(aId, bId) {
       var a = null, b = null;
@@ -2512,7 +2598,7 @@
       renderItemGrid((priv ? t('priv') + ' ' : '') + t('files') + ' · ' + fileTypeTab.toUpperCase(), list, priv, '', 'Use Create / Import below to add or import files from anywhere.', null, pills);
     } else if (allFiles.length) {
       var area = $('#contentArea');
-      var secReorderBtn = allFiles.length > 1 ? '<button class="subtab-btn reorder-pill-btn" id="btnReorderFilesSec" style="margin-left:7px">&#8645; ' + esc(t('reorder')) + '</button>' : '';
+      var secReorderBtn = '<button class="subtab-btn reorder-pill-btn" id="btnReorderFilesSec" style="margin-left:7px">&#8645; ' + esc(t('reorder')) + '</button>';
       area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc((priv ? t('priv') + ' ' : '') + t('files')) + '</h2>' + secReorderBtn + '</div><span class="result-total">' + allFiles.length + ' items</span></div>' + pills;
       var holder = document.createElement('div');
       var order = [['images', 'Images'], ['videos', 'Videos'], ['docs', 'Documents & Text'], ['archives', 'Archives'], ['audio', 'Audio'], ['other', 'Other Files']];
@@ -2531,7 +2617,10 @@
       }
       holder.innerHTML = html;
       mountScrollableContent(area, holder, allFiles.length);
-      if ($('#btnReorderFilesSec')) $('#btnReorderFilesSec').onclick = function () { openReorderSectionDialog(allFiles); };
+      if ($('#btnReorderFilesSec')) $('#btnReorderFilesSec').onclick = function () {
+        if (allFiles.length < 2) { showToast('Add 2+ files to reorder.'); return; }
+        openReorderSectionDialog(allFiles);
+      };
     } else {
       renderItemGrid((priv ? t('priv') + ' ' : '') + t('files'), [], priv, '', 'Files created or imported in any section, folder, or note appear here automatically.', null, pills);
     }
@@ -2635,9 +2724,9 @@
     var mObj = getTaxMetaObj(mode, rawKey, priv); if (!mObj) return;
     var label = (isCat ? '' : '#') + (mObj.name || rawKey);
     var opts = [
-      ['open', SVG_CAT, 'Open ' + (isCat ? 'Category' : 'Tag'), 'primary full-span'],
+      ['open', SVG_CAT, 'Open ' + (isCat ? 'Category' : 'Tag'), 'full-span'],
       ['pinopt', SVG_PIN, 'Pin Options', (mObj.pinned || mObj.pinnedNotif) ? 'active-opt' : ''],
-      ['assign', SVG_EDIT_SM, 'Assign # Count (#' + (mObj.assignedNumber || '-') + ')', ''],
+      ['assign', SVG_EDIT_SM, 'Assign # (#' + (mObj.assignedNumber || '-') + ')', ''],
       ['remove', SVG_DEL, 'Remove ' + (isCat ? 'Category' : 'Tag'), 'danger full-span']
     ];
     var html = '<div class="action-hub-grid">';
@@ -2689,15 +2778,21 @@
     for (var k = 0; k < objs.length; k++) {
       var o = objs[k], key = (o.name || '').toLowerCase(), pickedCls = swapPickedId === key ? ' swap-picked' : '';
       rows += '<div class="swap-row' + pickedCls + '" data-tswap-pick="' + esc(key) + '">' +
-        '<div class="swap-row-main"><span class="swap-rank">#' + o.assignedNumber + '</span><span class="swap-title">' + (isCat ? '' : '#') + esc(o.name) + ' (' + (res.taxonomy[o.name] || 0) + ')</span></div>' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + o.assignedNumber + '</span><span class="swap-title">' + (isCat ? '' : '#') + esc(o.name) + ' (' + (res.taxonomy[o.name] || 0) + ')</span></div>' +
         '<div class="swap-btns"><button type="button" data-tswap-up="' + esc(key) + '">&#9650;</button><button type="button" data-tswap-dn="' + esc(key) + '">&#9660;</button></div></div>';
     }
     showDialog({
       dialogId: 'reorder-tax:' + mode,
       reopen: function () { openReorderTaxonomyDialog(mode); },
-      icon: '&#8645;', eyebrow: 'TAP TO SWAP OR MOVE', title: 'Reorder ' + (isCat ? 'Categories' : 'Tags'),
-      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap numbers.' : 'Tap any row to swap or use ▲ / ▼.') + '</p><div class="trash-folder-list">' + (rows || '<p class="dialog-copy">Nothing to reorder.</p>') + '</div>',
+      icon: '&#8645;', eyebrow: 'DRAG OR TAP TO REORDER', title: 'Reorder ' + (isCat ? 'Categories' : 'Tags'),
+      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap numbers.' : 'Drag &#8942;&#8942; handle, tap two rows to swap, or use ▲ / ▼.') + '</p><div class="trash-folder-list" id="taxReorderList">' + (rows || '<p class="dialog-copy">Nothing to reorder.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Order updated.'); } }]
+    });
+    wireDragReorder('#taxReorderList', '[data-tswap-pick]', function (fromIdx, toIdx) {
+      var moved = objs.splice(fromIdx, 1)[0];
+      objs.splice(toIdx, 0, moved);
+      for (var n = 0; n < objs.length; n++) objs[n].assignedNumber = n + 1;
+      swapPickedId = null; openReorderTaxonomyDialog(mode);
     });
     function byK(lk) { for (var i = 0; i < objs.length; i++) if ((objs[i].name || '').toLowerCase() === lk) return objs[i]; return null; }
     function swp(aK, bK) { var a = byK(aK), b = byK(bK); if (!a || !b) return; var tmp = a.assignedNumber; a.assignedNumber = b.assignedNumber; b.assignedNumber = tmp; }
@@ -2816,7 +2911,7 @@
       '<button class="subtab-btn' + (pinnedSubTab === 'files' ? ' active' : '') + '" data-pintab="files">Files (' + pFiles.length + ')</button>' +
       (pTax.length ? ('<button class="subtab-btn' + (pinnedSubTab === 'tax' ? ' active' : '') + '" data-pintab="tax">Cats/Tags (' + pTax.length + ')</button>') : '') +
     '</div>';
-    var reorderBtn = allPinned.length > 1 ? '<button class="subtab-btn reorder-pill-btn" id="btnReorderPinned" style="margin-left:8px">&#8645; ' + esc(t('reorder')) + '</button>' : '';
+    var reorderBtn = '<button class="subtab-btn reorder-pill-btn" id="btnReorderPinned" style="margin-left:8px">&#8645; ' + esc(t('reorder')) + '</button>';
 
     if (pinnedSubTab !== 'all') {
       var subItems = pinnedSubTab === 'notes' ? pNotes : (pinnedSubTab === 'folders' ? pFolders : (pinnedSubTab === 'tax' ? pTax : pFiles));
@@ -2857,7 +2952,10 @@
     }
 
     wireSubsectionBar('pinned');
-    if ($('#btnReorderPinned')) $('#btnReorderPinned').onclick = function () { openReorderPinnedDialog(); };
+    if ($('#btnReorderPinned')) $('#btnReorderPinned').onclick = function () {
+      if (allPinned.length < 2) { showToast('Pin 2+ items to reorder.'); return; }
+      openReorderPinnedDialog();
+    };
     var pTabs = $$('[data-pintab]');
     for (var b = 0; b < pTabs.length; b++) pTabs[b].onclick = function () { pinnedSubTab = this.getAttribute('data-pintab') || 'all'; render(); };
   }
@@ -2896,7 +2994,7 @@
 
   function renderItemGrid(titleHtml, items, priv, extraHeaderHtml, emptyText, selFolder, subBannerHtml) {
     var area = $('#contentArea');
-    var showSecReorder = (items.length > 1 && view !== 'pinned' && view !== 'more');
+    var showSecReorder = (view !== 'pinned' && view !== 'more');
     var secReorderBtn = showSecReorder ? '<button class="subtab-btn reorder-pill-btn" id="btnReorderSection" style="margin-left:7px">&#8645; ' + esc(t('reorder')) + '</button>' : '';
     area.innerHTML =
       '<div class="content-heading"><div class="content-heading-left">' +
@@ -2926,7 +3024,10 @@
         '<p>' + esc(emptyText || 'Use Create / Import at the bottom, or swipe up bottom handle for Categories, Tags & Filters.') + '</p>';
       area.appendChild(empty);
     }
-    if ($('#btnReorderSection')) $('#btnReorderSection').onclick = function () { openReorderSectionDialog(items); };
+    if ($('#btnReorderSection')) $('#btnReorderSection').onclick = function () {
+      if (items.length < 2) { showToast('Add 2+ items to reorder.'); return; }
+      openReorderSectionDialog(items);
+    };
   }
 
   function renderNoteCard(note, priv) {
@@ -3053,9 +3154,9 @@
       ['ambience', '&#9835;', 'Background & Ambience', 'Image, GIF, Video, Song & Schedule', (state.prefs.ambience && state.prefs.ambience.enabled) ? 'Active' : 'Off'],
       ['notif', '&#128276;', t('notifBar'), t('notifDesc'), quickOn ? 'Quick Bar: ON' : 'Quick Bar: OFF'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
-      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, License & Repo', 'Notes 2.8.2']
+      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, License & Repo', 'Notes 2.8.3']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.2</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.3</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -3294,15 +3395,21 @@
       var pickedCls = swapPickedId === idVal ? ' swap-picked' : '';
       var assignBadge = (typeof objRef.assignedNumber === 'number' && objRef.assignedNumber > 0) ? (' (#' + objRef.assignedNumber + ')') : '';
       rows += '<div class="swap-row' + pickedCls + '" data-swap-pick="' + esc(idVal) + '">' +
-        '<div class="swap-row-main"><span class="swap-rank">#' + (k + 1) + '</span><span class="swap-title">' + esc((it.title || 'Untitled') + assignBadge) + '</span></div>' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + (k + 1) + '</span><span class="swap-title">' + esc((it.title || 'Untitled') + assignBadge) + '</span></div>' +
         '<div class="swap-btns"><button type="button" data-swap-top="' + esc(idVal) + '">Top</button><button type="button" data-swap-up="' + esc(idVal) + '">&#9650;</button><button type="button" data-swap-dn="' + esc(idVal) + '">&#9660;</button></div></div>';
     }
     showDialog({
       dialogId: 'reorder-pinned',
       reopen: openReorderPinnedDialog,
-      icon: '&#8645;', eyebrow: 'TAP TO SWAP OR MOVE', title: 'Reorder Pinned',
-      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Tap any row to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list">' + (rows || '<p class="dialog-copy">No pinned items.</p>') + '</div>',
+      icon: '&#8645;', eyebrow: 'DRAG OR TAP TO REORDER', title: 'Reorder Pinned',
+      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Drag &#8942;&#8942; handle, tap rows to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list" id="pinReorderList">' + (rows || '<p class="dialog-copy">No pinned items.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Pinned order saved.'); } }]
+    });
+    wireDragReorder('#pinReorderList', '[data-swap-pick]', function (fromIdx, toIdx) {
+      var moved = pinnedItems.splice(fromIdx, 1)[0];
+      pinnedItems.splice(toIdx, 0, moved);
+      for (var n = 0; n < pinnedItems.length; n++) (pinnedItems[n].note || pinnedItems[n].folder || pinnedItems[n].file).pinOrder = n;
+      swapPickedId = null; openReorderPinnedDialog();
     });
     function objByKey(key) { for (var i = 0; i < pinnedItems.length; i++) if (pinnedItems[i].key === key) return pinnedItems[i].note || pinnedItems[i].folder || pinnedItems[i].file; return null; }
     function swapKeys(kA, kB) { var a = objByKey(kA), b = objByKey(kB); if (!a || !b) return; var tmp = a.pinOrder; a.pinOrder = b.pinOrder; b.pinOrder = tmp; }
@@ -3349,14 +3456,22 @@
       var numStr = (typeof obj.assignedNumber === 'number' && obj.assignedNumber > 0) ? ('#' + obj.assignedNumber) : ('#' + (k + 1));
       var nm = obj.title || obj.name || 'Untitled';
       rows += '<div class="swap-row' + pickedCls + '" data-secswap-pick="' + esc(en.key) + '">' +
-        '<div class="swap-row-main"><span class="swap-rank">' + esc(numStr) + '</span><span class="swap-title">' + esc(nm) + '</span></div>' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">' + esc(numStr) + '</span><span class="swap-title">' + esc(nm) + '</span></div>' +
         '<div class="swap-btns"><button type="button" data-secswap-top="' + esc(en.key) + '">Top</button><button type="button" data-secswap-up="' + esc(en.key) + '">&#9650;</button><button type="button" data-secswap-dn="' + esc(en.key) + '">&#9660;</button></div></div>';
     }
     showDialog({
       dialogId: 'reorder-sec:' + view + ':' + activeFilterKey(),
       icon: '&#8645;', eyebrow: 'REORDER ' + esc(sectionDisplayName().toUpperCase()), title: 'Reorder Items',
-      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Tap any row to swap numbers, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list">' + (rows || '<p class="dialog-copy">No items in section.</p>') + '</div>',
+      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Drag &#8942;&#8942; handle, tap rows to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list" id="secReorderList">' + (rows || '<p class="dialog-copy">No items in section.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Order saved.'); } }]
+    });
+    wireDragReorder('#secReorderList', '[data-secswap-pick]', function (fromIdx, toIdx) {
+      if (fromIdx < toIdx) {
+        for (var a = fromIdx; a < toIdx; a++) { swapPair(entries[a].key, entries[a + 1].key); var t1 = entries[a]; entries[a] = entries[a + 1]; entries[a + 1] = t1; }
+      } else {
+        for (var b = fromIdx; b > toIdx; b--) { swapPair(entries[b].key, entries[b - 1].key); var t2 = entries[b]; entries[b] = entries[b - 1]; entries[b - 1] = t2; }
+      }
+      swapPickedId = null; refreshSelf();
     });
     function swapPair(kA, kB) {
       var rA = resolveKeyObject(kA), rB = resolveKeyObject(kB);
@@ -3541,12 +3656,12 @@
     var priv = isPrivateActive();
     var secKeys = getCurrentSectionKeys();
     var btns = [
-      ['switchspace', SVG_SPACE, priv ? 'Switch to Standard Space' : 'Switch to Private Space', 'full-span'],
-      ['merge', SVG_REORDER, 'Merge Notes / Folders', ''],
-      ['expsec', SVG_EXP, 'Export Section / Scope', ''],
-      ['exptxt', SVG_FILE, 'Export Counts (.txt)', ''],
-      ['expzip', SVG_EXP, 'Export Workspace', ''],
-      (secKeys.length > 1 ? ['reorder', SVG_REORDER, 'Reorder Section', ''] : null),
+      ['switchspace', SVG_SPACE, priv ? 'To Standard Space' : 'To Private Space', 'full-span'],
+      ['merge', SVG_REORDER, 'Merge Items', ''],
+      ['expsec', SVG_EXP, 'Export Section', ''],
+      ['exptxt', SVG_FILE, 'Counts (.txt)', ''],
+      ['expzip', SVG_EXP, 'Export All', ''],
+      (secKeys.length > 1 ? ['reorder', SVG_REORDER, 'Reorder', ''] : null),
       ['delmenu', SVG_DEL, 'Delete Items', 'danger' + (secKeys.length > 1 ? '' : ' full-span')]
     ];
     var html = '<p class="dialog-copy">Long-press cards across ANY sections to build a cross-section selection, then Merge or Export. Current: <b>' + esc(sectionDisplayName()) + '</b></p><div class="action-hub-grid">';
@@ -3706,23 +3821,23 @@
       var effSec = (selSec === '__keep__') ? currentSectionSubKey() : selSec;
       var subs = [];
       if (selSec === '__keep__' && sq) {
-        // When searching while keeping current section, search across ALL subsections in this space!
         var allS = (state.subsections || []).filter(function (s) { return s && !!s.isPrivate === priv; });
         for (var i = 0; i < allS.length; i++) {
           var lb = '[' + sectionOriginName(allS[i].sectionKey) + '] #' + (allS[i].order || 1) + ' ' + allS[i].name;
-          if (lb.toLowerCase().indexOf(sq) >= 0 || allS[i].id === selSubSec) subs.push({ id: allS[i].id, label: lb });
+          if (lb.toLowerCase().indexOf(sq) >= 0) subs.push({ id: allS[i].id, label: lb });
         }
       } else {
         var secSubs = getSubsectionsFor(effSec, priv);
         for (var j = 0; j < secSubs.length; j++) {
           var lb2 = 'Subsection #' + (secSubs[j].order || (j + 1)) + ' · ' + secSubs[j].name;
-          if (!sq || lb2.toLowerCase().indexOf(sq) >= 0 || secSubs[j].id === selSubSec) subs.push({ id: secSubs[j].id, label: lb2 });
+          if (!sq || lb2.toLowerCase().indexOf(sq) >= 0) subs.push({ id: secSubs[j].id, label: lb2 });
         }
       }
-      var optsHtml = '<option value="__root__">Keep at Root (No Subsection)</option>';
+      var optsHtml = sq ? '' : '<option value="__root__">Keep at Root (No Subsection)</option>';
       for (var k = 0; k < subs.length; k++) optsHtml += '<option value="' + esc(subs[k].id) + '">' + esc(subs[k].label) + '</option>';
+      if (sq && !subs.length) optsHtml = '<option value="__root__">No matching subsection</option>';
       $('#orgSubSecSel').innerHTML = optsHtml;
-      $('#orgSubSecSel').value = (selSubSec && subs.some(function (x) { return x.id === selSubSec; })) ? selSubSec : '__root__';
+      $('#orgSubSecSel').value = (selSubSec && subs.some(function (x) { return x.id === selSubSec; })) ? selSubSec : (sq && subs.length ? subs[0].id : '__root__');
       selSubSec = $('#orgSubSecSel').value;
     }
 
@@ -4222,15 +4337,15 @@
     var hasTrashedOrHidden = activeFilterKey() === 'trash' || activeFilterKey() === 'archived' || activeFilterKey() === 'hidden' || activeFilterKey() === 'drafts';
     var canMerge = (sel.notes.length >= 2 || sel.folders.length >= 2);
     var btns = [
-      (hasTrashedOrHidden ? ['restore', SVG_RESTORE, 'Restore Selected (' + total + ')', 'full-span'] : null),
+      (hasTrashedOrHidden ? ['restore', SVG_RESTORE, 'Restore (' + total + ')', 'full-span'] : null),
       (canMerge ? ['merge', SVG_REORDER, 'Merge (' + (sel.notes.length >= 2 ? (sel.notes.length + ' Notes') : (sel.folders.length + ' Folders')) + ')', 'full-span'] : null),
-      ['editbulk', SVG_EDIT_SM, 'Edit Name, Tags & Cover', ''], ['copy', SVG_COPY, 'Copy to Section / Folder', ''],
-      ['move', SVG_MOVE, 'Move / Subfolder / Space', ''], ['priv', SVG_SPACE, toPrivate ? 'Move to Private Space' : 'Move to Standard Space', ''],
-      ['pin', SVG_PIN, 'Pin to Pinned Section', ''], ['unpin', SVG_PIN, 'Unpin from Section', ''],
-      ['notifpin', SVG_BELL, 'Pin to Notification Bar', ''], ['notifunpin', SVG_BELL, 'Clear Notification Bar', ''],
-      ['mv_hidden', SVG_HIDE, 'Move to Hidden', ''], ['mv_arch', SVG_ARCHIVE, 'Move to Archive', ''],
-      ['mv_art', SVG_ART, 'Convert to Articles', ''], ['mv_note', SVG_NOTE, 'Convert to Notes', ''],
-      ['exptxt', SVG_FILE, 'Export Counts', ''], ['expzip', SVG_EXP, 'Export', '']
+      ['editbulk', SVG_EDIT_SM, 'Bulk Edit', ''], ['copy', SVG_COPY, 'Copy Items', ''],
+      ['move', SVG_MOVE, 'Move Items', ''], ['priv', SVG_SPACE, toPrivate ? 'To Private' : 'To Standard', ''],
+      ['pin', SVG_PIN, 'Pin Section', ''], ['unpin', SVG_PIN, 'Unpin', ''],
+      ['notifpin', SVG_BELL, 'Notify Bar', ''], ['notifunpin', SVG_BELL, 'Clear Bar', ''],
+      ['mv_hidden', SVG_HIDE, 'Hide', ''], ['mv_arch', SVG_ARCHIVE, 'Archive', ''],
+      ['mv_art', SVG_ART, 'To Articles', ''], ['mv_note', SVG_NOTE, 'To Notes', ''],
+      ['exptxt', SVG_FILE, 'Counts (.txt)', ''], ['expzip', SVG_EXP, 'Export', '']
     ];
     var html = '<p class="dialog-copy">' + total + ' item(s) selected across workspace.</p><div class="action-hub-grid">';
     for (var i = 0; i < btns.length; i++) if (btns[i]) html += '<button class="action-hub-btn ' + btns[i][3] + '" data-ba="' + btns[i][0] + '">' + btns[i][1] + '<span>' + btns[i][2] + '</span></button>';
@@ -5424,7 +5539,7 @@
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.2', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.3', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -5440,7 +5555,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.2</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.3</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -5603,7 +5718,7 @@
         '<button type="button" class="action-hub-btn ' + (item.locked ? 'active-opt ' : '') + 'full-span" id="itemLockToggle">' + SVG_LOCK + '<span>' + (item.locked ? 'Unlock / Remove Lock' : 'Enable Lock Now') + '</span></button>' +
         '<button type="button" class="action-hub-btn' + (sc.hasPin ? ' active-opt' : '') + '" id="itemSetPin">' + SVG_EDIT_SM + '<span>' + pinTxt + '</span></button>' +
         '<button type="button" class="action-hub-btn' + (sc.hasPass ? ' active-opt' : '') + '" id="itemSetPass">' + SVG_EDIT_SM + '<span>' + passTxt + '</span></button>' +
-        '<button type="button" class="action-hub-btn danger full-span" id="itemRstKey">' + SVG_RESET + '<span>Reset Exclusive PIN &amp; Password</span></button>' +
+        '<button type="button" class="action-hub-btn danger full-span" id="itemRstKey">' + SVG_RESET + '<span>Reset Exclusive Keys</span></button>' +
       '</div>';
     showDialog({
       dialogId: 'item-lock:' + scope,
@@ -6397,38 +6512,38 @@
               ['pinopt', SVG_PIN, 'Pin Options', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
               ['assign', SVG_EDIT_SM, 'Assign # (' + (note.assignedNumber || '-') + ')', ''],
               ['folderpick', SVG_FOLDER, 'Folder & Space', ''],
-              ['subsec', SVG_CAT, 'Subsection / Root', ''],
-              ['copy', SVG_COPY, 'Copy / Section / Sub', ''],
+              ['subsec', SVG_CAT, 'Subsection', ''],
+              ['copy', SVG_COPY, 'Copy', ''],
               ['exportdoc', SVG_EXP, 'Export', ''],
-              ['priv', SVG_SPACE, note.isPrivate ? 'To Standard Space' : 'To Private Space', ''],
-              ['kind', SVG_ART, note.kind === 'article' ? 'Switch to Note' : 'Switch to Article', ''],
+              ['priv', SVG_SPACE, note.isPrivate ? 'To Standard' : 'To Private', ''],
+              ['kind', SVG_ART, note.kind === 'article' ? 'To Note' : 'To Article', ''],
               ['timer', SVG_TIMER, 'Exact Timer', note.expiresAt ? 'active-opt' : ''],
               ['archive', SVG_ARCHIVE, note.archived ? 'Unarchive' : 'Archive', note.archived ? 'active-opt' : ''],
-              ['notelock', SVG_LOCK, note.locked ? 'Locked (Manage Key)' : 'Lock Note & Key', (note.locked ? 'active-opt ' : '') + 'full-span'],
+              ['notelock', SVG_LOCK, note.locked ? 'Locked Key' : 'Lock & Key', (note.locked ? 'active-opt ' : '') + 'full-span'],
               ['hide', SVG_HIDE, note.hidden ? 'Unhide' : 'Hide', note.hidden ? 'active-opt' : ''],
-              ['delete', SVG_DEL, 'Move to Trash', 'danger'],
+              ['delete', SVG_DEL, 'Trash', 'danger'],
               ['discard', SVG_RESET, 'Discard', 'danger'],
               ['delete_perm', SVG_DEL, 'Delete Note', 'danger'],
               ['share', SVG_SHARE, 'Share', 'full-span']
             ]
           : [
               ['edit', SVG_EDIT_SM, 'Open / Edit', ''],
-              (inSpecial ? ['restore', SVG_RESTORE, 'Restore Item', ''] : null),
+              (inSpecial ? ['restore', SVG_RESTORE, 'Restore', ''] : null),
               ['pinopt', SVG_PIN, 'Pin Options', (note.pinned || note.pinnedNotif) ? 'active-opt' : ''],
               ['assign', SVG_EDIT_SM, 'Assign # (' + (note.assignedNumber || '-') + ')', ''],
               ['exportdoc', SVG_EXP, 'Export', ''],
-              ['move', SVG_MOVE, 'Move / Subfolder / Space', ''],
-              ['copy', SVG_COPY, 'Copy / Section / Sub', ''],
-              ['subsec', SVG_CAT, 'Subsection / Root', ''],
-              ['priv', SVG_SPACE, note.isPrivate ? 'To Standard Space' : 'To Private Space', ''],
-              ['kind', SVG_ART, note.kind === 'article' ? 'Move to Notes' : 'Move to Articles', ''],
+              ['move', SVG_MOVE, 'Move', ''],
+              ['copy', SVG_COPY, 'Copy', ''],
+              ['subsec', SVG_CAT, 'Subsection', ''],
+              ['priv', SVG_SPACE, note.isPrivate ? 'To Standard' : 'To Private', ''],
+              ['kind', SVG_ART, note.kind === 'article' ? 'To Notes' : 'To Articles', ''],
               ['timer', SVG_TIMER, 'Exact Timer', note.expiresAt ? 'active-opt' : ''],
-              ['notelock', SVG_LOCK, note.locked ? 'Locked (Manage Key)' : 'Lock Note & Key', note.locked ? 'active-opt' : ''],
+              ['notelock', SVG_LOCK, note.locked ? 'Locked Key' : 'Lock & Key', note.locked ? 'active-opt' : ''],
               ['archive', SVG_ARCHIVE, note.archived ? 'Unarchive' : 'Archive', note.archived ? 'active-opt' : ''],
               ['hide', SVG_HIDE, note.hidden ? 'Unhide' : 'Hide', note.hidden ? 'active-opt' : ''],
-              ['delete', SVG_DEL, 'Move to Trash', 'danger'],
+              ['delete', SVG_DEL, 'Trash', 'danger'],
               ['delete_perm', SVG_DEL, 'Delete Note', 'danger'],
-              ['delsec', SVG_DEL, 'Delete All / Everything', 'danger'],
+              ['delsec', SVG_DEL, 'Delete All', 'danger'],
               ['share', SVG_SHARE, 'Share', '']
             ]);
     var html = '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(note.createdAt)) + '</p><div class="action-hub-grid">';
@@ -6501,20 +6616,20 @@
       : [
           ['open', SVG_FOLDER, 'Open Folder', ''],
           (inSpecial ? ['restore', SVG_RESTORE, 'Restore Folder', ''] : null),
-          ['import', SVG_UPLOAD, 'Import File', ''], ['edit', SVG_EDIT_SM, 'Edit / Parent Subfolder', ''],
-          ['mvfld', SVG_MOVE, 'Move Into Folder / Subfolder', ''],
-          ['cpfld', SVG_COPY, 'Copy Folder / Section', ''],
-          ['subsec', SVG_CAT, 'Subsection / Root', ''],
-          ['cover', SVG_COVER, (folder.cover && folder.cover.path) ? 'Change Cover' : 'Add Folder Cover', ''],
+          ['import', SVG_UPLOAD, 'Import File', ''], ['edit', SVG_EDIT_SM, 'Edit Folder', ''],
+          ['mvfld', SVG_MOVE, 'Move Folder', ''],
+          ['cpfld', SVG_COPY, 'Copy Folder', ''],
+          ['subsec', SVG_CAT, 'Subsection', ''],
+          ['cover', SVG_COVER, (folder.cover && folder.cover.path) ? 'Change Cover' : 'Add Cover', ''],
           ((folder.cover && folder.cover.path) ? ['rmcover', SVG_DEL, 'Remove Cover', 'danger'] : null),
           ['assign', SVG_EDIT_SM, 'Assign # (' + (folder.assignedNumber || '-') + ')', ''],
           ['pinopt', SVG_PIN, 'Pin Options', (folder.pinned || folder.pinnedNotif) ? 'active-opt' : ''],
-          ['priv', SVG_SPACE, folder.isPrivate ? 'To Standard Space' : 'To Private Space', ''],
-          ['fldlock', SVG_LOCK, folder.locked ? 'Locked (Manage Key)' : 'Lock Folder & Key', folder.locked ? 'active-opt' : ''],
+          ['priv', SVG_SPACE, folder.isPrivate ? 'To Standard' : 'To Private', ''],
+          ['fldlock', SVG_LOCK, folder.locked ? 'Locked Key' : 'Lock & Key', folder.locked ? 'active-opt' : ''],
           ['timer', SVG_TIMER, 'Exact Timer', folder.expiresAt ? 'active-opt' : ''],
           ['archive', SVG_ARCHIVE, folder.archived ? 'Unarchive' : 'Archive', folder.archived ? 'active-opt' : ''],
           ['hide', SVG_HIDE, folder.hidden ? 'Unhide' : 'Hide', folder.hidden ? 'active-opt' : ''],
-          ['delete', SVG_DEL, 'Move to Trash', 'danger'], ['delsec', SVG_DEL, 'Delete All / Everything', 'danger']
+          ['delete', SVG_DEL, 'Trash', 'danger'], ['delsec', SVG_DEL, 'Delete All', 'danger']
         ];
     var html = '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(folder.createdAt)) + '</p><div class="action-hub-grid">';
     for (var j = 0; j < opts.length; j++) if (opts[j]) html += '<button class="action-hub-btn ' + opts[j][3] + '" data-fa="' + opts[j][0] + '">' + opts[j][1] + '<span>' + opts[j][2] + '</span></button>';
@@ -6591,13 +6706,13 @@
     if (!file) return;
     var isTxtF = isTextBasedFile(file);
     var opts = [
-      (isTxtF ? ['opennp', SVG_NOTE, 'Open in Notepad', ''] : null),
-      ['open', SVG_FILE, isTxtF ? 'Open With Other App' : 'Open File', ''],
-      ['save', SVG_EXP, 'Save to Device', ''],
+      (isTxtF ? ['opennp', SVG_NOTE, 'In Notepad', ''] : null),
+      ['open', SVG_FILE, isTxtF ? 'Other App' : 'Open File', ''],
+      ['save', SVG_EXP, 'Save Device', ''],
       ['assign', SVG_EDIT_SM, 'Assign # (' + (file.assignedNumber || '-') + ')', ''],
       ['pinopt', SVG_PIN, 'Pin Options', (file.pinned || file.pinnedNotif) ? 'active-opt' : ''],
-      ['priv', SVG_SPACE, file.isPrivate ? 'To Standard Space' : 'To Private Space', ''],
-      ['move', SVG_MOVE, 'Move / Subfolder / Space', ''], ['copy', SVG_COPY, 'Copy / Section / Folder', ''], ['meta', SVG_CAT, 'Edit Name / Tags', ''],
+      ['priv', SVG_SPACE, file.isPrivate ? 'To Standard' : 'To Private', ''],
+      ['move', SVG_MOVE, 'Move', ''], ['copy', SVG_COPY, 'Copy', ''], ['meta', SVG_CAT, 'Edit Info', ''],
       ['delete', SVG_DEL, 'Remove File', 'danger'],
       ['share', SVG_SHARE, 'Share', '']
     ];
@@ -6652,20 +6767,20 @@
     var origSec = sf.originSection || 'files';
     var isTxtSf = isTextBasedFile(sf);
     var opts = [
-      (isTxtSf ? ['opennp', SVG_NOTE, 'Open in Notepad', ''] : null),
-      ['open', SVG_FILE, isTxtSf ? 'Open With Other App' : 'Open File', ''],
-      ['save', SVG_EXP, 'Save to Device', ''],
+      (isTxtSf ? ['opennp', SVG_NOTE, 'In Notepad', ''] : null),
+      ['open', SVG_FILE, isTxtSf ? 'Other App' : 'Open File', ''],
+      ['save', SVG_EXP, 'Save Device', ''],
       ['assign', SVG_EDIT_SM, 'Assign # (' + (sf.assignedNumber || '-') + ')', ''],
       ['pinopt', SVG_PIN, 'Pin Options', (sf.pinned || sf.pinnedNotif) ? 'active-opt' : ''],
-      ['move', SVG_MOVE, 'Move / Subfolder / Space', ''],
-      ['copy', SVG_COPY, 'Copy Section / Folder', ''],
-      ['subsec', SVG_CAT, 'Move Section / Sub', ''],
+      ['move', SVG_MOVE, 'Move', ''],
+      ['copy', SVG_COPY, 'Copy', ''],
+      ['subsec', SVG_CAT, 'Subsection', ''],
       ['timer', SVG_TIMER, 'Exact Timer', sf.expiresAt ? 'active-opt' : ''],
-      ['priv', SVG_SPACE, sf.isPrivate ? 'To Standard Space' : 'To Private Space', ''],
-      ['meta', SVG_EDIT_SM, 'Edit Name / Tags', ''],
-      ['origin', SVG_FOLDER, 'Go to ' + sectionOriginName(origSec), ''],
-      ['delete', SVG_DEL, sf.trashedAt ? 'Delete Forever' : 'Move to Trash', 'danger'],
-      (sf.trashedAt ? ['restore', SVG_RESTORE, 'Restore File', ''] : null),
+      ['priv', SVG_SPACE, sf.isPrivate ? 'To Standard' : 'To Private', ''],
+      ['meta', SVG_EDIT_SM, 'Edit Info', ''],
+      ['origin', SVG_FOLDER, 'Open ' + sectionOriginName(origSec), ''],
+      ['delete', SVG_DEL, sf.trashedAt ? 'Delete Forever' : 'Trash', 'danger'],
+      (sf.trashedAt ? ['restore', SVG_RESTORE, 'Restore', ''] : null),
       ['share', SVG_SHARE, 'Share', '']
     ];
     var html = '<p class="dialog-copy">Origin: <b>' + esc(sectionOriginName(origSec)) + '</b> · Added: ' + esc(formatDateTimeSec(sf.createdAt)) + '</p><div class="action-hub-grid">';
@@ -6740,9 +6855,9 @@
     if (!asset && nt.featureImage) asset = nt.featureImage;
     if (!asset || !asset.path) return;
     var opts = [
-      ['open', SVG_FILE, 'Open Attachment', 'primary'],
-      ['opennote', SVG_NOTE, 'Open Origin ' + (nt.kind === 'article' ? 'Article' : 'Note'), ''],
-      ['save', SVG_EXP, 'Save to Device', ''],
+      ['open', SVG_FILE, 'Open File', ''],
+      ['opennote', SVG_NOTE, 'Origin ' + (nt.kind === 'article' ? 'Article' : 'Note'), ''],
+      ['save', SVG_EXP, 'Save Device', ''],
       ['share', SVG_SHARE, 'Share', '']
     ];
     var html = '<p class="dialog-copy">Origin: <b>' + esc(noteOriginLabel(nt)) + '</b></p><div class="action-hub-grid">';
@@ -7211,6 +7326,7 @@
     scrim.classList.remove('hidden');
   }
   function closeDialog() {
+    if (dragCleanupFn) { try { dragCleanupFn(); } catch (e) { } dragCleanupFn = null; }
     $('#dialogScrim').classList.add('hidden');
     modalStack = [];
     currentDialogSpec = null;
