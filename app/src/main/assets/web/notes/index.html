@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.8.1</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.8.2</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -69,7 +69,7 @@
     <div class="bottom-dock" id="bottomDock">
       <!-- Balanced 5-Button Dock (+ Note, + Article, + Folder, + File, + Import) -->
       <footer class="bottom-actions five-action-dock" id="bottomActions">
-        <button class="act5-btn primary" id="btnAddNote" type="button">
+        <button class="act5-btn" id="btnAddNote" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 14h-2v-3H8v-2h3V8h2v3h3v2h-3v3z"/></svg>
           <span>+ Note</span>
         </button>
@@ -132,27 +132,27 @@
             <button id="searchDoneBtn" class="tool-btn hidden" type="button">Done</button>
           </section>
 
-          <!-- Generous Filter Chips with Icons + Labels (Works for Notes, Articles, Pinned & Folders) -->
+          <!-- Balanced 5-Chip Filter Bar (Styled like Bottom Dock Action Tiles) -->
           <div class="filter-row" id="filterRow">
             <button class="filter-chip active" data-filter="all" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
-              <span data-i18n="all">All</span> <b id="countAll">0</b>
+              <span class="chip-lbl"><span data-i18n="all">All</span> <b id="countAll">0</b></span>
             </button>
             <button class="filter-chip" data-filter="drafts" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.21a1.003 1.003 0 0 0 0-1.42l-2.34-2.34a1.003 1.003 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.84-1.82z"/></svg>
-              <span data-i18n="drafts">Drafts</span> <b id="countDrafts">0</b>
+              <span class="chip-lbl"><span data-i18n="drafts">Drafts</span> <b id="countDrafts">0</b></span>
             </button>
             <button class="filter-chip" data-filter="hidden" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46A11.8 11.8 0 0 0 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27z"/></svg>
-              <span data-i18n="hidden">Hidden</span> <b id="countHidden">0</b>
+              <span class="chip-lbl"><span data-i18n="hidden">Hidden</span> <b id="countHidden">0</b></span>
             </button>
             <button class="filter-chip" data-filter="archived" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5z"/></svg>
-              <span data-i18n="archived">Archive</span> <b id="countArchived">0</b>
+              <span class="chip-lbl"><span data-i18n="archived">Archive</span> <b id="countArchived">0</b></span>
             </button>
             <button class="filter-chip" data-filter="trash" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-              <span data-i18n="trash">Trash</span> <b id="countTrash">0</b>
+              <span class="chip-lbl"><span data-i18n="trash">Trash</span> <b id="countTrash">0</b></span>
             </button>
           </div>
 
