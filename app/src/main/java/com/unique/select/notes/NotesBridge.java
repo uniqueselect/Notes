@@ -137,7 +137,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.8.3")
+                    .put("versionName", "2.8.4")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -901,7 +901,7 @@ public final class NotesBridge {
     }
 
     JSONObject savePickedAttachment(String kind, Uri uri) throws Exception {
-        if ("image".equals(kind) || "cover".equals(kind) || "feature".equals(kind)) {
+        if ("image".equals(kind) || "cover".equals(kind) || "feature".equals(kind) || "shortcut-icon".equals(kind) || "bulk-cover".equals(kind) || "bg-image".equals(kind)) {
             WebAttachmentStorage.StoredFile stored = WebAttachmentStorage.saveNormalizedImage(
                     activity, uri, "cover".equals(kind) ? "folder-cover" : ("feature".equals(kind) ? "note-feature" : "note-image"));
             return new JSONObject().put("ok", true).put("kind", kind)
@@ -1106,6 +1106,53 @@ public final class NotesBridge {
 
     private static String readUtf8(InputStream input, int limit) throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream(); copy(input, output, limit); return new String(output.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    @JavascriptInterface
+    public void syncWidgetSnapshot(final String json) {
+        NotesWidgetStorage.saveSnapshot(activity, json);
+    }
+
+    @JavascriptInterface
+    public String getStealthState() {
+        return NotesStealthManager.getStateJson(activity);
+    }
+
+    @JavascriptInterface
+    public String setCalcCode(final String code, final String hint) {
+        try {
+            NotesStealthManager.setCalcCode(activity, code, hint);
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String verifyCalcCode(final String attempt) {
+        try {
+            return new JSONObject().put("ok", NotesStealthManager.verifyCalcCode(activity, attempt)).toString();
+        } catch (Exception e) {
+            return "{\"ok\":false}";
+        }
+    }
+
+    @JavascriptInterface
+    public String setStealthMode(final String mode) {
+        try {
+            NotesStealthManager.applyMode(activity, mode);
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { activity.applyStealthPresentation(); }
+            });
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String pinCustomShortcut(final String label, final String imagePath) {
+        return NotesStealthManager.pinCustomIconShortcut(activity, label, imagePath);
     }
 
     private static String blank(String value, String fallback) { return value == null || value.trim().isEmpty() ? fallback : value; }

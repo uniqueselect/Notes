@@ -2,7 +2,10 @@ package com.unique.select.notes;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.KeyguardManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -165,8 +168,26 @@ public final class MainActivity extends Activity {
             });
         }
         setContentView(root);
+        applyStealthPresentation();
         webView.loadUrl("https://" + ASSET_HOST + "/assets/notes/index.html");
-        NoteNotificationHelper.showQuickCapture(this);
+        if (!NotesStealthManager.isWidgetsSuppressed(this)) {
+            NoteNotificationHelper.showQuickCapture(this);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    void applyStealthPresentation() {
+        if (Build.VERSION.SDK_INT >= 21) {
+            try {
+                boolean calc = NotesStealthManager.isCalculatorDisguised(this);
+                String mode = NotesStealthManager.getMode(this);
+                String title = calc ? "Calculator" : ("vault".equals(mode) ? "Utilities" : ("noir".equals(mode) ? "Pad" : getString(R.string.app_name)));
+                int iconRes = calc ? R.mipmap.ic_calc_launcher : ("vault".equals(mode) ? R.mipmap.ic_vault_launcher : ("noir".equals(mode) ? R.mipmap.ic_noir_launcher : R.mipmap.ic_notes_launcher));
+                Bitmap bmp = BitmapFactory.decodeResource(getResources(), iconRes);
+                int c = calc ? Color.rgb(24, 24, 27) : Color.rgb(12, 15, 20);
+                setTaskDescription(new ActivityManager.TaskDescription(title, bmp, c));
+            } catch (Exception ignored) { }
+        }
     }
 
     private boolean handleUrl(Uri uri) {
@@ -280,9 +301,9 @@ public final class MainActivity extends Activity {
     void chooseAttachment(String kind) {
         pickerKind = kind == null ? "image" : kind;
         boolean isGif = "bg-gif".equals(pickerKind);
-        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind);
+        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind);
         boolean isVideo = "video".equals(pickerKind) || "bg-video".equals(pickerKind);
-        boolean isAudio = "audio".equals(pickerKind) || "bg-audio".equals(pickerKind);
+        boolean isAudio = "audio".equals(pickerKind) || "bg-audio".equals(pickerKind) || "theme-audio".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
         picker.setType(isGif ? "image/gif" : (isImage ? "image/*" : (isVideo ? "video/*" : (isAudio ? "audio/*" : "*/*"))));
         if ("folder-file".equals(pickerKind) || "standalone-file".equals(pickerKind) || "file".equals(pickerKind) || "video".equals(pickerKind)) {
@@ -659,16 +680,28 @@ public final class MainActivity extends Activity {
 
     private void dispatchNativeIntent() {
         if (!pageReady || getIntent() == null) return;
+        if (getIntent().getBooleanExtra("dialer_unlocked", false)) {
+            evalJs("window.unlockCalculatorDisguiseFromNative&&window.unlockCalculatorDisguiseFromNative()");
+            getIntent().removeExtra("dialer_unlocked");
+        }
         String openNoteId = getIntent().getStringExtra("open_note_id");
         if (openNoteId != null && !openNoteId.isEmpty()) {
             evalJs("window.openNoteById&&window.openNoteById(" + JSONObject.quote(openNoteId) + ")");
             getIntent().removeExtra("open_note_id");
             return;
         }
+        String openFolderId = getIntent().getStringExtra("open_folder_id");
+        if (openFolderId != null && !openFolderId.isEmpty()) {
+            evalJs("window.openFolderById&&window.openFolderById(" + JSONObject.quote(openFolderId) + ")");
+            getIntent().removeExtra("open_folder_id");
+            return;
+        }
         String action = getIntent().getStringExtra("native_action");
         String actName = getIntent().getAction();
         if ("quick_capture".equals(action)) {
             evalJs("window.openNewNoteFromNotif&&window.openNewNoteFromNotif()");
+        } else if (action != null && !action.isEmpty()) {
+            evalJs("window.onNativeWidgetAction&&window.onNativeWidgetAction(" + JSONObject.quote(action) + ")");
         } else if (Intent.ACTION_SEND_MULTIPLE.equals(actName)) {
             final ArrayList<Uri> streams = getIntent().getParcelableArrayListExtra(Intent.EXTRA_STREAM);
             CharSequence cs = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);

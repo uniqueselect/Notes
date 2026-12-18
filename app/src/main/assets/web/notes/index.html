@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.8.3</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.8.4</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -91,14 +91,32 @@
         </button>
       </footer>
 
-      <!-- Auto-Appearing Multi/Single-Select Bar (With Actions beside Export) -->
+      <!-- Auto-Appearing Multi/Single-Select Bar (Matching Bottom Dock Style & Clear Selected State) -->
       <footer class="select-actions hidden" id="selectActions">
-        <button class="sel-btn" id="selAllBtn" type="button">All</button>
-        <button class="sel-btn" id="selMoveBtn" type="button">Move</button>
-        <button class="sel-btn" id="selExportBtn" type="button">Export</button>
-        <button class="sel-btn" id="selActionsBtn" type="button">Actions</button>
-        <button class="sel-btn danger" id="selDeleteBtn" type="button">Delete</button>
-        <button class="sel-btn" id="selCancelBtn" type="button">Done</button>
+        <button class="sel-btn" id="selAllBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/></svg>
+          <span>All</span>
+        </button>
+        <button class="sel-btn" id="selMoveBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z"/></svg>
+          <span>Move</span>
+        </button>
+        <button class="sel-btn" id="selExportBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+          <span>Export</span>
+        </button>
+        <button class="sel-btn" id="selActionsBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+          <span>Actions</span>
+        </button>
+        <button class="sel-btn danger" id="selDeleteBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+          <span>Delete</span>
+        </button>
+        <button class="sel-btn" id="selCancelBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
+          <span>Done</span>
+        </button>
       </footer>
 
       <div class="home-drawer" id="homeDrawer">
@@ -371,6 +389,42 @@
         <button id="lockUnlockBtn" type="button" class="primary">Unlock</button>
       </div>
     </section>
+  </div>
+
+  <!-- Stealth Calculator Disguise Facade -->
+  <div class="calc-scrim hidden" id="calcDisguiseScreen" role="application" aria-label="Calculator">
+    <div class="calc-shell">
+      <div class="calc-top-bar">
+        <span class="calc-title">Calculator</span>
+        <button type="button" class="calc-bio-btn hidden" id="calcBioBtn" title="Biometric">&#9673;</button>
+      </div>
+      <div class="calc-display-box">
+        <div class="calc-expr" id="calcExpr">0</div>
+        <div class="calc-val" id="calcVal">0</div>
+      </div>
+      <div class="calc-grid" id="calcGrid">
+        <button type="button" class="calc-key fn" data-ck="C">C</button>
+        <button type="button" class="calc-key fn" data-ck="neg">&plusmn;</button>
+        <button type="button" class="calc-key fn" data-ck="%">%</button>
+        <button type="button" class="calc-key op" data-ck="/">&divide;</button>
+        <button type="button" class="calc-key" data-ck="7">7</button>
+        <button type="button" class="calc-key" data-ck="8">8</button>
+        <button type="button" class="calc-key" data-ck="9">9</button>
+        <button type="button" class="calc-key op" data-ck="*">&times;</button>
+        <button type="button" class="calc-key" data-ck="4">4</button>
+        <button type="button" class="calc-key" data-ck="5">5</button>
+        <button type="button" class="calc-key" data-ck="6">6</button>
+        <button type="button" class="calc-key op" data-ck="-">&minus;</button>
+        <button type="button" class="calc-key" data-ck="1">1</button>
+        <button type="button" class="calc-key" data-ck="2">2</button>
+        <button type="button" class="calc-key" data-ck="3">3</button>
+        <button type="button" class="calc-key op" data-ck="+">+</button>
+        <button type="button" class="calc-key fn" data-ck="del">&#9003;</button>
+        <button type="button" class="calc-key" data-ck="0">0</button>
+        <button type="button" class="calc-key" data-ck=".">.</button>
+        <button type="button" class="calc-key eq" data-ck="=">=</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

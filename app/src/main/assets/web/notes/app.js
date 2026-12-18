@@ -98,15 +98,18 @@
     folders: [],
     files: [],
     subsections: [],
+    themes: [],
     taxMeta: { std_cat: {}, priv_cat: {}, std_tag: {}, priv_tag: {} },
     prefs: {
       sort: 'recent', theme: 'DARK', themeHex: DEFAULT_HEX,
+      activeThemeId: '',
       themeOpacity: 82,
       timeFormat: '12h', timezone: 'auto', lang: 'en',
       defaultMediaWidth: 50, defaultMediaHeight: 0,
       scrollWidth: 5, scrollOpacity: 55,
       appFullscreen: false,
       notepadSeeThrough: false,
+      sounds: { enabled: true, preset: 'crystal', volume: 70, map: {} },
       ambience: {
         enabled: false, inheritInEditor: true, image: null, gif: null, video: null, audio: null,
         opacity: 40, timingMode: 'always', startTime: '00:00:00', endTime: '23:59:59',
@@ -196,6 +199,18 @@
   var iceDragMoveFn = null;
   var iceDragUpFn = null;
   var dragCleanupFn = null;
+  var dragAutoScrollTimer = null;
+  var pendingSoundEventKey = '';
+  var pendingThemeImportCallback = null;
+  var pendingShortcutLabel = 'My Space';
+  var activeThemeCat = '';
+  var activeThemeTag = '';
+  var activeThemeSub = '__all__';
+  var activeThemeQuery = '';
+  var reorderSortDir = {};
+  var uiAudioCtx = null;
+  var uiAudioPlayer = null;
+  var calcUnlockedSession = false;
   var lastBgImgPath = '';
   var lastBgVidPath = '';
   var lastBgAudPath = '';
@@ -246,11 +261,88 @@
     } catch (e) { }
   }
 
+  function syncWidgetSnapshotToNative() {
+    if (!hasNative() || !window.NativeNotes.syncWidgetSnapshot) return;
+    try {
+      function mkRow(item, kind) {
+        var title = kind === 'folder' ? (item.name || 'Folder') : (kind === 'sfile' ? (item.name || 'File') : (item.title || 'Untitled'));
+        var sub = kind === 'folder' ? (item.description || ((item.attachments || []).length + ' file(s)'))
+                : (kind === 'sfile' ? (item.mimeType || 'File') : (item.description || plainText(item.content || '') || 'Note'));
+        return {
+          id: item.id || '',
+          num: (typeof item.assignedNumber === 'number' && item.assignedNumber > 0) ? item.assignedNumber : 0,
+          title: String(title).slice(0, 80),
+          sub: String(sub).slice(0, 90),
+          kind: kind === 'note' ? (item.kind === 'article' ? 'article' : 'note') : kind
+        };
+      }
+      var snap = { notes: [], articles: [], pinned: [], folders: [], files: [], themeHex: state.prefs.themeHex || DEFAULT_HEX };
+      var i;
+      for (i = 0; i < state.notes.length; i++) {
+        var n = state.notes[i];
+        if (n.isPrivate || n.trashedAt || n.hidden || n.archived || n.isDraft || n.locked) continue;
+        var nr = mkRow(n, 'note');
+        if (n.kind === 'article') snap.articles.push(nr); else snap.notes.push(nr);
+        if (n.pinned) snap.pinned.push(nr);
+      }
+      for (i = 0; i < state.folders.length; i++) {
+        var f = state.folders[i];
+        if (f.isPrivate || f.trashedAt || f.hidden || f.archived || f.locked) continue;
+        var fr = mkRow(f, 'folder');
+        snap.folders.push(fr);
+        if (f.pinned) snap.pinned.push(fr);
+      }
+      var sfs = state.files || [];
+      for (i = 0; i < sfs.length; i++) {
+        var sf = sfs[i];
+        if (sf.isPrivate || sf.trashedAt || sf.hidden || sf.archived) continue;
+        var sfr = mkRow(sf, 'sfile');
+        snap.files.push(sfr);
+        if (sf.pinned) snap.pinned.push(sfr);
+      }
+      window.NativeNotes.syncWidgetSnapshot(JSON.stringify(snap));
+    } catch (e) { }
+  }
+
+  function playUiSound(eventKey) {
+    try {
+      var snd = state.prefs && state.prefs.sounds;
+      if (!snd || !snd.enabled || snd.preset === 'none') return;
+      var vol = Math.max(0.05, Math.min(1, (snd.volume || 70) / 100));
+      var custom = snd.map && snd.map[eventKey];
+      if (custom && custom.path && hasNative() && window.NativeNotes.attachmentUrl) {
+        if (!uiAudioPlayer) uiAudioPlayer = document.createElement('audio');
+        uiAudioPlayer.src = window.NativeNotes.attachmentUrl(custom.path, custom.mimeType || 'audio/*');
+        uiAudioPlayer.volume = vol;
+        uiAudioPlayer.currentTime = 0;
+        var pr = uiAudioPlayer.play();
+        if (pr && pr.catch) pr.catch(function () { });
+        return;
+      }
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!uiAudioCtx) uiAudioCtx = new Ctx();
+      if (uiAudioCtx.state === 'suspended' && uiAudioCtx.resume) uiAudioCtx.resume();
+      var baseFreq = { tap: 640, open: 780, save: 880, delete: 240, lock: 330, unlock: 960, reorder: 520, error: 190, notify: 1040 }[eventKey] || 600;
+      var mult = snd.preset === 'mechanical' ? 0.72 : (snd.preset === 'soft' ? 0.85 : (snd.preset === 'sci-fi' ? 1.35 : (snd.preset === 'retro' ? 1.1 : 1)));
+      var osc = uiAudioCtx.createOscillator(), gain = uiAudioCtx.createGain();
+      osc.type = snd.preset === 'retro' ? 'square' : (snd.preset === 'mechanical' ? 'triangle' : (snd.preset === 'sci-fi' ? 'sawtooth' : 'sine'));
+      osc.frequency.setValueAtTime(baseFreq * mult, uiAudioCtx.currentTime);
+      if (eventKey === 'save' || eventKey === 'unlock') osc.frequency.exponentialRampToValueAtTime(baseFreq * mult * 1.35, uiAudioCtx.currentTime + 0.08);
+      if (eventKey === 'delete' || eventKey === 'error') osc.frequency.exponentialRampToValueAtTime(Math.max(110, baseFreq * mult * 0.65), uiAudioCtx.currentTime + 0.11);
+      gain.gain.setValueAtTime(vol * 0.18, uiAudioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, uiAudioCtx.currentTime + 0.12);
+      osc.connect(gain); gain.connect(uiAudioCtx.destination);
+      osc.start(); osc.stop(uiAudioCtx.currentTime + 0.13);
+    } catch (e) { }
+  }
+
   function persist(message) {
     ensureSectionCounts();
     writeWorkspace(function (err) {
-      if (err) { showToast(err.message || 'Could not save changes.'); return; }
+      if (err) { playUiSound('error'); showToast(err.message || 'Could not save changes.'); return; }
       syncNotificationsToNative();
+      syncWidgetSnapshotToNative();
       syncAmbienceDom();
       updateOverview();
       render();
@@ -559,7 +651,7 @@
       (bodyGrad ? ('html,body{' + bodyGrad + '}') : '') +
       '.brand-mark span,.live-pill i{background:' + hex + ' !important;}' +
       '.more-icon,.more-card .value,.crypto-coin-badge,.swap-rank{color:' + hex + ' !important;}' +
-      '.overview-card,.note-card,.folder-card,.more-card,.tax-select,.tax-act-btn:not(.danger):not(.active):not(.reorder-pill-btn),.subtab-btn:not(.active):not(.reorder-pill-btn),.home-drawer,.lock-tile,.lock-tabs,.mini-pill-row button:not(.on),.mini-pill-row select,.action-list button:not(.primary):not(.danger):not(.active-opt),.action-hub-btn:not(.primary):not(.danger):not(.active-opt),.toggle-row,.about-hero-box,.crypto-address-card,.faq-item,.sec-row,.secondary-action,.act5-btn:not(.primary),.filter-chip:not(.active),.segment:not(.active),.strip-icon-btn:not(.active),.sel-btn:not(.danger){' + tintSurface + '}' +
+      '.overview-card,.note-card,.folder-card,.more-card,.theme-studio-card:not(.active),.tax-select,.tax-act-btn:not(.danger):not(.active):not(.reorder-pill-btn),.subtab-btn:not(.active):not(.reorder-pill-btn),.home-drawer,.lock-tile,.lock-tabs,.mini-pill-row button:not(.on),.mini-pill-row select,.action-list button:not(.primary):not(.danger):not(.active-opt),.action-hub-btn:not(.primary):not(.danger):not(.active-opt),.toggle-row,.about-hero-box,.crypto-address-card,.faq-item,.sec-row,.secondary-action,.act5-btn:not(.primary),.sel-btn:not(.active):not(.danger),.reorder-sort-btn:not(.active),.filter-chip:not(.active),.segment:not(.active),.strip-icon-btn:not(.active){' + tintSurface + '}' +
       '.reorder-pill-btn,.subsec-chip.reorder-chip,.subsec-chip.add-chip{background:rgba(' + r + ',' + g + ',' + b + ',0.24) !important;border:1.5px solid ' + hex + ' !important;color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;}' +
       '.primary-action,.act5-btn.primary,.save-button,.dialog-actions button.primary,.action-hub-btn.primary,.action-list button.primary,.card-selected .sel-check{' + glassPrimary + '}' +
       '.sel-btn.accent-fill{' + subSurface + 'border-color:' + hex + ' !important;}' +
@@ -570,8 +662,8 @@
       '.badge.num-btn{border-color:' + hex + ' !important;box-shadow:0 2px 8px rgba(' + r + ',' + g + ',' + b + ',0.32),inset 0 1px 0 rgba(255,255,255,0.28) !important;}' +
       '.tax-act-btn.danger,.action-hub-btn.danger,.action-list button.danger,.lock-rst-pill{background:rgba(190,40,62,0.24) !important;border-color:rgba(248,113,113,0.48) !important;color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;-webkit-text-fill-color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;}' +
       '.cat-top-strip,.pinned-group-head{background:linear-gradient(90deg,rgba(' + r + ',' + g + ',' + b + ',0.24),rgba(' + r + ',' + g + ',' + b + ',0.09)) !important;border-bottom-color:rgba(' + r + ',' + g + ',' + b + ',0.30) !important;}' +
-      '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.action-list button.active-opt,.action-hub-btn.active-opt,.action-hub-btn.primary,.swap-row.swap-picked,.card-selected{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50),inset 0 -3px 0 ' + (isLight ? 'rgba(255,255,255,0.65)' : 'rgba(0,0,0,0.45)') + ' !important;}' +
-      '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.subtab-btn.active svg,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.action-hub-btn.active-opt svg,.action-hub-btn.primary svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
+      '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.sel-btn.active,.reorder-sort-btn.active,.action-list button.active-opt,.action-hub-btn.active-opt,.action-hub-btn.primary,.swap-row.swap-picked,.card-selected,.theme-studio-card.active{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50),inset 0 -3px 0 ' + (isLight ? 'rgba(255,255,255,0.65)' : 'rgba(0,0,0,0.45)') + ' !important;}' +
+      '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.subtab-btn.active svg,.sel-btn.active svg,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.action-hub-btn.active-opt svg,.action-hub-btn.primary svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title,.theme-studio-card.active .swap-title,.theme-studio-card.active .dialog-copy{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.16) !important;}' +
       '.overview-card{border-color:rgba(' + r + ',' + g + ',' + b + ',0.34) !important;}' +
       '.ice-scrollbar{width:' + scrW + 'px !important;opacity:' + scrAlpha + ' !important;}' +
@@ -1238,70 +1330,152 @@
   function wireDragReorder(containerSel, rowSel, onCommitMove) {
     if (dragCleanupFn) { try { dragCleanupFn(); } catch (e) { } dragCleanupFn = null; }
     var listEl = $(containerSel); if (!listEl) return;
-    var rows = $$(rowSel, listEl);
-    if (rows.length < 2) return;
-    var dragFrom = -1, dragTo = -1, activeRow = null;
+    var origRows = $$(rowSel, listEl);
+    if (origRows.length < 2) return;
+    var activeRow = null, startIdx = -1, lastClientY = 0;
+    var dlgBody = $('#dialogBody');
 
+    function liveRows() { return $$(rowSel, listEl); }
     function clientYOf(ev) {
       if (ev.touches && ev.touches.length) return ev.touches[0].clientY;
       if (ev.changedTouches && ev.changedTouches.length) return ev.changedTouches[0].clientY;
       return ev.clientY || 0;
     }
-    function clearMarks() {
-      for (var i = 0; i < rows.length; i++) rows[i].classList.remove('dragging-row', 'drag-over-above', 'drag-over-below');
+    function stopAutoScroll() {
+      if (dragAutoScrollTimer) { clearInterval(dragAutoScrollTimer); dragAutoScrollTimer = null; }
+    }
+    function scrollTargetForEdge() {
+      if (listEl && listEl.scrollHeight > listEl.clientHeight + 2) return listEl;
+      if (dlgBody && dlgBody.scrollHeight > dlgBody.clientHeight + 2) return dlgBody;
+      return listEl;
+    }
+    function placeDraggedAtY(y) {
+      if (!activeRow) return;
+      var cur = liveRows();
+      for (var i = 0; i < cur.length; i++) {
+        var rEl = cur[i];
+        if (rEl === activeRow || rEl.classList.contains('hidden')) continue;
+        var rect = rEl.getBoundingClientRect();
+        var mid = rect.top + (rect.height / 2);
+        var actIdx = cur.indexOf(activeRow);
+        if (actIdx > i && y < mid) {
+          listEl.insertBefore(activeRow, rEl);
+          break;
+        } else if (actIdx < i && y > mid) {
+          listEl.insertBefore(activeRow, rEl.nextSibling || null);
+          break;
+        }
+      }
+    }
+    function stepAutoScroll() {
+      if (!activeRow) return;
+      var sc = scrollTargetForEdge(); if (!sc || !sc.getBoundingClientRect) return;
+      var sr = sc.getBoundingClientRect(), zone = 56, delta = 0;
+      if (sr.height > 0) {
+        if (lastClientY < sr.top + zone) delta = -14;
+        else if (lastClientY > sr.bottom - zone) delta = 14;
+      }
+      if (delta !== 0) {
+        var prev = sc.scrollTop || 0;
+        sc.scrollTop = Math.max(0, prev + delta);
+        placeDraggedAtY(lastClientY);
+      }
     }
     function onMove(ev) {
-      if (dragFrom < 0) return;
+      if (!activeRow) return;
       if (ev.cancelable) ev.preventDefault();
-      var y = clientYOf(ev), targetIdx = dragFrom;
-      for (var i = 0; i < rows.length; i++) {
-        var r = rows[i].getBoundingClientRect();
-        if (y >= r.top && y <= r.bottom) { targetIdx = i; break; }
-        if (i === 0 && y < r.top) { targetIdx = 0; break; }
-        if (i === rows.length - 1 && y > r.bottom) { targetIdx = rows.length - 1; break; }
-      }
-      dragTo = targetIdx;
-      for (var j = 0; j < rows.length; j++) {
-        rows[j].classList.remove('drag-over-above', 'drag-over-below');
-        if (j === dragTo && dragTo < dragFrom) rows[j].classList.add('drag-over-above');
-        else if (j === dragTo && dragTo > dragFrom) rows[j].classList.add('drag-over-below');
-      }
+      lastClientY = clientYOf(ev);
+      placeDraggedAtY(lastClientY);
     }
     function cleanupListeners() {
+      stopAutoScroll();
       document.removeEventListener('touchmove', onMove);
       document.removeEventListener('touchend', onEnd);
       document.removeEventListener('touchcancel', onEnd);
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onEnd);
     }
+    dragCleanupFn = function () {
+      cleanupListeners();
+      listEl.classList.remove('drag-jiggle');
+      var cur = liveRows();
+      for (var i = 0; i < cur.length; i++) cur[i].classList.remove('dragging-row');
+      activeRow = null; startIdx = -1;
+    };
     function onEnd() {
-      var f = dragFrom, tIdx = dragTo;
-      dragFrom = -1; dragTo = -1; activeRow = null;
-      clearMarks();
+      if (!activeRow) return;
+      var cur = liveRows(), endIdx = cur.indexOf(activeRow);
+      listEl.classList.remove('drag-jiggle');
+      activeRow.classList.remove('dragging-row');
+      var fIdx = startIdx;
+      activeRow = null; startIdx = -1;
       cleanupListeners();
       dragCleanupFn = null;
-      if (f >= 0 && tIdx >= 0 && f !== tIdx) onCommitMove(f, tIdx);
+      if (fIdx >= 0 && endIdx >= 0 && fIdx !== endIdx) {
+        playUiSound('reorder');
+        onCommitMove(fIdx, endIdx);
+      }
     }
-    function startDrag(idx, rowEl, ev) {
+    function startDrag(rowEl, ev) {
       if (ev.cancelable) ev.preventDefault();
       ev.stopPropagation();
-      dragFrom = idx; dragTo = idx; activeRow = rowEl;
-      clearMarks();
+      var cur = liveRows();
+      startIdx = cur.indexOf(rowEl);
+      if (startIdx < 0) return;
+      activeRow = rowEl;
+      lastClientY = clientYOf(ev);
+      listEl.classList.add('drag-jiggle');
       rowEl.classList.add('dragging-row');
+      stopAutoScroll();
+      dragAutoScrollTimer = setInterval(stepAutoScroll, 22);
       document.addEventListener('touchmove', onMove, { passive: false });
       document.addEventListener('touchend', onEnd);
       document.addEventListener('touchcancel', onEnd);
       document.addEventListener('mousemove', onMove);
       document.addEventListener('mouseup', onEnd);
-      dragCleanupFn = function () { cleanupListeners(); clearMarks(); dragFrom = -1; dragTo = -1; };
     }
-    for (var i = 0; i < rows.length; i++) {
-      (function (idx, row) {
+    for (var i = 0; i < origRows.length; i++) {
+      (function (row) {
         var grip = $('.drag-grip', row);
         if (!grip) return;
-        grip.ontouchstart = function (ev) { startDrag(idx, row, ev); };
-        grip.onmousedown = function (ev) { startDrag(idx, row, ev); };
-      })(i, rows[i]);
+        grip.ontouchstart = function (ev) { startDrag(row, ev); };
+        grip.onmousedown = function (ev) { startDrag(row, ev); };
+      })(origRows[i]);
+    }
+  }
+
+  function buildReorderToolbarHtml(prefix, curSort) {
+    return '<div class="reorder-toolbar">' +
+      '<input class="dialog-input" id="' + prefix + 'ReorderQ" placeholder="Search # or title..." autocomplete="off">' +
+      '<button type="button" class="reorder-sort-btn' + (curSort === 'asc' ? ' active' : '') + '" id="' + prefix + 'SortAsc">Asc #</button>' +
+      '<button type="button" class="reorder-sort-btn' + (curSort === 'desc' ? ' active' : '') + '" id="' + prefix + 'SortDesc">Desc #</button>' +
+    '</div>';
+  }
+
+  function wireReorderToolbar(prefix, listSel, rowSel, onSortClick, onPosApply) {
+    var qEl = $('#' + prefix + 'ReorderQ');
+    if (qEl) qEl.oninput = function () {
+      var ql = String(this.value || '').trim().toLowerCase(), listEl = $(listSel);
+      if (!listEl) return;
+      var rows = $$(rowSel, listEl);
+      for (var i = 0; i < rows.length; i++) {
+        var txt = (rows[i].getAttribute('data-rsearch') || rows[i].textContent || '').toLowerCase();
+        rows[i].classList.toggle('hidden', !!(ql && txt.indexOf(ql) < 0));
+      }
+    };
+    if ($('#' + prefix + 'SortAsc')) $('#' + prefix + 'SortAsc').onclick = function () { onSortClick('asc'); };
+    if ($('#' + prefix + 'SortDesc')) $('#' + prefix + 'SortDesc').onclick = function () { onSortClick('desc'); };
+    var posInps = $$('.reorder-pos-inp', $(listSel));
+    for (var j = 0; j < posInps.length; j++) {
+      (function (inp) {
+        inp.onclick = function (e) { e.stopPropagation(); };
+        inp.ontouchstart = function (e) { e.stopPropagation(); };
+        inp.onchange = function (e) {
+          e.stopPropagation();
+          var targetPos = parseInt(this.value, 10);
+          if (!isNaN(targetPos) && targetPos >= 1) onPosApply(this.getAttribute('data-rpos-key'), targetPos);
+        };
+      })(posInps[j]);
     }
   }
 
@@ -1327,7 +1501,7 @@
       '<input class="dialog-input" id="subsecQuickSearch" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
       '<select class="tax-select" id="subsecQuickSel" aria-label="Subsection">' + buildSubsecQuickOptionsHtml(secKey, priv, act, ql) + '</select>' +
     '</div>';
-    html += '<div class="subsec-bar" id="subsecBar">';
+    html += '<div class="subsec-bar-wrap"><div class="subsec-bar" id="subsecBar">';
     if (!ql) {
       html += '<button type="button" class="subsec-chip' + (act === '__all__' ? ' active' : '') + '" data-subsec="__all__">All</button>' +
         '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
@@ -1338,9 +1512,10 @@
       html += '<button type="button" class="subsec-chip' + (act === s.id ? ' active' : '') + '" data-subsec="' + esc(s.id) + '">' +
         '<b>#' + (s.order || (i + 1)) + '</b> ' + esc(s.name) + '</button>';
     }
-    html += '<button type="button" class="subsec-chip add-chip" id="btnAddSubsec" title="Add Subsection" aria-label="Add Subsection">+</button>';
-    if (subs.length >= 1) html += '<button type="button" class="subsec-chip reorder-chip" id="btnReorderSubsec" title="Reorder Subsections">&#8645; Reorder</button>';
-    html += '</div>';
+    html += '</div><div class="subsec-fixed-btns">' +
+      '<button type="button" class="subsec-chip add-chip" id="btnAddSubsec" title="Add Subsection" aria-label="Add Subsection">+</button>' +
+      '<button type="button" class="subsec-chip reorder-chip" id="btnReorderSubsec" title="Reorder Subsections">&#8645;</button>' +
+    '</div></div>';
     return html;
   }
 
@@ -1370,7 +1545,10 @@
         render();
       };
       if ($('#btnAddSubsec')) $('#btnAddSubsec').onclick = function () { openCreateSubsectionDialog(secKey); };
-      if ($('#btnReorderSubsec')) $('#btnReorderSubsec').onclick = function () { openReorderSubsectionsDialog(secKey); };
+      if ($('#btnReorderSubsec')) $('#btnReorderSubsec').onclick = function () {
+        if (!getSubsectionsFor(secKey, isPrivateActive()).length) { showToast('Tap + to create a subsection first.'); return; }
+        openReorderSubsectionsDialog(secKey);
+      };
     }
     bindChips();
     var qEl = $('#subsecQuickSearch'), sEl = $('#subsecQuickSel');
@@ -1400,8 +1578,6 @@
         if (ql && lbl.toLowerCase().indexOf(ql) < 0) continue;
         cHtml += '<button type="button" class="subsec-chip' + (act === s.id ? ' active' : '') + '" data-subsec="' + esc(s.id) + '"><b>#' + (s.order || (i + 1)) + '</b> ' + esc(s.name) + '</button>';
       }
-      cHtml += '<button type="button" class="subsec-chip add-chip" id="btnAddSubsec" title="Add Subsection" aria-label="Add Subsection">+</button>';
-      if (subs.length >= 1) cHtml += '<button type="button" class="subsec-chip reorder-chip" id="btnReorderSubsec" title="Reorder Subsections">&#8645; Reorder</button>';
       bar.innerHTML = cHtml;
       bindChips();
     };
@@ -1430,19 +1606,27 @@
   }
 
   function openReorderSubsectionsDialog(secKey) {
-    var priv = isPrivateActive(), subs = getSubsectionsFor(secKey, priv);
+    var priv = isPrivateActive(), subs = getSubsectionsFor(secKey, priv).slice();
+    var sortDir = reorderSortDir['subsec:' + secKey] || 'asc';
+    subs.sort(function (a, b) {
+      var na = a.order || 999999, nb = b.order || 999999;
+      return sortDir === 'desc' ? (nb - na) : (na - nb);
+    });
     var rows = '';
     for (var k = 0; k < subs.length; k++) {
-      var s = subs[k], pickedCls = swapPickedId === s.id ? ' swap-picked' : '';
-      rows += '<div class="swap-row' + pickedCls + '" data-sswap-pick="' + esc(s.id) + '">' +
-        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + (k + 1) + '</span><span class="swap-title">' + esc(s.name) + '</span></div>' +
+      var s = subs[k], pickedCls = swapPickedId === s.id ? ' swap-picked' : '', ord = s.order || (k + 1);
+      rows += '<div class="swap-row' + pickedCls + '" data-sswap-pick="' + esc(s.id) + '" data-rsearch="' + esc('#' + ord + ' ' + s.name) + '">' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + ord + '</span>' +
+        '<input type="number" min="1" class="reorder-pos-inp" data-rpos-key="' + esc(s.id) + '" value="' + ord + '" title="Enter position">' +
+        '<span class="swap-title">' + esc(s.name) + '</span></div>' +
         '<div class="swap-btns"><button type="button" data-sswap-top="' + esc(s.id) + '">Top</button><button type="button" data-sswap-up="' + esc(s.id) + '">&#9650;</button><button type="button" data-sswap-dn="' + esc(s.id) + '">&#9660;</button><button type="button" class="danger" data-sswap-del="' + esc(s.id) + '">&times;</button></div></div>';
     }
     showDialog({
       dialogId: 'reorder-subsec:' + secKey,
       reopen: function () { openReorderSubsectionsDialog(secKey); },
       icon: '&#8645;', eyebrow: 'SUBSECTIONS', title: 'Reorder / Manage Subsections',
-      body: '<p class="dialog-copy">Drag &#8942;&#8942; handle, tap two rows to swap, or use Top / ▲ / ▼ / &times;.</p>' +
+      body: buildReorderToolbarHtml('ss', sortDir) +
+            '<p class="dialog-copy">Drag &#8942;&#8942;, type # position, tap two rows to swap, or use Top / ▲ / ▼.</p>' +
             '<div class="trash-folder-list" id="subsecReorderList">' + (rows || '<p class="dialog-copy">No subsections yet.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Subsections updated.'); } }]
     });
@@ -1450,7 +1634,23 @@
       var moved = subs.splice(fromIdx, 1)[0];
       subs.splice(toIdx, 0, moved);
       for (var i = 0; i < subs.length; i++) subs[i].order = i + 1;
+      reorderSortDir['subsec:' + secKey] = 'asc';
       swapPickedId = null; openReorderSubsectionsDialog(secKey);
+    });
+    wireReorderToolbar('ss', '#subsecReorderList', '[data-sswap-pick]', function (dir) {
+      reorderSortDir['subsec:' + secKey] = dir;
+      openReorderSubsectionsDialog(secKey);
+    }, function (sid, targetPos) {
+      var curIdx = -1;
+      for (var i = 0; i < subs.length; i++) if (subs[i].id === sid) { curIdx = i; break; }
+      if (curIdx < 0) return;
+      var moved = subs.splice(curIdx, 1)[0];
+      var dest = Math.max(0, Math.min(subs.length, targetPos - 1));
+      subs.splice(dest, 0, moved);
+      for (var j = 0; j < subs.length; j++) subs[j].order = j + 1;
+      reorderSortDir['subsec:' + secKey] = 'asc';
+      playUiSound('reorder');
+      openReorderSubsectionsDialog(secKey);
     });
     function swapIds(aId, bId) {
       var a = null, b = null;
@@ -1460,7 +1660,7 @@
     }
     var picks = $$('[data-sswap-pick]');
     for (var p = 0; p < picks.length; p++) picks[p].onclick = function (e) {
-      if (e.target.tagName === 'BUTTON') return;
+      if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
       var id = this.getAttribute('data-sswap-pick');
       if (!swapPickedId) { swapPickedId = id; openReorderSubsectionsDialog(secKey); }
       else if (swapPickedId === id) { swapPickedId = null; openReorderSubsectionsDialog(secKey); }
@@ -1468,7 +1668,7 @@
     };
     var tops = $$('[data-sswap-top]'); for (var tp = 0; tp < tops.length; tp++) tops[tp].onclick = function (e) {
       e.stopPropagation(); var id = this.getAttribute('data-sswap-top');
-      for (var i = 0; i < subs.length; i++) subs[i].order = (subs[i].id === id) ? 0 : (i + 2);
+      for (var i = 0; i < subs.length; i++) subs[i].order = (subs[i].id === id) ? 1 : (i + 2);
       swapPickedId = null; openReorderSubsectionsDialog(secKey);
     };
     var ups = $$('[data-sswap-up]'); for (var up = 0; up < ups.length; up++) ups[up].onclick = function (e) {
@@ -2069,6 +2269,13 @@
         items.push({ kind: 'sfile', key: 'sfile:' + tsf.id, sfile: tsf, file: tsf, originLabel: sectionOriginName(tsf.originSection || 'files'), assignedNumber: tsf.assignedNumber, createdAt: tsf.createdAt || 0, updatedAt: tsf.updatedAt || 0, title: tsf.name || '' });
       }
     }
+    var tmBkt = ensureTaxMetaStore()[taxMetaBucket(mode, priv)] || {};
+    for (var tk in tmBkt) {
+      if (tmBkt.hasOwnProperty(tk) && tmBkt[tk] && tmBkt[tk].name) {
+        var nm = tmBkt[tk].name;
+        if (mapCounts[nm] === undefined) mapCounts[nm] = 0;
+      }
+    }
     ensureTaxNumbers(mode, mapCounts, priv);
     sortMixedItems(items);
     return { items: items, taxonomy: mapCounts };
@@ -2522,9 +2729,14 @@
     updateBottomButtons();
     updateOverview();
     updateSearchScopeOptionCounts();
-    if ($('#selCancelBtn')) {
+    if ($('#selCancelBtn span')) {
       var selTotal = selectedCount();
-      $('#selCancelBtn').textContent = selTotal ? (t('done') + ' (' + selTotal + ')') : t('done');
+      $('#selCancelBtn span').textContent = selTotal ? (t('done') + ' (' + selTotal + ')') : t('done');
+    }
+    if ($('#selAllBtn')) {
+      var secKs = selectMode ? getCurrentSectionKeys() : [], allOn = secKs.length > 0;
+      for (var skIdx = 0; skIdx < secKs.length; skIdx++) if (!selectedKeys[secKs[skIdx]]) { allOn = false; break; }
+      $('#selAllBtn').classList.toggle('active', allOn);
     }
 
     if (isUniversalSearchActive()) renderUniversalList();
@@ -2551,7 +2763,7 @@
     var sc = selectedCount();
     var btns = ['#btnAddNote', '#btnAddArticle', '#btnAddFolder', '#btnAddFile', '#btnAddImport'];
     for (var i = 0; i < btns.length; i++) if ($(btns[i])) $(btns[i]).classList.remove('primary');
-    if ($('#selCancelBtn')) $('#selCancelBtn').textContent = sc ? (t('done') + ' (' + sc + ')') : t('done');
+    if ($('#selCancelBtn span')) $('#selCancelBtn span').textContent = sc ? (t('done') + ' (' + sc + ')') : t('done');
   }
 
   function fileTypeGroup(file) {
@@ -2668,6 +2880,8 @@
     }
     var rSfs = state.files || [];
     for (var rsi = 0; rsi < rSfs.length; rsi++) if (!rSfs[rsi].trashedAt && scrubItem(rSfs[rsi])) touched++;
+    var tm = ensureTaxMetaStore(), bkt = tm[taxMetaBucket(mode, priv)];
+    if (bkt) for (var lk in lookup) if (lookup.hasOwnProperty(lk) && bkt[lk]) delete bkt[lk];
     return touched;
   }
 
@@ -2771,34 +2985,74 @@
     });
   }
 
+  function openCreateTaxonomyDialog(mode) {
+    var priv = isPrivateActive(), isCat = mode === 'categories', lbl = isCat ? 'Category' : 'Tag';
+    showDialog({
+      dialogId: 'create-tax:' + mode,
+      icon: isCat ? '&#9635;' : '#', eyebrow: 'NEW ' + lbl.toUpperCase(), title: 'Add ' + lbl,
+      body: '<p class="dialog-copy">Create a ' + lbl.toLowerCase() + ' right here, then tap + Note, + Article, + Folder, + File, or + Import below to add items directly inside it across sections.</p>' +
+            '<input class="dialog-input" id="newTaxNameInp" maxlength="40" placeholder="' + lbl + ' name">',
+      actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Create &amp; Open', primary: true, onClick: function () {
+        var name = ($('#newTaxNameInp').value || '').trim();
+        if (!name) { showToast('Enter a ' + lbl.toLowerCase() + ' name.'); return; }
+        var obj = getTaxMetaObj(mode, name, priv);
+        if (obj) {
+          obj.name = name;
+          var res = computeCategoryOrTagItems(mode);
+          ensureTaxNumbers(mode, res.taxonomy, priv);
+        }
+        if (isCat) activeCatFilter = name; else activeTagFilter = name;
+        closeDialog();
+        persist(lbl + ' "' + name + '" ready — create items inside it below.');
+      } }]
+    });
+    setTimeout(function () { if ($('#newTaxNameInp')) $('#newTaxNameInp').focus(); }, 60);
+  }
+
   function openReorderTaxonomyDialog(mode) {
     var priv = isPrivateActive(), res = computeCategoryOrTagItems(mode);
-    var objs = ensureTaxNumbers(mode, res.taxonomy, priv), isCat = mode === 'categories';
+    var objs = ensureTaxNumbers(mode, res.taxonomy, priv).slice(), isCat = mode === 'categories';
+    var sortDir = reorderSortDir['tax:' + mode] || 'asc';
+    objs.sort(function (a, b) {
+      return sortDir === 'desc' ? ((b.assignedNumber || 0) - (a.assignedNumber || 0)) : ((a.assignedNumber || 0) - (b.assignedNumber || 0));
+    });
     var rows = '';
     for (var k = 0; k < objs.length; k++) {
       var o = objs[k], key = (o.name || '').toLowerCase(), pickedCls = swapPickedId === key ? ' swap-picked' : '';
-      rows += '<div class="swap-row' + pickedCls + '" data-tswap-pick="' + esc(key) + '">' +
-        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + o.assignedNumber + '</span><span class="swap-title">' + (isCat ? '' : '#') + esc(o.name) + ' (' + (res.taxonomy[o.name] || 0) + ')</span></div>' +
+      rows += '<div class="swap-row' + pickedCls + '" data-tswap-pick="' + esc(key) + '" data-rsearch="' + esc('#' + o.assignedNumber + ' ' + o.name) + '">' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + o.assignedNumber + '</span>' +
+        '<input type="number" min="1" class="reorder-pos-inp" data-rpos-key="' + esc(key) + '" value="' + o.assignedNumber + '" title="Enter position">' +
+        '<span class="swap-title">' + (isCat ? '' : '#') + esc(o.name) + ' (' + (res.taxonomy[o.name] || 0) + ')</span></div>' +
         '<div class="swap-btns"><button type="button" data-tswap-up="' + esc(key) + '">&#9650;</button><button type="button" data-tswap-dn="' + esc(key) + '">&#9660;</button></div></div>';
     }
     showDialog({
       dialogId: 'reorder-tax:' + mode,
       reopen: function () { openReorderTaxonomyDialog(mode); },
       icon: '&#8645;', eyebrow: 'DRAG OR TAP TO REORDER', title: 'Reorder ' + (isCat ? 'Categories' : 'Tags'),
-      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap numbers.' : 'Drag &#8942;&#8942; handle, tap two rows to swap, or use ▲ / ▼.') + '</p><div class="trash-folder-list" id="taxReorderList">' + (rows || '<p class="dialog-copy">Nothing to reorder.</p>') + '</div>',
+      body: buildReorderToolbarHtml('tax', sortDir) +
+            '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap numbers.' : 'Drag &#8942;&#8942;, enter # position, or tap two rows.') + '</p><div class="trash-folder-list" id="taxReorderList">' + (rows || '<p class="dialog-copy">Nothing to reorder.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Order updated.'); } }]
     });
     wireDragReorder('#taxReorderList', '[data-tswap-pick]', function (fromIdx, toIdx) {
       var moved = objs.splice(fromIdx, 1)[0];
       objs.splice(toIdx, 0, moved);
       for (var n = 0; n < objs.length; n++) objs[n].assignedNumber = n + 1;
+      reorderSortDir['tax:' + mode] = 'asc';
       swapPickedId = null; openReorderTaxonomyDialog(mode);
+    });
+    wireReorderToolbar('tax', '#taxReorderList', '[data-tswap-pick]', function (dir) {
+      reorderSortDir['tax:' + mode] = dir;
+      openReorderTaxonomyDialog(mode);
+    }, function (lk, targetPos) {
+      var obj = null; for (var i = 0; i < objs.length; i++) if ((objs[i].name || '').toLowerCase() === lk) { obj = objs[i]; break; }
+      if (obj) { swapTaxNumber(mode, priv, obj, targetPos); reorderSortDir['tax:' + mode] = 'asc'; playUiSound('reorder'); }
+      openReorderTaxonomyDialog(mode);
     });
     function byK(lk) { for (var i = 0; i < objs.length; i++) if ((objs[i].name || '').toLowerCase() === lk) return objs[i]; return null; }
     function swp(aK, bK) { var a = byK(aK), b = byK(bK); if (!a || !b) return; var tmp = a.assignedNumber; a.assignedNumber = b.assignedNumber; b.assignedNumber = tmp; }
     var picks = $$('[data-tswap-pick]');
     for (var p = 0; p < picks.length; p++) picks[p].onclick = function (e) {
-      if (e.target.tagName === 'BUTTON') return;
+      if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
       var k = this.getAttribute('data-tswap-pick');
       if (!swapPickedId) swapPickedId = k;
       else if (swapPickedId === k) swapPickedId = null;
@@ -2841,21 +3095,41 @@
     }
     var activeMeta = activeVal ? getTaxMetaObj(mode, activeVal, priv) : null;
     var opts = buildTaxSelectOptionsHtml(mode, taxObjs, res.taxonomy, res.items.length, activeTaxSearch);
-    var barHtml = keys.length ? (
+    var taxPills = '';
+    if (taxObjs.length) {
+      taxPills = '<div class="subsec-bar-wrap"><div class="subsec-bar" id="taxChipStrip">' +
+        '<button type="button" class="subsec-chip' + (!activeVal ? ' active' : '') + '" data-taxpick="">All</button>';
+      for (var tp = 0; tp < taxObjs.length; tp++) {
+        var to = taxObjs[tp], onT = activeVal && to.name.toLowerCase() === activeVal.toLowerCase();
+        taxPills += '<button type="button" class="subsec-chip' + (onT ? ' active' : '') + '" data-taxpick="' + esc(to.name) + '"><b>#' + to.assignedNumber + '</b> ' + (isCat ? '' : '#') + esc(to.name) + ' (' + (res.taxonomy[to.name] || 0) + ')</button>';
+      }
+      taxPills += '</div><div class="subsec-fixed-btns"><button type="button" class="subsec-chip add-chip" id="taxAddBtn" title="Add ' + (isCat ? 'Category' : 'Tag') + '">+</button></div></div>';
+    }
+    var barHtml =
       '<div class="tax-bar">' +
         '<input class="dialog-input" id="taxQuickSearch" placeholder="Quick search ' + (isCat ? 'category' : 'tag') + '..." value="' + esc(activeTaxSearch || '') + '" autocomplete="off">' +
         '<select class="tax-select" id="taxFilterSel" aria-label="Select ' + (isCat ? 'category' : 'tag') + '">' + opts + '</select>' +
+        (!taxObjs.length ? '<button class="tax-act-btn active" id="taxAddBtn" type="button">+ ' + (isCat ? 'Category' : 'Tag') + '</button>' : '') +
         (activeMeta ? '<button class="tax-act-btn" id="taxAssignNumBtn" type="button" title="Assign # Count">#' + (activeMeta.assignedNumber || '-') + '</button>' : '') +
         (activeMeta ? '<button class="tax-act-btn' + ((activeMeta.pinned || activeMeta.pinnedNotif) ? ' active' : '') + '" id="taxPinOneBtn" type="button" title="Pin ' + (isCat ? 'Category' : 'Tag') + '">' + SVG_PIN + '</button>' : '') +
         (activeVal ? '<button class="tax-act-btn danger" id="taxRemoveOneBtn" type="button">Remove</button>' : '') +
         (keys.length > 1 ? '<button class="tax-act-btn reorder-pill-btn" id="taxReorderBtn" type="button">&#8645; ' + esc(t('reorder')) + '</button>' : '') +
-        '<button class="tax-act-btn" id="taxManageBtn" type="button">Manage</button>' +
-      '</div>'
-    ) : '';
+        (keys.length ? '<button class="tax-act-btn" id="taxManageBtn" type="button">Manage</button>' : '') +
+      '</div>';
     var subBarHtml = renderSubsectionBar(mode, priv);
-    var combinedBarHtml = subBarHtml + (barHtml || '');
-    renderItemGrid((priv ? t('priv') + ' ' : '') + (isCat ? t('cats') : t('tagsSec')), res.items, priv, '', isCat ? 'Set a Category on any Note, Article, Folder, or File to see it here.' : 'Add comma-separated Tags on any Note, Article, Folder, or File.', null, combinedBarHtml);
+    var combinedBarHtml = subBarHtml + taxPills + barHtml;
+    var emptyTaxMsg = activeVal
+      ? ('Empty ' + (isCat ? 'Category' : 'Tag') + ' "' + activeVal + '" — tap + Note, + Article, + Folder, + File, or + Import below to create inside it.')
+      : (isCat ? 'Tap + to add a Category right here, or set a Category on any Note, Article, Folder, or File.' : 'Tap + to add a Tag right here, or add Tags on any Note, Article, Folder, or File.');
+    renderItemGrid((priv ? t('priv') + ' ' : '') + (activeVal ? ((isCat ? '' : '#') + activeVal) : (isCat ? t('cats') : t('tagsSec'))), res.items, priv, '', emptyTaxMsg, null, combinedBarHtml);
     wireSubsectionBar(mode);
+    if ($('#taxAddBtn')) $('#taxAddBtn').onclick = function () { openCreateTaxonomyDialog(mode); };
+    var tPicks = $$('[data-taxpick]');
+    for (var tk = 0; tk < tPicks.length; tk++) tPicks[tk].onclick = function () {
+      var v = this.getAttribute('data-taxpick') || '';
+      if (isCat) activeCatFilter = v; else activeTagFilter = v;
+      render();
+    };
     if ($('#taxQuickSearch')) {
       $('#taxQuickSearch').oninput = function () {
         activeTaxSearch = this.value || '';
@@ -3146,18 +3420,22 @@
     var quickOn = hasNative() && window.NativeNotes.isQuickNotificationEnabled ? window.NativeNotes.isQuickNotificationEnabled() : false;
     var lockText = lockConfig.appLock ? ('App Lock: ' + (lockConfig.useBiometric ? 'Bio+' : '') + lockConfig.lockMethod.toUpperCase()) : (hasAnySectionLock() ? 'Section locks on' : 'Unlocked');
     var langLabel = (state.prefs.lang || 'en').toUpperCase();
-    var tzLabel = (state.prefs.timezone === 'auto' || !state.prefs.timezone) ? 'AUTO' : state.prefs.timezone.split('/').pop();
     var opLabel = (state.prefs.themeOpacity || 82) + '%';
+    var stState = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default' };
+    var sndOn = state.prefs && state.prefs.sounds && state.prefs.sounds.enabled;
+    var themeCount = (state.themes || []).length;
     var cards = [
       ['locks', '&#128274;', t('secLocks'), t('secDesc'), lockText],
-      ['theme', '&#9681;', t('themeTime'), 'Dark, Frost, Glass, B&W, Opacity & Time', (state.prefs.theme || 'DARK') + ' · ' + opLabel + ' · ' + langLabel],
-      ['ambience', '&#9835;', 'Background & Ambience', 'Image, GIF, Video, Song & Schedule', (state.prefs.ambience && state.prefs.ambience.enabled) ? 'Active' : 'Off'],
-      ['notif', '&#128276;', t('notifBar'), t('notifDesc'), quickOn ? 'Quick Bar: ON' : 'Quick Bar: OFF'],
+      ['theme', '&#9681;', 'Theme Studio', 'Themes, Categories, Tags, Reorder & AI Map', (state.prefs.theme || 'DARK') + ' · ' + opLabel + (themeCount ? (' · ' + themeCount) : '')],
+      ['stealth', '&#9737;', 'Icon & Disguise', 'Calculator Facade, Hide Icon & Custom Icon', (stState.mode || 'default').toUpperCase()],
+      ['ambience', '&#9835;', 'Sounds & Ambience', 'Element SFX, Image, GIF, Video & Song', sndOn ? 'SFX ON · ' + ((state.prefs.ambience && state.prefs.ambience.enabled) ? 'BG ON' : 'BG Off') : 'SFX Off'],
+      ['notif', '&#128276;', t('notifBar'), 'Quick Bar, Pin Notes & 3 Home Widgets', quickOn ? 'Quick Bar: ON' : 'Widgets Ready'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
-      ['about', '#', t('aboutSup') + ' · FAQ', 'Unique Select · Guide, License & Repo', 'Notes 2.8.3']
+      ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widgets', 'Guide'],
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.8.4']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.3</span></div>';
-    var grid = document.createElement('div'); grid.className = 'more-grid';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.4</span></div>';
+    var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
       var row = cards[c];
@@ -3246,6 +3524,8 @@
   };
 
   window.onAppResumeLockCheck = function () {
+    calcUnlockedSession = false;
+    syncCalculatorDisguise();
     refreshLockConfig();
     var stdLocked = lockConfig.sectionLocks && lockConfig.sectionLocks.std_whole;
     if (lockConfig.appLock || stdLocked || isPrivateActive()) {
@@ -3387,35 +3667,62 @@
   }
 
   function openReorderPinnedDialog() {
-    var pinnedItems = computePinnedSectionItems();
-    for (var n = 0; n < pinnedItems.length; n++) (pinnedItems[n].note || pinnedItems[n].folder || pinnedItems[n].file).pinOrder = n;
+    var pinnedItems = computePinnedSectionItems().slice();
+    for (var n = 0; n < pinnedItems.length; n++) {
+      var po = pinnedItems[n].note || pinnedItems[n].folder || pinnedItems[n].file;
+      if (typeof po.pinOrder !== 'number' || po.pinOrder === 999) po.pinOrder = n + 1;
+    }
+    var sortDir = reorderSortDir.pinned || 'asc';
+    pinnedItems.sort(function (a, b) {
+      var oa = (a.note || a.folder || a.file).pinOrder || 0, ob = (b.note || b.folder || b.file).pinOrder || 0;
+      return sortDir === 'desc' ? (ob - oa) : (oa - ob);
+    });
     var rows = '';
     for (var k = 0; k < pinnedItems.length; k++) {
       var it = pinnedItems[k], objRef = it.note || it.folder || it.file, idVal = it.key;
       var pickedCls = swapPickedId === idVal ? ' swap-picked' : '';
       var assignBadge = (typeof objRef.assignedNumber === 'number' && objRef.assignedNumber > 0) ? (' (#' + objRef.assignedNumber + ')') : '';
-      rows += '<div class="swap-row' + pickedCls + '" data-swap-pick="' + esc(idVal) + '">' +
-        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + (k + 1) + '</span><span class="swap-title">' + esc((it.title || 'Untitled') + assignBadge) + '</span></div>' +
+      rows += '<div class="swap-row' + pickedCls + '" data-swap-pick="' + esc(idVal) + '" data-rsearch="' + esc('#' + (k + 1) + ' ' + assignBadge + ' ' + (it.title || '')) + '">' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + (k + 1) + '</span>' +
+        '<input type="number" min="1" class="reorder-pos-inp" data-rpos-key="' + esc(idVal) + '" value="' + (k + 1) + '" title="Enter position">' +
+        '<span class="swap-title">' + esc((it.title || 'Untitled') + assignBadge) + '</span></div>' +
         '<div class="swap-btns"><button type="button" data-swap-top="' + esc(idVal) + '">Top</button><button type="button" data-swap-up="' + esc(idVal) + '">&#9650;</button><button type="button" data-swap-dn="' + esc(idVal) + '">&#9660;</button></div></div>';
     }
     showDialog({
       dialogId: 'reorder-pinned',
       reopen: openReorderPinnedDialog,
       icon: '&#8645;', eyebrow: 'DRAG OR TAP TO REORDER', title: 'Reorder Pinned',
-      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Drag &#8942;&#8942; handle, tap rows to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list" id="pinReorderList">' + (rows || '<p class="dialog-copy">No pinned items.</p>') + '</div>',
+      body: buildReorderToolbarHtml('pin', sortDir) +
+            '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Drag &#8942;&#8942;, type # position, tap rows to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list" id="pinReorderList">' + (rows || '<p class="dialog-copy">No pinned items.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Pinned order saved.'); } }]
     });
     wireDragReorder('#pinReorderList', '[data-swap-pick]', function (fromIdx, toIdx) {
       var moved = pinnedItems.splice(fromIdx, 1)[0];
       pinnedItems.splice(toIdx, 0, moved);
-      for (var n = 0; n < pinnedItems.length; n++) (pinnedItems[n].note || pinnedItems[n].folder || pinnedItems[n].file).pinOrder = n;
+      for (var n = 0; n < pinnedItems.length; n++) (pinnedItems[n].note || pinnedItems[n].folder || pinnedItems[n].file).pinOrder = n + 1;
+      reorderSortDir.pinned = 'asc';
       swapPickedId = null; openReorderPinnedDialog();
+    });
+    wireReorderToolbar('pin', '#pinReorderList', '[data-swap-pick]', function (dir) {
+      reorderSortDir.pinned = dir;
+      openReorderPinnedDialog();
+    }, function (keyVal, targetPos) {
+      var curIdx = -1;
+      for (var i = 0; i < pinnedItems.length; i++) if (pinnedItems[i].key === keyVal) { curIdx = i; break; }
+      if (curIdx < 0) return;
+      var moved = pinnedItems.splice(curIdx, 1)[0];
+      var dest = Math.max(0, Math.min(pinnedItems.length, targetPos - 1));
+      pinnedItems.splice(dest, 0, moved);
+      for (var j = 0; j < pinnedItems.length; j++) (pinnedItems[j].note || pinnedItems[j].folder || pinnedItems[j].file).pinOrder = j + 1;
+      reorderSortDir.pinned = 'asc';
+      playUiSound('reorder');
+      openReorderPinnedDialog();
     });
     function objByKey(key) { for (var i = 0; i < pinnedItems.length; i++) if (pinnedItems[i].key === key) return pinnedItems[i].note || pinnedItems[i].folder || pinnedItems[i].file; return null; }
     function swapKeys(kA, kB) { var a = objByKey(kA), b = objByKey(kB); if (!a || !b) return; var tmp = a.pinOrder; a.pinOrder = b.pinOrder; b.pinOrder = tmp; }
     var picks = $$('[data-swap-pick]');
     for (var p = 0; p < picks.length; p++) picks[p].onclick = function (e) {
-      if (e.target.tagName === 'BUTTON') return;
+      if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
       var id = this.getAttribute('data-swap-pick');
       if (!swapPickedId) { swapPickedId = id; openReorderPinnedDialog(); }
       else if (swapPickedId === id) { swapPickedId = null; openReorderPinnedDialog(); }
@@ -3444,25 +3751,38 @@
       for (var s = 0; s < sectionItems.length; s++) rawKeys.push(sectionItems[s].key);
     } else rawKeys = getCurrentSectionKeys();
 
+    var sortKey = 'sec:' + view + ':' + activeFilterKey();
+    var sortDir = reorderSortDir[sortKey] || 'asc';
     var entries = [];
     for (var i = 0; i < rawKeys.length; i++) {
       var res = resolveKeyObject(rawKeys[i]);
       if (res && res.item) entries.push({ key: rawKeys[i], kind: res.kind, item: res.item, folder: res.folder });
     }
+    if (sortDir === 'desc' || sortDir === 'asc') {
+      entries.sort(function (a, b) {
+        var na = (typeof a.item.assignedNumber === 'number' && a.item.assignedNumber > 0) ? a.item.assignedNumber : 999999;
+        var nb = (typeof b.item.assignedNumber === 'number' && b.item.assignedNumber > 0) ? b.item.assignedNumber : 999999;
+        return sortDir === 'desc' ? (nb - na) : (na - nb);
+      });
+    }
     var rows = '';
     for (var k = 0; k < entries.length; k++) {
       var en = entries[k], obj = en.item;
       var pickedCls = swapPickedId === en.key ? ' swap-picked' : '';
-      var numStr = (typeof obj.assignedNumber === 'number' && obj.assignedNumber > 0) ? ('#' + obj.assignedNumber) : ('#' + (k + 1));
+      var numVal = (typeof obj.assignedNumber === 'number' && obj.assignedNumber > 0) ? obj.assignedNumber : (k + 1);
+      var numStr = '#' + numVal;
       var nm = obj.title || obj.name || 'Untitled';
-      rows += '<div class="swap-row' + pickedCls + '" data-secswap-pick="' + esc(en.key) + '">' +
-        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">' + esc(numStr) + '</span><span class="swap-title">' + esc(nm) + '</span></div>' +
+      rows += '<div class="swap-row' + pickedCls + '" data-secswap-pick="' + esc(en.key) + '" data-rsearch="' + esc(numStr + ' ' + nm) + '">' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">' + esc(numStr) + '</span>' +
+        '<input type="number" min="1" class="reorder-pos-inp" data-rpos-key="' + esc(en.key) + '" value="' + numVal + '" title="Enter # number">' +
+        '<span class="swap-title">' + esc(nm) + '</span></div>' +
         '<div class="swap-btns"><button type="button" data-secswap-top="' + esc(en.key) + '">Top</button><button type="button" data-secswap-up="' + esc(en.key) + '">&#9650;</button><button type="button" data-secswap-dn="' + esc(en.key) + '">&#9660;</button></div></div>';
     }
     showDialog({
       dialogId: 'reorder-sec:' + view + ':' + activeFilterKey(),
       icon: '&#8645;', eyebrow: 'REORDER ' + esc(sectionDisplayName().toUpperCase()), title: 'Reorder Items',
-      body: '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Drag &#8942;&#8942; handle, tap rows to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list" id="secReorderList">' + (rows || '<p class="dialog-copy">No items in section.</p>') + '</div>',
+      body: buildReorderToolbarHtml('sec', sortDir) +
+            '<p class="dialog-copy">' + (swapPickedId ? 'Tap another row to swap positions.' : 'Drag &#8942;&#8942;, type # number, tap rows to swap, or use Top / ▲ / ▼.') + '</p><div class="trash-folder-list" id="secReorderList">' + (rows || '<p class="dialog-copy">No items in section.</p>') + '</div>',
       actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Order saved.'); } }]
     });
     wireDragReorder('#secReorderList', '[data-secswap-pick]', function (fromIdx, toIdx) {
@@ -3470,6 +3790,18 @@
         for (var a = fromIdx; a < toIdx; a++) { swapPair(entries[a].key, entries[a + 1].key); var t1 = entries[a]; entries[a] = entries[a + 1]; entries[a + 1] = t1; }
       } else {
         for (var b = fromIdx; b > toIdx; b--) { swapPair(entries[b].key, entries[b - 1].key); var t2 = entries[b]; entries[b] = entries[b - 1]; entries[b - 1] = t2; }
+      }
+      swapPickedId = null; refreshSelf();
+    });
+    wireReorderToolbar('sec', '#secReorderList', '[data-secswap-pick]', function (dir) {
+      reorderSortDir[sortKey] = dir;
+      if (state.prefs) state.prefs.sort = (dir === 'desc' ? 'count_desc' : 'count_asc');
+      refreshSelf();
+    }, function (kVal, targetNum) {
+      var r = resolveKeyObject(kVal);
+      if (r && r.item) {
+        swapOrAssignNumber(r.item, getItemBucket(r.item, r.kind, r.folder), targetNum);
+        playUiSound('reorder');
       }
       swapPickedId = null; refreshSelf();
     });
@@ -3490,12 +3822,11 @@
     function refreshSelf() {
       var updated = [];
       for (var u = 0; u < entries.length; u++) updated.push({ key: entries[u].key });
-      state.prefs.sort = 'assigned';
       openReorderSectionDialog(updated);
     }
     var picks = $$('[data-secswap-pick]');
     for (var p = 0; p < picks.length; p++) picks[p].onclick = function (e) {
-      if (e.target.tagName === 'BUTTON') return;
+      if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
       var id = this.getAttribute('data-secswap-pick');
       if (!swapPickedId) { swapPickedId = id; refreshSelf(); }
       else if (swapPickedId === id) { swapPickedId = null; refreshSelf(); }
@@ -4014,9 +4345,9 @@
     var defCat = (view === 'categories' && activeCatFilter) ? activeCatFilter : '';
     var defTag = (view === 'tags' && activeTagFilter) ? activeTagFilter : '';
     var body =
-      '<label class="dialog-label">File Name &amp; Any Extension</label>' +
-      '<input class="dialog-input" id="cfNameInp" maxlength="120" placeholder="e.g. notes.txt, script.py, data.json, page.html">' +
-      '<div class="folder-subtabs" style="margin:2px 0 8px">' +
+      '<div class="compact-form">' +
+      '<input class="dialog-input" id="cfNameInp" maxlength="120" placeholder="File name & extension (e.g. notes.txt, script.py, data.json)">' +
+      '<div class="folder-subtabs">' +
         '<button type="button" class="subtab-btn" data-cf-ext=".txt">.txt</button>' +
         '<button type="button" class="subtab-btn" data-cf-ext=".md">.md</button>' +
         '<button type="button" class="subtab-btn" data-cf-ext=".html">.html</button>' +
@@ -4024,13 +4355,13 @@
         '<button type="button" class="subtab-btn" data-cf-ext=".csv">.csv</button>' +
         '<button type="button" class="subtab-btn" data-cf-ext=".log">.log</button>' +
       '</div>' +
-      '<label class="dialog-label">MIME Type (auto if blank)</label><input class="dialog-input" id="cfMimeInp" placeholder="text/plain">' +
       buildSplitOrgHtml(orgCfg) +
+      '<div class="row-2"><div><input class="dialog-input" id="cfMimeInp" placeholder="MIME (auto)"></div>' +
+      '<div><input class="dialog-input" id="cfDescInp" maxlength="120" placeholder="Short description"></div></div>' +
       '<div class="row-2"><div><input class="dialog-input" id="cfCatInp" maxlength="32" placeholder="Category" value="' + esc(defCat) + '"></div>' +
       '<div><input class="dialog-input" id="cfTagsInp" maxlength="80" placeholder="Tags (a, b)" value="' + esc(defTag) + '"></div></div>' +
-      '<input class="dialog-input" id="cfDescInp" maxlength="120" placeholder="Short description (optional)">' +
-      '<label class="dialog-label">File Content</label>' +
-      '<textarea class="dialog-input" id="cfBodyInp" rows="5" style="min-height:110px;font-family:monospace" placeholder="Write or paste raw file content (any format)..."></textarea>';
+      '<textarea class="dialog-input" id="cfBodyInp" rows="2" style="height:auto;min-height:54px;padding:6px 9px;font-family:monospace" placeholder="File content (optional)..."></textarea>' +
+      '</div>';
     var pickerCtrl = null;
     showDialog({
       dialogId: 'create-file',
@@ -5444,7 +5775,366 @@
     });
   }
 
-  // ---- Theme, Ice Blue Frost, Liquid Glass, Black & White, Transparency, Scrollbar, Language, Timezone & Media Defaults ----
+  // ---- Theme Studio (Categories, Tags, Subsections, Reorder, # Count, Search, Element SFX, Official AI Map & Import) ----
+  function ensureThemeNumbers() {
+    state.themes = state.themes || [];
+    var used = {}, nextF = 1;
+    for (var i = 0; i < state.themes.length; i++) {
+      var th = state.themes[i], n = th.assignedNumber;
+      if (typeof n === 'number' && n > 0 && !used[n]) used[n] = true;
+      else th.assignedNumber = null;
+    }
+    for (var j = 0; j < state.themes.length; j++) {
+      if (!(typeof state.themes[j].assignedNumber === 'number' && state.themes[j].assignedNumber > 0)) {
+        while (used[nextF]) nextF++;
+        state.themes[j].assignedNumber = nextF;
+        used[nextF] = true;
+      }
+    }
+    state.themes.sort(function (a, b) { return (a.assignedNumber || 999999) - (b.assignedNumber || 999999); });
+    return state.themes;
+  }
+
+  function swapThemeNumber(themeObj, targetNum) {
+    ensureThemeNumbers();
+    var desired = Math.max(1, parseInt(targetNum, 10) || 1), oldNum = themeObj.assignedNumber, holder = null;
+    for (var i = 0; i < state.themes.length; i++) if (state.themes[i] !== themeObj && state.themes[i].assignedNumber === desired) { holder = state.themes[i]; break; }
+    themeObj.assignedNumber = desired;
+    if (holder) holder.assignedNumber = (typeof oldNum === 'number' && oldNum > 0 && oldNum !== desired) ? oldNum : (state.themes.length + 1);
+    themeObj.updatedAt = now();
+  }
+
+  function buildOfficialThemeSpecObj(sampleName, baseThemeObj) {
+    var base = baseThemeObj || {};
+    var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
+    return {
+      format: 'unique-select-notes-theme',
+      schemaVersion: 1,
+      appVersion: '2.8.4',
+      _documentation: {
+        guide: 'Universal Unique Select Notes v2.8.4 Theme Map for users & AI (create anime, movie, cyber, pastel, or glass themes). Import this .json / .usntheme.json file inside Settings -> Theme Studio.',
+        baseModes: ['DARK', 'FROST', 'GLASS', 'BW', 'LIGHT'],
+        soundPresets: ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'],
+        soundEvents: ['tap', 'open', 'save', 'delete', 'lock', 'unlock', 'reorder', 'error', 'notify'],
+        soundEventOverrideExample: { tap: { preset: 'crystal', name: 'Optional custom audio path after device pick' } }
+      },
+      id: base.id || ('theme_' + uid()),
+      name: sampleName || base.name || 'Custom Theme Blueprint',
+      author: base.author || 'Unique Select Community',
+      description: base.description || 'Created for Unique Select Notes 2.8.4',
+      category: base.category || 'Custom',
+      tags: base.tags || 'cinema, custom, palette',
+      subSection: base.subSection || '',
+      baseMode: base.baseMode || state.prefs.theme || 'GLASS',
+      accentHex: validHex(base.accentHex) || state.prefs.themeHex || DEFAULT_HEX,
+      themeOpacity: typeof base.themeOpacity === 'number' ? base.themeOpacity : (state.prefs.themeOpacity || 82),
+      scrollWidth: typeof base.scrollWidth === 'number' ? base.scrollWidth : (state.prefs.scrollWidth || 5),
+      scrollOpacity: typeof base.scrollOpacity === 'number' ? base.scrollOpacity : (state.prefs.scrollOpacity || 55),
+      tokens: clone(base.tokens || {
+        surfaceHighlight: '#FFFFFF',
+        cardBorderOpacity: 0.36
+      }),
+      sounds: snd
+    };
+  }
+
+  function applyThemePackObj(th) {
+    if (!th) return;
+    if (th.baseMode) state.prefs.theme = th.baseMode;
+    if (validHex(th.accentHex)) state.prefs.themeHex = validHex(th.accentHex);
+    if (typeof th.themeOpacity === 'number') state.prefs.themeOpacity = th.themeOpacity;
+    if (typeof th.scrollWidth === 'number') state.prefs.scrollWidth = th.scrollWidth;
+    if (typeof th.scrollOpacity === 'number') state.prefs.scrollOpacity = th.scrollOpacity;
+    if (th.sounds) state.prefs.sounds = clone(th.sounds);
+    state.prefs.activeThemeId = th.id || '';
+    applyTheme(true);
+    playUiSound('unlock');
+    persist('Theme "' + (th.name || 'Pack') + '" applied.');
+  }
+
+  function ingestImportedThemeJson(rawStr) {
+    try {
+      var obj = JSON.parse(rawStr || '{}');
+      if (!obj || (obj.format !== 'unique-select-notes-theme' && !obj.accentHex && !obj.baseMode)) {
+        showToast('Invalid theme pack JSON.'); return false;
+      }
+      var th = {
+        id: 'th_' + uid(),
+        name: String(obj.name || 'Imported Theme').slice(0, 50),
+        author: String(obj.author || 'Imported').slice(0, 40),
+        description: String(obj.description || '').slice(0, 120),
+        category: String(obj.category || 'Imported').trim(),
+        tags: String(obj.tags || '').trim(),
+        subSectionId: activeThemeSub && activeThemeSub !== '__all__' && activeThemeSub !== '__root__' ? activeThemeSub : null,
+        baseMode: (/^(DARK|FROST|GLASS|BW|LIGHT)$/.test(obj.baseMode) ? obj.baseMode : 'DARK'),
+        accentHex: validHex(obj.accentHex) || DEFAULT_HEX,
+        themeOpacity: Math.max(20, Math.min(100, parseInt(obj.themeOpacity || 82, 10) || 82)),
+        scrollWidth: Math.max(3, Math.min(12, parseInt(obj.scrollWidth || 5, 10) || 5)),
+        scrollOpacity: Math.max(20, Math.min(100, parseInt(obj.scrollOpacity || 55, 10) || 55)),
+        tokens: obj.tokens || {},
+        sounds: obj.sounds || clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
+        appVersion: obj.appVersion || '2.8.4',
+        assignedNumber: null,
+        createdAt: now(),
+        updatedAt: now()
+      };
+      state.themes = state.themes || [];
+      ensureThemeNumbers();
+      th.assignedNumber = state.themes.length + 1;
+      state.themes.unshift(th);
+      applyThemePackObj(th);
+      return true;
+    } catch (e) {
+      showToast('Could not parse theme pack JSON.'); return false;
+    }
+  }
+
+  function openThemeSoundsDialog() {
+    state.prefs.sounds = state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} };
+    var snd = state.prefs.sounds, evs = [
+      ['tap', 'Tap / Click'], ['open', 'Open Item'], ['save', 'Save / Persist'],
+      ['delete', 'Delete / Trash'], ['lock', 'Lock Engaged'], ['unlock', 'Unlocked'],
+      ['reorder', 'Reorder / Drop'], ['error', 'Error / Blocked'], ['notify', 'Alert / Timer']
+    ];
+    var mapRows = '';
+    for (var i = 0; i < evs.length; i++) {
+      var k = evs[i][0], lbl = evs[i][1], cur = snd.map && snd.map[k];
+      mapRows += '<div class="swap-row"><div class="swap-row-main"><span class="swap-title">' + esc(lbl) +
+        (cur && cur.name ? (' <b style="opacity:0.75">(' + esc(cur.name) + ')</b>') : ' (Preset)') + '</span></div>' +
+        '<div class="swap-btns"><button type="button" data-snd-test="' + k + '">&#9654;</button>' +
+        '<button type="button" data-snd-pick="' + k + '">File</button>' +
+        (cur ? '<button type="button" class="danger" data-snd-clr="' + k + '">&times;</button>' : '') + '</div></div>';
+    }
+    var body =
+      '<label class="toggle-row"><span>Enable App UI Sounds</span><input type="checkbox" id="sndOnChk"' + (snd.enabled ? ' checked' : '') + '></label>' +
+      '<div class="row-2"><div><label class="dialog-label">Synth Preset</label><select class="dialog-select" id="sndPresetSel">' +
+        '<option value="crystal">Crystal Glass</option><option value="mechanical">Mechanical Tactile</option><option value="soft">Soft Minimal</option><option value="sci-fi">Sci-Fi Synth</option><option value="retro">Retro Chime</option><option value="none">Silent</option>' +
+      '</select></div><div><div class="range-row"><div class="range-row-head"><span>Volume</span><b id="sndVolLbl">' + (snd.volume || 70) + '%</b></div>' +
+      '<input id="sndVolRng" type="range" min="10" max="100" step="5" value="' + (snd.volume || 70) + '"></div></div></div>' +
+      '<label class="dialog-label">Per-Element UI Sounds (Test &#9654; or Pick Custom Audio)</label>' +
+      '<div class="trash-folder-list" style="max-height:34vh">' + mapRows + '</div>';
+    showDialog({
+      dialogId: 'theme-sounds',
+      reopen: openThemeSoundsDialog,
+      icon: '&#9835;', eyebrow: 'ELEMENT SOUND ENGINE', title: 'Theme Sounds', wide: true, body: body,
+      actions: [
+        { label: 'Cancel', onClick: closeDialog },
+        { label: 'Save Sounds', primary: true, onClick: function () {
+          snd.enabled = !!$('#sndOnChk').checked;
+          snd.preset = $('#sndPresetSel').value;
+          snd.volume = parseInt($('#sndVolRng').value, 10) || 70;
+          closeDialog(); persist('UI sounds updated.');
+        } }
+      ]
+    });
+    $('#sndPresetSel').value = snd.preset || 'crystal';
+    $('#sndVolRng').oninput = function () { $('#sndVolLbl').textContent = this.value + '%'; };
+    var tBtns = $$('[data-snd-test]'); for (var t0 = 0; t0 < tBtns.length; t0++) tBtns[t0].onclick = function () {
+      snd.enabled = !!$('#sndOnChk').checked; snd.preset = $('#sndPresetSel').value; snd.volume = parseInt($('#sndVolRng').value, 10) || 70;
+      playUiSound(this.getAttribute('data-snd-test'));
+    };
+    var pBtns = $$('[data-snd-pick]'); for (var p0 = 0; p0 < pBtns.length; p0++) pBtns[p0].onclick = function () {
+      pendingSoundEventKey = this.getAttribute('data-snd-pick');
+      pendingAttachmentKind = 'theme-audio';
+      if (hasNative()) window.NativeNotes.chooseAttachment('theme-audio');
+    };
+    var cBtns = $$('[data-snd-clr]'); for (var c0 = 0; c0 < cBtns.length; c0++) cBtns[c0].onclick = function () {
+      if (snd.map) delete snd.map[this.getAttribute('data-snd-clr')];
+      openThemeSoundsDialog();
+    };
+  }
+
+  function openReorderThemesDialog() {
+    ensureThemeNumbers();
+    var sortDir = reorderSortDir.themes || 'asc';
+    var list = (state.themes || []).slice().sort(function (a, b) {
+      return sortDir === 'desc' ? ((b.assignedNumber || 0) - (a.assignedNumber || 0)) : ((a.assignedNumber || 0) - (b.assignedNumber || 0));
+    });
+    var rows = '';
+    for (var k = 0; k < list.length; k++) {
+      var th = list[k], pickedCls = swapPickedId === th.id ? ' swap-picked' : '';
+      rows += '<div class="swap-row' + pickedCls + '" data-thswap-pick="' + esc(th.id) + '" data-rsearch="' + esc('#' + th.assignedNumber + ' ' + th.name + ' ' + (th.category || '') + ' ' + (th.tags || '')) + '">' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1" title="Drag to reorder">&#8942;&#8942;</span><span class="swap-rank">#' + th.assignedNumber + '</span>' +
+        '<input type="number" min="1" class="reorder-pos-inp" data-rpos-key="' + esc(th.id) + '" value="' + th.assignedNumber + '" title="Enter position">' +
+        '<span class="swap-title">' + esc(th.name) + '</span></div>' +
+        '<div class="swap-btns"><button type="button" data-thswap-up="' + esc(th.id) + '">&#9650;</button><button type="button" data-thswap-dn="' + esc(th.id) + '">&#9660;</button></div></div>';
+    }
+    showDialog({
+      dialogId: 'reorder-themes',
+      reopen: openReorderThemesDialog,
+      icon: '&#8645;', eyebrow: 'THEMES REORDER', title: 'Reorder Themes',
+      body: buildReorderToolbarHtml('th', sortDir) + '<div class="trash-folder-list" id="themeReorderList">' + (rows || '<p class="dialog-copy">No saved themes yet.</p>') + '</div>',
+      actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Theme order saved.'); } }]
+    });
+    wireDragReorder('#themeReorderList', '[data-thswap-pick]', function (fIdx, tIdx) {
+      var mv = list.splice(fIdx, 1)[0]; list.splice(tIdx, 0, mv);
+      for (var i = 0; i < list.length; i++) list[i].assignedNumber = i + 1;
+      reorderSortDir.themes = 'asc'; swapPickedId = null; openReorderThemesDialog();
+    });
+    wireReorderToolbar('th', '#themeReorderList', '[data-thswap-pick]', function (dir) {
+      reorderSortDir.themes = dir; openReorderThemesDialog();
+    }, function (tid, pos) {
+      var ob = null; for (var i = 0; i < list.length; i++) if (list[i].id === tid) { ob = list[i]; break; }
+      if (ob) { swapThemeNumber(ob, pos); reorderSortDir.themes = 'asc'; playUiSound('reorder'); }
+      openReorderThemesDialog();
+    });
+    function byId(id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+    function swpT(a, b) { var x = byId(a), y = byId(b); if (!x || !y) return; var tmp = x.assignedNumber; x.assignedNumber = y.assignedNumber; y.assignedNumber = tmp; }
+    var picks = $$('[data-thswap-pick]');
+    for (var p = 0; p < picks.length; p++) picks[p].onclick = function (e) {
+      if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
+      var k = this.getAttribute('data-thswap-pick');
+      swapPickedId = (!swapPickedId ? k : (swapPickedId === k ? null : (swpT(swapPickedId, k), null)));
+      openReorderThemesDialog();
+    };
+    var ups = $$('[data-thswap-up]'); for (var u = 0; u < ups.length; u++) ups[u].onclick = function (e) {
+      e.stopPropagation(); var k = this.getAttribute('data-thswap-up');
+      for (var i = 1; i < list.length; i++) if (list[i].id === k) { swpT(k, list[i - 1].id); break; }
+      openReorderThemesDialog();
+    };
+    var dns = $$('[data-thswap-dn]'); for (var d = 0; d < dns.length; d++) dns[d].onclick = function (e) {
+      e.stopPropagation(); var k = this.getAttribute('data-thswap-dn');
+      for (var i = 0; i < list.length - 1; i++) if (list[i].id === k) { swpT(k, list[i + 1].id); break; }
+      openReorderThemesDialog();
+    };
+  }
+
+  function openThemeStudioDialog() {
+    ensureThemeNumbers();
+    var allThemes = state.themes || [], cats = {}, tags = {}, priv = isPrivateActive();
+    for (var i = 0; i < allThemes.length; i++) {
+      var ti = allThemes[i];
+      if (ti.category) cats[ti.category] = (cats[ti.category] || 0) + 1;
+      var tgs = splitTags(ti.tags || '');
+      for (var g = 0; g < tgs.length; g++) tags[tgs[g]] = (tags[tgs[g]] || 0) + 1;
+    }
+    var subs = getSubsectionsFor('themes', priv);
+    var catOpts = '<option value="">All Categories</option>';
+    Object.keys(cats).sort().forEach(function (c) { catOpts += '<option value="' + esc(c) + '">' + esc(c) + ' (' + cats[c] + ')</option>'; });
+    var tagOpts = '<option value="">All Tags</option>';
+    Object.keys(tags).sort().forEach(function (tg) { tagOpts += '<option value="' + esc(tg) + '">#' + esc(tg) + ' (' + tags[tg] + ')</option>'; });
+    var subOpts = '<option value="__all__">All Subsections</option>' + buildSubsecQuickOptionsHtml('themes', priv, activeThemeSub, '').replace(/<option value="__all__">.*?<\/option>/, '');
+
+    var ql = String(activeThemeQuery || '').trim().toLowerCase(), cardsHtml = '';
+    for (var k = 0; k < allThemes.length; k++) {
+      var th = allThemes[k];
+      if (activeThemeCat && (th.category || '').toLowerCase() !== activeThemeCat.toLowerCase()) continue;
+      if (activeThemeTag && splitTags(th.tags || '').map(function (x) { return x.toLowerCase(); }).indexOf(activeThemeTag.toLowerCase()) < 0) continue;
+      if (activeThemeSub && activeThemeSub !== '__all__' && th.subSectionId !== activeThemeSub) continue;
+      var searchBlob = ('#' + th.assignedNumber + ' ' + th.name + ' ' + (th.category || '') + ' ' + (th.tags || '') + ' ' + (th.baseMode || '')).toLowerCase();
+      if (ql && searchBlob.indexOf(ql) < 0) continue;
+      var isAct = state.prefs.activeThemeId === th.id;
+      cardsHtml += '<div class="theme-studio-card' + (isAct ? ' active' : '') + '">' +
+        '<div class="theme-card-head"><div class="swap-row-main"><div class="theme-card-swatch" style="background:' + esc(th.accentHex || DEFAULT_HEX) + '"></div>' +
+        '<button type="button" class="badge num-btn" data-th-num="' + esc(th.id) + '" style="margin:0 6px">#' + th.assignedNumber + '</button>' +
+        '<div><div class="swap-title">' + esc(th.name) + '</div><div class="dialog-copy" style="margin:0">' + esc((th.baseMode || 'DARK') + (th.category ? ' · ' + th.category : '') + (th.tags ? ' · #' + th.tags : '')) + '</div></div></div>' +
+        '<button type="button" class="tax-act-btn' + (isAct ? ' active' : '') + '" data-th-apply="' + esc(th.id) + '">' + (isAct ? 'Active' : 'Apply') + '</button></div>' +
+        '<div class="theme-card-acts"><button type="button" class="tax-act-btn" data-th-exp="' + esc(th.id) + '">Export Pack</button>' +
+        '<button type="button" class="tax-act-btn danger" data-th-del="' + esc(th.id) + '">Delete</button></div></div>';
+    }
+
+    var body =
+      '<div class="action-hub-grid" style="margin-bottom:6px">' +
+        '<button class="action-hub-btn" id="thSaveCurBtn">' + SVG_COVER + '<span>Save Current Theme</span></button>' +
+        '<button class="action-hub-btn" id="thAddSubBtn">' + SVG_CAT + '<span>+ Subsection</span></button>' +
+        '<button class="action-hub-btn" id="thMapBtn">' + SVG_EXP + '<span>Download AI Map</span></button>' +
+        '<button class="action-hub-btn" id="thImportBtn">' + SVG_FILE + '<span>Import Theme</span></button>' +
+      '</div>' +
+      '<div class="reorder-toolbar">' +
+        '<input class="dialog-input" id="thQueryInp" placeholder="Search theme, #, category, tag..." value="' + esc(activeThemeQuery) + '">' +
+        '<button type="button" class="reorder-sort-btn" id="thReorderBtn">&#8645; Reorder</button>' +
+      '</div>' +
+      '<div class="row-2" style="margin-bottom:6px"><select class="tax-select" id="thCatSel">' + catOpts + '</select><select class="tax-select" id="thTagSel">' + tagOpts + '</select></div>' +
+      (subs.length ? ('<select class="tax-select" id="thSubSel" style="margin-bottom:6px">' + subOpts + '</select>') : '') +
+      '<div class="trash-folder-list" style="max-height:36vh">' + (cardsHtml || '<p class="dialog-copy">No saved themes match yet. Save Current Theme or Import a .json / AI Theme Pack above.</p>') + '</div>';
+
+    showDialog({
+      dialogId: 'theme-studio',
+      reopen: openThemeStudioDialog,
+      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.8.4', title: 'Theme Library & Studio', wide: true, body: body,
+      actions: [{ label: 'Sounds', onClick: openThemeSoundsDialog }, { label: 'Done', primary: true, onClick: closeDialog }]
+    });
+    if ($('#thCatSel')) { $('#thCatSel').value = activeThemeCat; $('#thCatSel').onchange = function () { activeThemeCat = this.value; openThemeStudioDialog(); }; }
+    if ($('#thTagSel')) { $('#thTagSel').value = activeThemeTag; $('#thTagSel').onchange = function () { activeThemeTag = this.value; openThemeStudioDialog(); }; }
+    if ($('#thSubSel')) { $('#thSubSel').value = activeThemeSub || '__all__'; $('#thSubSel').onchange = function () { activeThemeSub = this.value; openThemeStudioDialog(); }; }
+    if ($('#thQueryInp')) $('#thQueryInp').oninput = function () { activeThemeQuery = this.value || ''; openThemeStudioDialog(); };
+    if ($('#thAddSubBtn')) $('#thAddSubBtn').onclick = function () { openCreateSubsectionDialog('themes', function () { openThemeStudioDialog(); }); };
+    if ($('#thReorderBtn')) $('#thReorderBtn').onclick = function () {
+      if ((state.themes || []).length < 2) { showToast('Add 2+ saved themes to reorder.'); return; }
+      openReorderThemesDialog();
+    };
+    if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.8.4-Theme-Map'), null, 2);
+      if (hasNative() && window.NativeNotes.exportRawFile) {
+        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.8.4-map.usntheme.json', 'application/json', 'save');
+      } else showToast('Native file save unavailable.');
+    };
+    if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
+      showDialog({
+        icon: '&#8613;', eyebrow: 'IMPORT THEME PACK', title: 'Import .usntheme.json / JSON',
+        body: '<p class="dialog-copy">Pick a <code>.json</code> / <code>.usntheme.json</code> file created manually or by AI from the v2.8.4 Theme Map, OR paste JSON directly below.</p>' +
+              '<textarea class="dialog-input" id="thPasteJson" rows="5" style="height:auto;min-height:90px;padding:8px;font-family:monospace" placeholder=\'{"format":"unique-select-notes-theme","name":"Cyberpunk","baseMode":"GLASS","accentHex":"#F43F5E"}\'></textarea>',
+        actions: [
+          { label: 'Pick File', onClick: function () { pendingAttachmentKind = 'theme-json'; if (hasNative()) window.NativeNotes.chooseAttachment('theme-json'); } },
+          { label: 'Import Pasted', primary: true, onClick: function () { if (ingestImportedThemeJson($('#thPasteJson').value)) { closeDialog(); openThemeStudioDialog(); } } }
+        ]
+      });
+    };
+    if ($('#thSaveCurBtn')) $('#thSaveCurBtn').onclick = function () {
+      showDialog({
+        icon: '+', eyebrow: 'SAVE CURRENT AS THEME PACK', title: 'New Theme Preset',
+        body: '<input class="dialog-input" id="thNewName" placeholder="Theme Name (e.g. Akira Neon)">' +
+              '<div class="row-2"><input class="dialog-input" id="thNewCat" placeholder="Category (e.g. Anime)"><input class="dialog-input" id="thNewTags" placeholder="Tags (neon, retro)"></div>' +
+              '<input class="dialog-input" id="thNewDesc" placeholder="Short description (optional)">',
+        actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Save Pack', primary: true, onClick: function () {
+          var nm = ($('#thNewName').value || '').trim(); if (!nm) { showToast('Enter theme name.'); return; }
+          var pack = {
+            id: 'th_' + uid(), name: nm, category: ($('#thNewCat').value || '').trim() || 'Custom',
+            tags: ($('#thNewTags').value || '').trim(), description: ($('#thNewDesc').value || '').trim(),
+            subSectionId: (activeThemeSub && activeThemeSub !== '__all__' && activeThemeSub !== '__root__') ? activeThemeSub : null,
+            baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
+            scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
+            sounds: clone(state.prefs.sounds || {}), appVersion: '2.8.4', assignedNumber: (state.themes || []).length + 1,
+            createdAt: now(), updatedAt: now()
+          };
+          state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
+          closeDialog(); persist('Saved theme "' + nm + '".'); openThemeStudioDialog();
+        } }]
+      });
+    };
+    var appBtns = $$('[data-th-apply]'); for (var a = 0; a < appBtns.length; a++) appBtns[a].onclick = function () {
+      var id = this.getAttribute('data-th-apply');
+      for (var i = 0; i < state.themes.length; i++) if (state.themes[i].id === id) { applyThemePackObj(state.themes[i]); openThemeStudioDialog(); return; }
+    };
+    var numBtns = $$('[data-th-num]'); for (var nb = 0; nb < numBtns.length; nb++) numBtns[nb].onclick = function () {
+      var id = this.getAttribute('data-th-num'), tobj = null;
+      for (var i = 0; i < state.themes.length; i++) if (state.themes[i].id === id) { tobj = state.themes[i]; break; }
+      if (!tobj) return;
+      showDialog({
+        icon: '#', eyebrow: 'ASSIGN COUNT', title: 'Theme # · ' + tobj.name,
+        body: '<input class="dialog-input" id="thNumAssignInp" type="number" min="1" value="' + tobj.assignedNumber + '">',
+        actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Swap', primary: true, onClick: function () {
+          var v = parseInt($('#thNumAssignInp').value, 10); if (!v || v < 1) return;
+          swapThemeNumber(tobj, v); closeDialog(); persist('Assigned #' + v + '.'); openThemeStudioDialog();
+        } }]
+      });
+    };
+    var expBtns = $$('[data-th-exp]'); for (var eb = 0; eb < expBtns.length; eb++) expBtns[eb].onclick = function () {
+      var id = this.getAttribute('data-th-exp');
+      for (var i = 0; i < state.themes.length; i++) if (state.themes[i].id === id) {
+        var json = JSON.stringify(buildOfficialThemeSpecObj(state.themes[i].name, state.themes[i]), null, 2);
+        if (hasNative() && window.NativeNotes.exportRawFile) window.NativeNotes.exportRawFile(json, (state.themes[i].name || 'theme').replace(/\W+/g, '_') + '.usntheme.json', 'application/json', 'save');
+        return;
+      }
+    };
+    var delBtns = $$('[data-th-del]'); for (var db0 = 0; db0 < delBtns.length; db0++) delBtns[db0].onclick = function () {
+      var id = this.getAttribute('data-th-del');
+      state.themes = (state.themes || []).filter(function (x) { return x.id !== id; });
+      if (state.prefs.activeThemeId === id) state.prefs.activeThemeId = '';
+      persist('Theme removed.'); openThemeStudioDialog();
+    };
+  }
+
   function openThemeSettings() {
     var curHex = state.prefs.themeHex || DEFAULT_HEX;
     var curOp = (typeof state.prefs.themeOpacity === 'number') ? state.prefs.themeOpacity : 82;
@@ -5456,6 +6146,10 @@
     for (var j = 0; j < tzs.length; j++) tzOpts += '<option value="' + esc(tzs[j].id) + '">' + esc(tzs[j].label) + '</option>';
 
     var body =
+      '<div class="action-hub-grid" style="margin-bottom:6px">' +
+        '<button class="action-hub-btn" id="openThemeStudioBtn">' + SVG_COVER + '<span>Theme Studio</span></button>' +
+        '<button class="action-hub-btn" id="openThemeSoundsBtn">' + SVG_BELL + '<span>UI Sounds</span></button>' +
+      '</div>' +
       '<div class="row-2"><div><label class="dialog-label">Language</label><select class="dialog-select" id="langSel">' + langOpts + '</select></div>' +
       '<div><label class="dialog-label">Clock Format</label><select class="dialog-select" id="timeFmtSel"><option value="12h">12-Hour (AM/PM)</option><option value="24h">24-Hour</option></select></div></div>' +
       '<div class="row-2"><div><label class="dialog-label">Time Zone</label><select class="dialog-select" id="tzSel">' + tzOpts + '</select></div>' +
@@ -5471,7 +6165,9 @@
       '<div><div class="range-row"><div class="range-row-head"><span>Media Height</span><b id="defHVal">' + (defH > 0 ? (defH + ' px') : 'Auto') + '</b></div><input id="defHRange" type="range" min="0" max="480" step="20" value="' + defH + '"></div></div>';
 
     showDialog({
-      icon: '&#9681;', eyebrow: 'APPEARANCE, GLASS, TRANSPARENCY & MEDIA', title: t('themeTime'), wide: true, body: body,
+      dialogId: 'theme-settings',
+      reopen: openThemeSettings,
+      icon: '&#9681;', eyebrow: 'APPEARANCE, THEME STUDIO & SOUNDS', title: 'Theme Studio & Time', wide: true, body: body,
       actions: [
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Apply', primary: true, onClick: function () {
@@ -5489,6 +6185,8 @@
         } }
       ]
     });
+    if ($('#openThemeStudioBtn')) $('#openThemeStudioBtn').onclick = openThemeStudioDialog;
+    if ($('#openThemeSoundsBtn')) $('#openThemeSoundsBtn').onclick = openThemeSoundsDialog;
     $('#langSel').value = state.prefs.lang || 'en'; $('#tzSel').value = state.prefs.timezone || 'auto';
     $('#timeFmtSel').value = state.prefs.timeFormat || '12h'; $('#themeModeSel').value = state.prefs.theme || 'DARK';
     $('#hexInput').oninput = function () { var h = validHex(this.value); if (h) $('#hexSwatch').style.backgroundColor = h; };
@@ -5498,6 +6196,70 @@
     $('#scrORange').oninput = function () { $('#scrOVal').textContent = this.value + '%'; };
     $('#defWRange').oninput = function () { $('#defWVal').textContent = this.value + '%'; };
     $('#defHRange').oninput = function () { var v = parseInt(this.value, 10); $('#defHVal').textContent = v > 0 ? (v + ' px') : 'Auto'; };
+  }
+
+  // ---- Stealth Mode: Calculator Disguise, Launcher Icon Presets, Hide Icon & Custom Home Shortcut ----
+  function openStealthSettings() {
+    var st = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default', hasCalcCode: false };
+    var mode = st.mode || 'default';
+    var modes = [
+      ['default', SVG_NOTE, 'Notes (Default)'],
+      ['calculator', SVG_LOCK, 'Calculator Disguise'],
+      ['vault', SVG_LOCK, 'Utilities Icon'],
+      ['noir', SVG_ART, 'Pad Noir Icon'],
+      ['hidden', SVG_HIDE, 'Hide Drawer Icon']
+    ];
+    var grid = '<div class="action-hub-grid" style="margin-bottom:6px">';
+    for (var i = 0; i < modes.length; i++) {
+      var m = modes[i], on = mode === m[0];
+      grid += '<button type="button" class="action-hub-btn' + (on ? ' active-opt' : '') + (i === 4 ? ' full-span' : '') + '" data-stmode="' + m[0] + '">' + m[1] + '<span>' + m[2] + (on ? ' (Active)' : '') + '</span></button>';
+    }
+    grid += '</div>';
+
+    var body =
+      '<div class="split-org-block"><div class="split-org-head"><span>LAUNCHER ICON &amp; STEALTH MODE</span><span>' + esc(mode.toUpperCase()) + '</span></div>' +
+        grid +
+      '</div>' +
+      '<div class="split-org-block"><div class="split-org-head"><span>CALCULATOR UNLOCK CODE</span><span>' + (st.hasCalcCode ? 'CONFIGURED' : 'NOT SET') + '</span></div>' +
+        '<div class="row-2"><input class="dialog-input" id="calcCodeInp" placeholder="Secret code (e.g. 2580)"><input class="dialog-input" id="calcHintInp" placeholder="Hint (optional)" value="' + esc(st.calcHint || '') + '"></div>' +
+        '<button type="button" class="action-hub-btn full-span" id="btnSaveCalcCode">' + SVG_LOCK + '<span>Save Calculator / Dialer Unlock Code</span></button>' +
+      '</div>' +
+      '<div class="split-org-block"><div class="split-org-head"><span>CUSTOM PHOTO SHORTCUT (HOME SCREEN)</span></div>' +
+        '<div class="row-2"><input class="dialog-input" id="customIconLbl" placeholder="Shortcut Name" value="My Journal"><button type="button" class="tax-act-btn active" id="btnPickCustomShortcut">Pick Custom Icon</button></div>' +
+      '</div>' +
+      '<p class="dialog-copy" style="margin-top:4px">When <b>Calculator Disguise</b> or <b>Hide Drawer Icon</b> is ON: all Notes Home Widgets &amp; Quick Notifications are automatically disabled. In Calculator Disguise, type your secret code + <b>=</b> (or use Biometric) to enter Notes. Dial <code>*#*#&lt;code&gt;#*#*</code> if icon is hidden. <b>Note:</b> Android OS keeps the APK package ID immutable; launcher icon, title, Recents card, and app UI disguise cleanly as Calculator.</p>';
+
+    showDialog({
+      dialogId: 'stealth-settings',
+      reopen: openStealthSettings,
+      icon: '&#9737;', eyebrow: 'STEALTH, ICON & CALCULATOR DISGUISE', title: 'App Icon & Disguise', wide: true, body: body,
+      actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
+    });
+
+    if ($('#btnSaveCalcCode')) $('#btnSaveCalcCode').onclick = function () {
+      var code = ($('#calcCodeInp').value || '').trim(), hint = ($('#calcHintInp').value || '').trim();
+      if (code.length < 3) { showToast('Enter at least 3 digits/characters.'); return; }
+      if (hasNative() && window.NativeNotes.setCalcCode) {
+        var r = JSON.parse(window.NativeNotes.setCalcCode(code, hint) || '{}');
+        if (r.ok) { showToast('Secret unlock code saved.'); openStealthSettings(); }
+        else showToast(r.error || 'Could not save code.');
+      }
+    };
+    if ($('#btnPickCustomShortcut')) $('#btnPickCustomShortcut').onclick = function () {
+      pendingShortcutLabel = ($('#customIconLbl').value || '').trim() || 'Notes';
+      pendingAttachmentKind = 'shortcut-icon';
+      if (hasNative()) window.NativeNotes.chooseAttachment('shortcut-icon');
+    };
+    var mBtns = $$('[data-stmode]');
+    for (var mb = 0; mb < mBtns.length; mb++) mBtns[mb].onclick = function () {
+      var target = this.getAttribute('data-stmode');
+      if (!hasNative() || !window.NativeNotes.setStealthMode) return;
+      var res = JSON.parse(window.NativeNotes.setStealthMode(target) || '{}');
+      if (!res.ok) { showToast(res.error || 'Set Calculator unlock code first.'); return; }
+      calcUnlockedSession = true;
+      showToast(target === 'calculator' ? 'Calculator Disguise enabled! Widgets hidden.' : (target === 'hidden' ? 'Launcher icon hidden. Use *#*#<code>#*#* to open.' : ('Launcher updated: ' + target)));
+      openStealthSettings();
+    };
   }
 
   function openNotificationSettings() {
@@ -5534,12 +6296,14 @@
       ['3. Subsections (+) & Universal Cross-Section Move', 'Each section has a Subsection bar with All, Root, #1... subsections, +, and ⇅ Reorder. From any item actions or Move, move Notes, Articles, Folders, or Files into ANY Section and ANY Subsection across Standard or Private space — with side-by-side searchable Parent Folder, Subfolder, Section & Subsection pickers.'],
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external File Manager directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
-      ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.']
+      ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
+      ['7. Theme Studio, Sounds & AI Blueprints', 'In Settings -> Theme Studio, create, categorize, tag, reorder, search (# or name), and assign UI sounds per element. Download the v2.8.4 AI Theme Map (.usntheme.json) to design or let any AI build custom movie/anime themes and import them directly.'],
+      ['8. Calculator Disguise, Hide Icon & 3 Widgets', 'In Settings -> Icon & Disguise, switch icons, hide the drawer icon, or mask Notes as a working Calculator (automatically hiding Notes widgets & notifications). Use the 3 Home Screen Widgets (Quick Dock, Workspace Hub, Sticky Pin) for full instant access.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.3', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.4', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -5555,7 +6319,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.3</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.4</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -6408,7 +7172,9 @@
     if (oSec === 'pinned' && !(opts && opts.pinned)) oSec = 'folders';
     var initSub = (opts && opts.subSectionId !== undefined) ? opts.subSectionId : (folder ? folder.subSectionId : activeRealSubId(oSec));
     var initParent = (opts && opts.parentId !== undefined) ? opts.parentId : (folder ? folder.parentId : (folderId || null));
-    var ref = folder || draftObj || { id: uid(), name: '', description: '', category: '', tags: '', assignedNumber: null, cover: null, pinned: !!(opts && opts.pinned), parentId: initParent, subSectionId: initSub, originSection: oSec };
+    var defFCat = (view === 'categories' && activeCatFilter) ? activeCatFilter : '';
+    var defFTag = (view === 'tags' && activeTagFilter) ? activeTagFilter : '';
+    var ref = folder || draftObj || { id: uid(), name: '', description: '', category: defFCat, tags: defFTag, assignedNumber: null, cover: null, pinned: !!(opts && opts.pinned), parentId: initParent, subSectionId: initSub, originSection: oSec };
     var hasCov = !!(ref.cover && ref.cover.path);
     var exIds = {};
     if (folder) for (var ei = 0; ei < state.folders.length; ei++) if (isFolderDescendant(state.folders[ei].id, folder.id)) exIds[state.folders[ei].id] = true;
@@ -6945,8 +7711,10 @@
   function handleMore(action) {
     if (action === 'locks') openSecuritySettings();
     else if (action === 'theme') openThemeSettings();
+    else if (action === 'stealth') openStealthSettings();
     else if (action === 'ambience') openAmbienceDialog();
     else if (action === 'notif') openNotificationSettings();
+    else if (action === 'faq') openFaqDialog();
     else if (action === 'about') openAboutSupport();
     else if (action === 'license') openLicenseDialog();
     else if (action === 'backup') {
@@ -6989,6 +7757,31 @@
       var res = JSON.parse(raw || '{}');
       if (!res.ok) { showToast(res.error || 'Import failed.'); return; }
       var items = res.batch ? res.batch : [res];
+      if (pendingAttachmentKind === 'theme-audio' && items[0]) {
+        state.prefs.sounds = state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} };
+        state.prefs.sounds.map = state.prefs.sounds.map || {};
+        if (pendingSoundEventKey) {
+          state.prefs.sounds.map[pendingSoundEventKey] = { path: items[0].path, name: items[0].name || 'Custom Sound', mimeType: items[0].mimeType || 'audio/*' };
+          playUiSound(pendingSoundEventKey);
+        }
+        openThemeSoundsDialog(); showToast('Custom UI sound attached.');
+        return;
+      }
+      if (pendingAttachmentKind === 'theme-json' && items[0]) {
+        if (hasNative() && window.NativeNotes.readAttachmentText) {
+          var tr = JSON.parse(window.NativeNotes.readAttachmentText(items[0].path) || '{}');
+          if (tr.ok && ingestImportedThemeJson(tr.text || '')) { closeDialog(); openThemeStudioDialog(); return; }
+        }
+        showToast('Could not read theme JSON.');
+        return;
+      }
+      if (pendingAttachmentKind === 'shortcut-icon' && items[0]) {
+        if (hasNative() && window.NativeNotes.pinCustomShortcut) {
+          var pr = JSON.parse(window.NativeNotes.pinCustomShortcut(pendingShortcutLabel || 'Notes', items[0].path) || '{}');
+          showToast(pr.ok ? 'Custom Home shortcut requested.' : (pr.error || 'Could not pin shortcut.'));
+        }
+        return;
+      }
       if ((pendingAttachmentKind === 'bg-image' || pendingAttachmentKind === 'bg-gif' || pendingAttachmentKind === 'bg-video' || pendingAttachmentKind === 'bg-audio') && items[0]) {
         var useNoteAmb = (pendingAmbienceTarget === 'note' && !!editorNote);
         var tgtAmb = useNoteAmb ? (editorNote.ambience || defaultAmbienceObj()) : (state.prefs.ambience || defaultAmbienceObj());
@@ -7245,6 +8038,7 @@
   }
 
   window.handleBackFromAndroid = function () {
+    if ($('#calcDisguiseScreen') && !$('#calcDisguiseScreen').classList.contains('hidden')) return false;
     if (!$('#lockScrim').classList.contains('hidden')) return lockCancelable ? (closeLockScreen(), true) : true;
     if (!$('#editorScrim').classList.contains('hidden')) {
       if (!$('#dialogScrim').classList.contains('hidden')) {
@@ -7892,6 +8686,110 @@
     setInterval(function () { processExpiredItems(); }, 1000);
   }
 
+  function syncCalculatorDisguise() {
+    var scr = $('#calcDisguiseScreen'); if (!scr) return;
+    var st = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default' };
+    var active = (st.mode === 'calculator') && !calcUnlockedSession;
+    scr.classList.toggle('hidden', !active);
+    if ($('#calcBioBtn')) $('#calcBioBtn').classList.toggle('hidden', !(active && lockConfig.biometricAvailable && lockConfig.useBiometric));
+  }
+
+  function wireCalculatorDisguise() {
+    var grid = $('#calcGrid'), disp = $('#calcVal'), expr = $('#calcExpr');
+    if (!grid || !disp) return;
+    var cur = '0', prev = '', op = '', typedRaw = '', justEval = false;
+    function refreshCalcDisplay() {
+      disp.textContent = cur;
+      if (expr) expr.textContent = prev ? (prev + ' ' + op) : (typedRaw.length > 0 ? '' : '0');
+    }
+    if ($('#calcBioBtn')) $('#calcBioBtn').onclick = function () {
+      if (hasNative() && window.NativeNotes.requestBiometric) {
+        lockCallback = function () { calcUnlockedSession = true; syncCalculatorDisguise(); render(); showToast('Unlocked.'); };
+        window.NativeNotes.requestBiometric('Verify Identity', 'Unlock workspace', false);
+      }
+    };
+    var keys = $$('[data-ck]', grid);
+    for (var i = 0; i < keys.length; i++) keys[i].onclick = function () {
+      var k = this.getAttribute('data-ck');
+      if (k === 'C') { cur = '0'; prev = ''; op = ''; typedRaw = ''; justEval = false; refreshCalcDisplay(); return; }
+      if (k === 'del') {
+        typedRaw = typedRaw.slice(0, -1);
+        cur = cur.length > 1 ? cur.slice(0, -1) : '0';
+        refreshCalcDisplay(); return;
+      }
+      if (k === 'neg') { cur = cur.charAt(0) === '-' ? cur.slice(1) : (cur === '0' ? '0' : ('-' + cur)); refreshCalcDisplay(); return; }
+      if (k === '%') { var v = parseFloat(cur) / 100; cur = isFinite(v) ? String(v) : '0'; refreshCalcDisplay(); return; }
+      if (k === '+' || k === '-' || k === '*' || k === '/') {
+        if (prev && op && !justEval) {
+          var r0 = evalCalcOp(parseFloat(prev), parseFloat(cur), op);
+          prev = String(r0); cur = prev;
+        } else { prev = cur; }
+        op = k; justEval = true; typedRaw += k; refreshCalcDisplay(); return;
+      }
+      if (k === '=') {
+        var attempt = typedRaw || cur;
+        if (attempt && hasNative() && window.NativeNotes.verifyCalcCode) {
+          var vr = JSON.parse(window.NativeNotes.verifyCalcCode(attempt) || '{}');
+          if (vr.ok) {
+            typedRaw = ''; cur = '0'; prev = ''; op = '';
+            calcUnlockedSession = true;
+            syncCalculatorDisguise();
+            playUiSound('unlock');
+            render();
+            return;
+          }
+        }
+        if (prev && op) {
+          cur = String(evalCalcOp(parseFloat(prev), parseFloat(cur), op));
+          prev = ''; op = ''; justEval = true;
+        }
+        typedRaw = ''; refreshCalcDisplay(); return;
+      }
+      if (k === '.') {
+        typedRaw += '.';
+        if (justEval) { cur = '0.'; justEval = false; }
+        else if (cur.indexOf('.') < 0) cur += '.';
+        refreshCalcDisplay(); return;
+      }
+      typedRaw += k;
+      if (justEval || cur === '0') { cur = k; justEval = false; }
+      else if (cur.length < 16) cur += k;
+      refreshCalcDisplay();
+    };
+    function evalCalcOp(a, b, sym) {
+      if (isNaN(a) || isNaN(b)) return 0;
+      if (sym === '+') return +(a + b).toFixed(8);
+      if (sym === '-') return +(a - b).toFixed(8);
+      if (sym === '*') return +(a * b).toFixed(8);
+      if (sym === '/') return b === 0 ? 0 : +(a / b).toFixed(8);
+      return b;
+    }
+  }
+
+  window.unlockCalculatorDisguiseFromNative = function () {
+    calcUnlockedSession = true;
+    syncCalculatorDisguise();
+    render();
+  };
+
+  window.openFolderById = function (fid) {
+    if (!fid) return;
+    var fld = currentFolder(fid);
+    if (!fld) return;
+    view = 'folders';
+    openFolderSafely(fld);
+  };
+
+  window.onNativeWidgetAction = function (act) {
+    if (!act) return;
+    if (act === 'new_note') { createContextOverride = buildActiveCreateContext(); openEditor(null, 'note'); }
+    else if (act === 'new_article') { createContextOverride = buildActiveCreateContext(); openEditor(null, 'article'); }
+    else if (act === 'new_folder') { openFolderForm(null, { originSection: currentSectionSubKey(), subSectionId: activeRealSubId(), parentId: folderId || null }); }
+    else if (act === 'new_file') { openCreateFileDialog({ originSection: currentSectionSubKey(), subSectionId: activeRealSubId(), folderId: folderId || null }); }
+    else if (act === 'focus_search') { view = 'notes'; render(); enterSearchMode(); if ($('#searchInput')) $('#searchInput').focus(); }
+    else if (act === 'view_files') { view = 'files'; folderId = null; render(); }
+  };
+
   function init() {
     lockStableViewportHeight();
     window.addEventListener('resize', lockStableViewportHeight);
@@ -7900,6 +8798,7 @@
       window.visualViewport.addEventListener('scroll', syncVisualViewportHeight);
     }
     refreshLockConfig();
+    syncCalculatorDisguise();
     var stdWholeLocked = lockConfig.sectionLocks && lockConfig.sectionLocks.std_whole;
     if (lockConfig.appLock && !sessionUnlocked.app) {
       promptUnlock('app', 'Unlock Notes', 'App Lock is enabled.', false, function () { render(); });
@@ -7913,11 +8812,13 @@
           state.notes = stored.notes; state.folders = stored.folders;
           state.files = Array.isArray(stored.files) ? stored.files : [];
           state.subsections = Array.isArray(stored.subsections) ? stored.subsections : [];
+          state.themes = Array.isArray(stored.themes) ? stored.themes : [];
           if (stored.taxMeta) state.taxMeta = stored.taxMeta;
           if (stored.prefs) {
             state.prefs.sort = stored.prefs.sort || 'recent';
             state.prefs.theme = stored.prefs.theme || 'DARK';
             state.prefs.themeHex = stored.prefs.themeHex || DEFAULT_HEX;
+            if (typeof stored.prefs.activeThemeId === 'string') state.prefs.activeThemeId = stored.prefs.activeThemeId;
             if (typeof stored.prefs.themeOpacity === 'number') state.prefs.themeOpacity = stored.prefs.themeOpacity;
             state.prefs.timeFormat = stored.prefs.timeFormat || '12h';
             state.prefs.timezone = stored.prefs.timezone || 'auto';
@@ -7928,6 +8829,7 @@
             if (typeof stored.prefs.scrollOpacity === 'number') state.prefs.scrollOpacity = stored.prefs.scrollOpacity;
             if (typeof stored.prefs.appFullscreen === 'boolean') state.prefs.appFullscreen = stored.prefs.appFullscreen;
             if (typeof stored.prefs.notepadSeeThrough === 'boolean') state.prefs.notepadSeeThrough = stored.prefs.notepadSeeThrough;
+            if (stored.prefs.sounds) state.prefs.sounds = stored.prefs.sounds;
             if (stored.prefs.ambience) state.prefs.ambience = stored.prefs.ambience;
           }
         }
@@ -7940,10 +8842,13 @@
         ensureTaxMetaStore();
         applyTheme(false);
         syncFullscreenMode();
+        wireCalculatorDisguise();
         wireEvents();
         window.syncFromNativeQueue();
         syncNotificationsToNative();
+        syncWidgetSnapshotToNative();
         syncAmbienceDom();
+        syncCalculatorDisguise();
         if ((!lockConfig.appLock || sessionUnlocked.app) && (!stdWholeLocked || sessionUnlocked.std_whole)) {
           render(); processExpiredItems();
         }
