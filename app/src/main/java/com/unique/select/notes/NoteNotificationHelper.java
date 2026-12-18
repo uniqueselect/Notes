@@ -18,64 +18,67 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Platform Notification & Session Capture Engine (API 19-37, zero AndroidX dependencies).
- * - Session Notification Group (2 grouped silent IMPORTANCE_DEFAULT cards = max 6 reliable OEM actions):
- *     Card 1 (ID_QUICK = 4101): inline Title, Content (merge/append), Folder / Subsection
- *     Card 2 (ID_SESSION_CTRL = 4102): Category / Tag / Type (Note|Article|File), Set / Clear Target, Save Session
- *   Every drag-down composes one unified session task; saving commits all merged fields and starts Session #N+1
- *   while preserving any Pinned Targets displayed on the bar until cleared.
- * - Pinned Notifications: direct Copy, Share (BAL-safe Activity), and Unpin actions.
- * - Exact Date/Time Reminders (AlarmManager + Reboot restore): high-priority alerts across Standard & Private spaces.
+ * Single-Tile Progressive Notification Capture + Pinned Notes + Exact Reminders (API 19-37).
+ * Notification Capture uses ONE notification tile (ID 4101) with 4 stages of <=3 SystemUI actions:
+ *   Stage 1: Title | Content | Type (Note / Article / File)
+ *   Stage 2: Subsection | Folder | Category
+ *   Stage 3: Tags | Set Target | Reset
+ *   Stage 4: Done (only 1 button; saves accumulated fields & returns to Stage 1)
+ * Zero data is saved until Done is used; Reset discards draft inputs cleanly back to Stage 1.
  */
 final class NoteNotificationHelper {
     static final String CHANNEL_QUICK = "usn_quick_capture_v2";
     static final String CHANNEL_PINNED = "usn_pinned_notes_v2";
     static final String CHANNEL_REMINDERS = "usn_reminders_v1";
-    static final String GROUP_SESSION = "usn_session_group";
 
-    static final String ACTION_QUICK_TITLE = "com.unique.select.notes.QUICK_TITLE";
-    static final String ACTION_SESSION_BODY = "com.unique.select.notes.SESSION_BODY";
-    static final String ACTION_SESSION_FOLDER_SUB = "com.unique.select.notes.SESSION_FOLDER_SUB";
-    static final String ACTION_SESSION_META = "com.unique.select.notes.SESSION_META";
-    static final String ACTION_TOGGLE_TARGET = "com.unique.select.notes.TOGGLE_TARGET";
-    static final String ACTION_SAVE_SESSION = "com.unique.select.notes.SAVE_SESSION";
-    static final String ACTION_NEW_SESSION = "com.unique.select.notes.NEW_SESSION";
+    static final String ACTION_STAGE_TITLE = "com.unique.select.notes.STAGE_TITLE";
+    static final String ACTION_STAGE_CONTENT = "com.unique.select.notes.STAGE_CONTENT";
+    static final String ACTION_STAGE_TYPE = "com.unique.select.notes.STAGE_TYPE";
+    static final String ACTION_STAGE_SUB = "com.unique.select.notes.STAGE_SUB";
+    static final String ACTION_STAGE_FOLDER = "com.unique.select.notes.STAGE_FOLDER";
+    static final String ACTION_STAGE_CAT = "com.unique.select.notes.STAGE_CAT";
+    static final String ACTION_STAGE_TAGS = "com.unique.select.notes.STAGE_TAGS";
+    static final String ACTION_STAGE_SET_TARGET = "com.unique.select.notes.STAGE_SET_TARGET";
+    static final String ACTION_STAGE_RESET = "com.unique.select.notes.STAGE_RESET";
+    static final String ACTION_STAGE_DONE = "com.unique.select.notes.STAGE_DONE";
+
     static final String ACTION_CYCLE_TYPE = "com.unique.select.notes.CYCLE_TYPE";
+    static final String ACTION_TOGGLE_TARGET = "com.unique.select.notes.TOGGLE_TARGET";
     static final String ACTION_REPOST_QUICK = "com.unique.select.notes.REPOST_QUICK";
     static final String ACTION_UNPIN_NOTE = "com.unique.select.notes.UNPIN_NOTE_NOTIF";
     static final String ACTION_COPY_TEXT = "com.unique.select.notes.COPY_NOTIF_TEXT";
     static final String ACTION_DISMISS_NOTIF = "com.unique.select.notes.DISMISS_NOTIF";
     static final String ACTION_FIRE_REMINDER = "com.unique.select.notes.FIRE_REMINDER";
 
-    static final String EXTRA_TITLE = "note_title";
-    static final String EXTRA_BODY = "note_body";
-    static final String EXTRA_FOLDER_SUB = "folder_sub";
-    static final String EXTRA_META = "session_meta";
+    static final String EXTRA_INPUT = "tile_input";
     static final String EXTRA_NOTE_ID = "note_id";
     static final String EXTRA_COPY_TEXT = "copy_text";
     static final String EXTRA_NOTIF_ID = "notif_id";
     static final String EXTRA_REMINDER_ID = "reminder_id";
 
     static final int ID_QUICK = 4101;
-    static final int ID_SESSION_CTRL = 4102;
+    static final int ID_LEGACY_CTRL = 4102;
     static final String PREFS = "usn_notif_state";
     static final String REMINDER_PREFS = "usn_reminders_prefs";
     static final String KEY_QUICK_ENABLED = "quick_enabled";
     static final String KEY_USER_QUICK_PREF = "user_quick_pref";
     static final String KEY_STEALTH_SUPPRESSED = "stealth_suppressed";
 
-    // Session keys (scoped to the current capture session task)
-    static final String KEY_SESSION_SEQ = "session_seq";
-    static final String KEY_SESSION_TITLE = "session_title";
-    static final String KEY_SESSION_BODY = "session_body";
-    static final String KEY_SESSION_KIND = "session_kind"; // note | article | file
-    static final String KEY_SESSION_PRIVATE = "session_private";
-    static final String KEY_SESSION_FOLDER = "session_folder";
-    static final String KEY_SESSION_SUB = "session_sub";
-    static final String KEY_SESSION_CAT = "session_cat";
-    static final String KEY_SESSION_TAG = "session_tag";
+    // Current tile draft keys (never persisted into app items until Done is tapped)
+    static final String KEY_STAGE = "tile_stage"; // 1, 2, 3, 4
+    static final String KEY_MASK_1 = "tile_mask_1"; // 1=Title, 2=Content, 4=Type -> 7 advances to 2
+    static final String KEY_MASK_2 = "tile_mask_2"; // 1=Subsection, 2=Folder, 4=Category -> 7 advances to 3
+    static final String KEY_MASK_3 = "tile_mask_3"; // 1=Tags, 2=SetTarget -> 3 advances to 4
+    static final String KEY_DRAFT_TITLE = "tile_title";
+    static final String KEY_DRAFT_BODY = "tile_body";
+    static final String KEY_DRAFT_KIND = "tile_kind"; // note | article | file
+    static final String KEY_DRAFT_PRIVATE = "tile_private";
+    static final String KEY_DRAFT_SUB = "tile_sub";
+    static final String KEY_DRAFT_FOLDER = "tile_folder";
+    static final String KEY_DRAFT_CAT = "tile_cat";
+    static final String KEY_DRAFT_TAGS = "tile_tags";
 
-    // Persistent pinned target keys (retained across sessions until cleared)
+    // Persistent pinned target keys (retained until cleared)
     static final String KEY_LAST_SAVED_TITLE = "last_saved_title";
     static final String KEY_LAST_SAVED_BODY = "last_saved_body";
     static final String KEY_TARGET_FOLDER_ID = "target_folder_id";
@@ -114,15 +117,15 @@ final class NoteNotificationHelper {
         if (visible) {
             showQuickCapture(context);
         } else {
-            cancelSessionNotifications(context);
+            cancelCaptureNotification(context);
         }
     }
 
-    private static void cancelSessionNotifications(Context context) {
+    private static void cancelCaptureNotification(Context context) {
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.cancel(ID_QUICK);
-            nm.cancel(ID_SESSION_CTRL);
+            nm.cancel(ID_LEGACY_CTRL);
         }
     }
 
@@ -136,7 +139,7 @@ final class NoteNotificationHelper {
                 .putString(KEY_TARGET_CAT, cat == null ? "" : cat.trim())
                 .putString(KEY_TARGET_TAG, tag == null ? "" : tag.trim())
                 .apply();
-        refreshAllSessionSurfaces(context);
+        refreshAllCaptureSurfaces(context);
     }
 
     static void clearNotifTargets(Context context) {
@@ -148,14 +151,14 @@ final class NoteNotificationHelper {
                 .remove(KEY_TARGET_CAT)
                 .remove(KEY_TARGET_TAG)
                 .apply();
-        refreshAllSessionSurfaces(context);
+        refreshAllCaptureSurfaces(context);
     }
 
     static JSONObject getNotifTargets(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         JSONObject o = new JSONObject();
         try {
-            o.put("title", p.getString(KEY_SESSION_TITLE, ""));
+            o.put("title", p.getString(KEY_DRAFT_TITLE, ""));
             o.put("folderId", p.getString(KEY_TARGET_FOLDER_ID, ""));
             o.put("folderName", p.getString(KEY_TARGET_FOLDER_NAME, ""));
             o.put("subSectionId", p.getString(KEY_TARGET_SUBSEC_ID, ""));
@@ -168,30 +171,32 @@ final class NoteNotificationHelper {
         return o;
     }
 
-    static JSONObject getSessionState(Context context) {
+    static JSONObject getDraftState(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         JSONObject o = new JSONObject();
         try {
-            int seq = Math.max(1, p.getInt(KEY_SESSION_SEQ, 1));
-            o.put("sessionNum", seq);
-            o.put("title", p.getString(KEY_SESSION_TITLE, ""));
-            o.put("body", p.getString(KEY_SESSION_BODY, ""));
-            String kind = p.getString(KEY_SESSION_KIND, "note");
+            int stage = p.getInt(KEY_STAGE, 1);
+            if (stage < 1 || stage > 4) stage = 1;
+            String kind = p.getString(KEY_DRAFT_KIND, "note");
             if (!"article".equals(kind) && !"file".equals(kind)) kind = "note";
+            o.put("stage", stage);
+            o.put("mask1", p.getInt(KEY_MASK_1, 0));
+            o.put("mask2", p.getInt(KEY_MASK_2, 0));
+            o.put("mask3", p.getInt(KEY_MASK_3, 0));
+            o.put("title", p.getString(KEY_DRAFT_TITLE, ""));
+            o.put("body", p.getString(KEY_DRAFT_BODY, ""));
             o.put("kind", kind);
-            o.put("isPrivate", p.getBoolean(KEY_SESSION_PRIVATE, false));
-            o.put("folder", p.getString(KEY_SESSION_FOLDER, ""));
-            o.put("sub", p.getString(KEY_SESSION_SUB, ""));
-            o.put("cat", p.getString(KEY_SESSION_CAT, ""));
-            o.put("tag", p.getString(KEY_SESSION_TAG, ""));
+            o.put("isPrivate", p.getBoolean(KEY_DRAFT_PRIVATE, false));
+            o.put("sub", p.getString(KEY_DRAFT_SUB, ""));
+            o.put("folder", p.getString(KEY_DRAFT_FOLDER, ""));
+            o.put("cat", p.getString(KEY_DRAFT_CAT, ""));
+            o.put("tags", p.getString(KEY_DRAFT_TAGS, ""));
             o.put("targetFolderId", p.getString(KEY_TARGET_FOLDER_ID, ""));
             o.put("targetFolder", p.getString(KEY_TARGET_FOLDER_NAME, ""));
             o.put("targetSubId", p.getString(KEY_TARGET_SUBSEC_ID, ""));
             o.put("targetSub", p.getString(KEY_TARGET_SUBSEC_NAME, ""));
             o.put("targetCat", p.getString(KEY_TARGET_CAT, ""));
             o.put("targetTag", p.getString(KEY_TARGET_TAG, ""));
-            o.put("lastTitle", p.getString(KEY_LAST_SAVED_TITLE, ""));
-            o.put("lastBody", p.getString(KEY_LAST_SAVED_BODY, ""));
         } catch (Exception ignored) { }
         return o;
     }
@@ -214,189 +219,242 @@ final class NoteNotificationHelper {
         if (!fn.isEmpty()) sb.append("Folder: ").append(fn);
         if (!sn.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Subsection: ").append(sn); }
         if (!ct.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Category: ").append(ct); }
-        if (!tg.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Tag: #").append(tg); }
+        if (!tg.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Tags: ").append(tg); }
         return sb.toString();
     }
 
-    // ---- Session Mutators (shared by Notification Bar & Resizable Home Screen Widget) ----
-
-    static void setSessionTitle(Context context, String title) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY_SESSION_TITLE, title == null ? "" : title.trim())
-                .apply();
-        refreshAllSessionSurfaces(context);
+    private static boolean isSkipToken(String v) {
+        String l = v == null ? "" : v.trim().toLowerCase();
+        return l.equals("-") || l.equals("skip") || l.equals("next") || l.equals("none");
     }
 
-    static void setSessionBody(Context context, String body, boolean append) {
-        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String clean = body == null ? "" : body.trim();
-        if (append) {
-            String prev = p.getString(KEY_SESSION_BODY, "").trim();
-            if (!prev.isEmpty() && !clean.isEmpty()) {
-                clean = prev + "\n\n" + clean;
-            } else if (clean.isEmpty()) {
-                clean = prev;
-            }
-        }
-        p.edit().putString(KEY_SESSION_BODY, clean).apply();
-        refreshAllSessionSurfaces(context);
+    private static String parseKindToken(String raw, String fallback) {
+        String l = raw == null ? "" : raw.trim().toLowerCase();
+        if (l.contains("article")) return "article";
+        if (l.contains("file")) return "file";
+        if (l.contains("note")) return "note";
+        return fallback;
     }
 
-    static void setSessionFolderAndSub(Context context, String rawFolderSub) {
+    // ---- 4-Stage Notification Tile Input Handlers ----
+
+    static void submitTitle(Context context, String val, boolean advanceIfAllDone) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String raw = rawFolderSub == null ? "" : rawFolderSub.trim();
-        if ("clear".equalsIgnoreCase(raw) || "none".equalsIgnoreCase(raw)) {
-            p.edit().putString(KEY_SESSION_FOLDER, "").putString(KEY_SESSION_SUB, "").apply();
-            refreshAllSessionSurfaces(context);
-            return;
-        }
-        String fol = "", sub = "";
-        int slash = raw.indexOf('/');
-        if (slash >= 0) {
-            fol = raw.substring(0, slash).trim();
-            sub = raw.substring(slash + 1).trim();
-        } else {
-            fol = raw;
-        }
+        String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
-        if (!fol.isEmpty() || slash == 0) ed.putString(KEY_SESSION_FOLDER, fol);
-        if (!sub.isEmpty() || slash >= 0) ed.putString(KEY_SESSION_SUB, sub);
+        if (!isSkipToken(v)) ed.putString(KEY_DRAFT_TITLE, v);
+        int m1 = p.getInt(KEY_MASK_1, 0) | 1;
+        ed.putInt(KEY_MASK_1, m1);
+        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 1 && (m1 & 7) == 7) ed.putInt(KEY_STAGE, 2);
         ed.apply();
-        refreshAllSessionSurfaces(context);
+        refreshAllCaptureSurfaces(context);
     }
 
-    static void setSessionFolderAndSubDirect(Context context, String folder, String sub) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY_SESSION_FOLDER, folder == null ? "" : folder.trim())
-                .putString(KEY_SESSION_SUB, sub == null ? "" : sub.trim())
-                .apply();
-        refreshAllSessionSurfaces(context);
-    }
-
-    static void setSessionMetaParsed(Context context, String rawMeta) {
+    static void submitContent(Context context, String val, boolean append, boolean advanceIfAllDone) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String raw = rawMeta == null ? "" : rawMeta.trim();
-        if ("clear".equalsIgnoreCase(raw)) {
-            p.edit().putString(KEY_SESSION_CAT, "").putString(KEY_SESSION_TAG, "").apply();
-            refreshAllSessionSurfaces(context);
-            return;
+        String v = val == null ? "" : val.trim();
+        SharedPreferences.Editor ed = p.edit();
+        if (!isSkipToken(v)) {
+            if (append) {
+                String prev = p.getString(KEY_DRAFT_BODY, "").trim();
+                v = (!prev.isEmpty() && !v.isEmpty()) ? (prev + "\n\n" + v) : (v.isEmpty() ? prev : v);
+            }
+            ed.putString(KEY_DRAFT_BODY, v);
         }
-        String kind = p.getString(KEY_SESSION_KIND, "note");
-        boolean priv = p.getBoolean(KEY_SESSION_PRIVATE, false);
-        StringBuilder cats = new StringBuilder();
-        StringBuilder tags = new StringBuilder();
+        int m1 = p.getInt(KEY_MASK_1, 0) | 2;
+        ed.putInt(KEY_MASK_1, m1);
+        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 1 && (m1 & 7) == 7) ed.putInt(KEY_STAGE, 2);
+        ed.apply();
+        refreshAllCaptureSurfaces(context);
+    }
 
-        String[] parts = raw.split("[,|]+");
-        for (String part : parts) {
-            String tok = part.trim();
-            if (tok.isEmpty()) continue;
-            String low = tok.toLowerCase();
-            if ("note".equals(low) || "notes".equals(low)) { kind = "note"; continue; }
-            if ("article".equals(low) || "articles".equals(low)) { kind = "article"; continue; }
-            if ("file".equals(low) || "files".equals(low)) { kind = "file"; continue; }
-            if ("private".equals(low)) { priv = true; continue; }
-            if ("standard".equals(low)) { priv = false; continue; }
-            if (tok.startsWith("#")) {
-                String t = tok.substring(1).trim();
-                if (!t.isEmpty()) { if (tags.length() > 0) tags.append(", "); tags.append(t); }
-            } else if (low.startsWith("tag:") || low.startsWith("tags:")) {
-                String t = tok.substring(tok.indexOf(':') + 1).trim();
-                if (!t.isEmpty()) { if (tags.length() > 0) tags.append(", "); tags.append(t); }
-            } else if (low.startsWith("cat:") || low.startsWith("category:")) {
-                String c = tok.substring(tok.indexOf(':') + 1).trim();
-                if (!c.isEmpty()) { if (cats.length() > 0) cats.append(", "); cats.append(c); }
+    static void submitType(Context context, String rawType, boolean advanceIfAllDone) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String v = rawType == null ? "" : rawType.trim();
+        SharedPreferences.Editor ed = p.edit();
+        String cur = p.getString(KEY_DRAFT_KIND, "note");
+        if (!isSkipToken(v)) {
+            String low = v.toLowerCase();
+            if (low.contains("private")) ed.putBoolean(KEY_DRAFT_PRIVATE, true);
+            else if (low.contains("standard")) ed.putBoolean(KEY_DRAFT_PRIVATE, false);
+            ed.putString(KEY_DRAFT_KIND, parseKindToken(v, cur));
+        }
+        int m1 = p.getInt(KEY_MASK_1, 0) | 4;
+        ed.putInt(KEY_MASK_1, m1);
+        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 1 && (m1 & 7) == 7) ed.putInt(KEY_STAGE, 2);
+        ed.apply();
+        refreshAllCaptureSurfaces(context);
+    }
+
+    static void submitSubsection(Context context, String val, boolean advanceIfAllDone) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String v = val == null ? "" : val.trim();
+        SharedPreferences.Editor ed = p.edit();
+        if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_SUB, "");
+        else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_SUB, v);
+        int m2 = p.getInt(KEY_MASK_2, 0) | 1;
+        ed.putInt(KEY_MASK_2, m2);
+        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 2 && (m2 & 7) == 7) ed.putInt(KEY_STAGE, 3);
+        ed.apply();
+        refreshAllCaptureSurfaces(context);
+    }
+
+    static void submitFolder(Context context, String val, boolean advanceIfAllDone) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String v = val == null ? "" : val.trim();
+        SharedPreferences.Editor ed = p.edit();
+        if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_FOLDER, "");
+        else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_FOLDER, v);
+        int m2 = p.getInt(KEY_MASK_2, 0) | 2;
+        ed.putInt(KEY_MASK_2, m2);
+        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 2 && (m2 & 7) == 7) ed.putInt(KEY_STAGE, 3);
+        ed.apply();
+        refreshAllCaptureSurfaces(context);
+    }
+
+    static void submitCategory(Context context, String val, boolean advanceIfAllDone) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String v = val == null ? "" : val.trim();
+        SharedPreferences.Editor ed = p.edit();
+        if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_CAT, "");
+        else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_CAT, v);
+        int m2 = p.getInt(KEY_MASK_2, 0) | 4;
+        ed.putInt(KEY_MASK_2, m2);
+        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 2 && (m2 & 7) == 7) ed.putInt(KEY_STAGE, 3);
+        ed.apply();
+        refreshAllCaptureSurfaces(context);
+    }
+
+    static void submitTags(Context context, String val, boolean advanceIfAllDone) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String v = val == null ? "" : val.trim();
+        SharedPreferences.Editor ed = p.edit();
+        if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_TAGS, "");
+        else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_TAGS, v);
+        int m3 = p.getInt(KEY_MASK_3, 0) | 1;
+        ed.putInt(KEY_MASK_3, m3);
+        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 3 && (m3 & 3) == 3) ed.putInt(KEY_STAGE, 4);
+        ed.apply();
+        refreshAllCaptureSurfaces(context);
+    }
+
+    static String submitSetTarget(Context context, String rawCommand, boolean advanceIfAllDone) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String cmd = rawCommand == null ? "" : rawCommand.trim().toLowerCase();
+        String msg;
+        SharedPreferences.Editor ed = p.edit();
+        if ("clear".equals(cmd)) {
+            ed.remove(KEY_TARGET_FOLDER_ID).remove(KEY_TARGET_FOLDER_NAME)
+                    .remove(KEY_TARGET_SUBSEC_ID).remove(KEY_TARGET_SUBSEC_NAME)
+                    .remove(KEY_TARGET_CAT).remove(KEY_TARGET_TAG);
+            msg = "Cleared persistent target.";
+        } else if ("no".equals(cmd) || isSkipToken(cmd)) {
+            msg = "Keeping current target.";
+        } else {
+            String sFol = p.getString(KEY_DRAFT_FOLDER, "").trim();
+            String sSub = p.getString(KEY_DRAFT_SUB, "").trim();
+            String sCat = p.getString(KEY_DRAFT_CAT, "").trim();
+            String sTag = p.getString(KEY_DRAFT_TAGS, "").trim();
+            if (!sFol.isEmpty() || !sSub.isEmpty() || !sCat.isEmpty() || !sTag.isEmpty()) {
+                ed.putString(KEY_TARGET_FOLDER_ID, "").putString(KEY_TARGET_FOLDER_NAME, sFol)
+                        .putString(KEY_TARGET_SUBSEC_ID, "").putString(KEY_TARGET_SUBSEC_NAME, sSub)
+                        .putString(KEY_TARGET_CAT, sCat).putString(KEY_TARGET_TAG, sTag);
+                msg = "Target saved.";
             } else {
-                if (cats.length() > 0) cats.append(", ");
-                cats.append(tok);
+                msg = "Current target kept.";
             }
         }
-        SharedPreferences.Editor ed = p.edit()
-                .putString(KEY_SESSION_KIND, kind)
-                .putBoolean(KEY_SESSION_PRIVATE, priv);
-        if (cats.length() > 0) ed.putString(KEY_SESSION_CAT, cats.toString());
-        if (tags.length() > 0) ed.putString(KEY_SESSION_TAG, tags.toString());
+        int m3 = p.getInt(KEY_MASK_3, 0) | 2;
+        ed.putInt(KEY_MASK_3, m3);
+        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 3 && (m3 & 3) == 3) ed.putInt(KEY_STAGE, 4);
         ed.apply();
-        refreshAllSessionSurfaces(context);
+        refreshAllCaptureSurfaces(context);
+        return msg;
     }
 
-    static void setSessionMetaDirect(Context context, String kind, boolean isPrivate, String cat, String tag) {
+    static void updateFullWidgetDraft(Context context, String title, String body, String kind, boolean isPriv,
+                                      String sub, String folder, String cat, String tags) {
         String k = ("article".equals(kind) || "file".equals(kind)) ? kind : "note";
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY_SESSION_KIND, k)
-                .putBoolean(KEY_SESSION_PRIVATE, isPrivate)
-                .putString(KEY_SESSION_CAT, cat == null ? "" : cat.trim())
-                .putString(KEY_SESSION_TAG, tag == null ? "" : tag.trim())
+                .putString(KEY_DRAFT_TITLE, title == null ? "" : title.trim())
+                .putString(KEY_DRAFT_BODY, body == null ? "" : body.trim())
+                .putString(KEY_DRAFT_KIND, k)
+                .putBoolean(KEY_DRAFT_PRIVATE, isPriv)
+                .putString(KEY_DRAFT_SUB, sub == null ? "" : sub.trim())
+                .putString(KEY_DRAFT_FOLDER, folder == null ? "" : folder.trim())
+                .putString(KEY_DRAFT_CAT, cat == null ? "" : cat.trim())
+                .putString(KEY_DRAFT_TAGS, tags == null ? "" : tags.trim())
                 .apply();
-        refreshAllSessionSurfaces(context);
+        refreshAllCaptureSurfaces(context);
     }
 
-    static String cycleSessionKind(Context context) {
+    static String cycleDraftKind(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String cur = p.getString(KEY_SESSION_KIND, "note");
+        String cur = p.getString(KEY_DRAFT_KIND, "note");
         String next = "note".equals(cur) ? "article" : ("article".equals(cur) ? "file" : "note");
-        p.edit().putString(KEY_SESSION_KIND, next).apply();
-        refreshAllSessionSurfaces(context);
+        int m1 = p.getInt(KEY_MASK_1, 0) | 4;
+        SharedPreferences.Editor ed = p.edit().putString(KEY_DRAFT_KIND, next).putInt(KEY_MASK_1, m1);
+        if (p.getInt(KEY_STAGE, 1) == 1 && (m1 & 7) == 7) ed.putInt(KEY_STAGE, 2);
+        ed.apply();
+        refreshAllCaptureSurfaces(context);
         return next;
     }
 
     static String togglePinOrClearTarget(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String sFol = p.getString(KEY_SESSION_FOLDER, "").trim();
-        String sSub = p.getString(KEY_SESSION_SUB, "").trim();
-        String sCat = p.getString(KEY_SESSION_CAT, "").trim();
-        String sTag = p.getString(KEY_SESSION_TAG, "").trim();
+        String sFol = p.getString(KEY_DRAFT_FOLDER, "").trim();
+        String sSub = p.getString(KEY_DRAFT_SUB, "").trim();
+        String sCat = p.getString(KEY_DRAFT_CAT, "").trim();
+        String sTag = p.getString(KEY_DRAFT_TAGS, "").trim();
         if (!sFol.isEmpty() || !sSub.isEmpty() || !sCat.isEmpty() || !sTag.isEmpty()) {
-            p.edit()
-                    .putString(KEY_TARGET_FOLDER_ID, "")
-                    .putString(KEY_TARGET_FOLDER_NAME, sFol)
-                    .putString(KEY_TARGET_SUBSEC_ID, "")
-                    .putString(KEY_TARGET_SUBSEC_NAME, sSub)
-                    .putString(KEY_TARGET_CAT, sCat)
-                    .putString(KEY_TARGET_TAG, sTag)
+            p.edit().putString(KEY_TARGET_FOLDER_ID, "").putString(KEY_TARGET_FOLDER_NAME, sFol)
+                    .putString(KEY_TARGET_SUBSEC_ID, "").putString(KEY_TARGET_SUBSEC_NAME, sSub)
+                    .putString(KEY_TARGET_CAT, sCat).putString(KEY_TARGET_TAG, sTag)
                     .apply();
-            refreshAllSessionSurfaces(context);
-            return "Pinned Targets: " + formatTargetSummary(p);
+            refreshAllCaptureSurfaces(context);
+            return "Target saved: " + formatTargetSummary(p);
         }
         if (hasPinnedTarget(p)) {
             clearNotifTargets(context);
-            return "Cleared all Pinned Targets.";
+            return "Cleared targets.";
         }
-        return "Enter Folder / Subsection / Category / Tag first to pin a target.";
+        return "Enter Folder, Subsection, Category, or Tags first to set target.";
     }
 
-    static int resetSession(Context context) {
-        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        int nextSeq = Math.max(1, p.getInt(KEY_SESSION_SEQ, 1)) + 1;
-        p.edit()
-                .putInt(KEY_SESSION_SEQ, nextSeq)
-                .putString(KEY_SESSION_TITLE, "")
-                .putString(KEY_SESSION_BODY, "")
-                .putString(KEY_SESSION_KIND, "note")
-                .putBoolean(KEY_SESSION_PRIVATE, false)
-                .putString(KEY_SESSION_FOLDER, "")
-                .putString(KEY_SESSION_SUB, "")
-                .putString(KEY_SESSION_CAT, "")
-                .putString(KEY_SESSION_TAG, "")
+    static void resetAllCaptureInputs(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_STAGE, 1)
+                .putInt(KEY_MASK_1, 0)
+                .putInt(KEY_MASK_2, 0)
+                .putInt(KEY_MASK_3, 0)
+                .putString(KEY_DRAFT_TITLE, "")
+                .putString(KEY_DRAFT_BODY, "")
+                .putString(KEY_DRAFT_KIND, "note")
+                .putBoolean(KEY_DRAFT_PRIVATE, false)
+                .putString(KEY_DRAFT_SUB, "")
+                .putString(KEY_DRAFT_FOLDER, "")
+                .putString(KEY_DRAFT_CAT, "")
+                .putString(KEY_DRAFT_TAGS, "")
                 .apply();
-        refreshAllSessionSurfaces(context);
-        return nextSeq;
+        refreshAllCaptureSurfaces(context);
     }
 
-    static String commitSession(Context context) {
+    static String commitAndResetToStart(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String title = p.getString(KEY_SESSION_TITLE, "").trim();
-        String body = p.getString(KEY_SESSION_BODY, "").trim();
+        String title = p.getString(KEY_DRAFT_TITLE, "").trim();
+        String body = p.getString(KEY_DRAFT_BODY, "").trim();
         if (title.isEmpty() && body.isEmpty()) {
+            resetAllCaptureInputs(context);
             return null;
         }
-        String kind = p.getString(KEY_SESSION_KIND, "note");
+        String kind = p.getString(KEY_DRAFT_KIND, "note");
         if (!"article".equals(kind) && !"file".equals(kind)) kind = "note";
-        boolean isPriv = p.getBoolean(KEY_SESSION_PRIVATE, false);
+        boolean isPriv = p.getBoolean(KEY_DRAFT_PRIVATE, false);
 
-        String sFol = p.getString(KEY_SESSION_FOLDER, "").trim();
-        String sSub = p.getString(KEY_SESSION_SUB, "").trim();
-        String sCat = p.getString(KEY_SESSION_CAT, "").trim();
-        String sTag = p.getString(KEY_SESSION_TAG, "").trim();
+        String sFol = p.getString(KEY_DRAFT_FOLDER, "").trim();
+        String sSub = p.getString(KEY_DRAFT_SUB, "").trim();
+        String sCat = p.getString(KEY_DRAFT_CAT, "").trim();
+        String sTag = p.getString(KEY_DRAFT_TAGS, "").trim();
 
         String folId = sFol.isEmpty() ? p.getString(KEY_TARGET_FOLDER_ID, "") : "";
         String folNm = sFol.isEmpty() ? p.getString(KEY_TARGET_FOLDER_NAME, "") : sFol;
@@ -432,13 +490,13 @@ final class NoteNotificationHelper {
                     .apply();
         } catch (Exception ignored) { }
 
-        resetSession(context);
+        resetAllCaptureInputs(context);
         MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
         String kindLabel = "article".equals(kind) ? "Article" : ("file".equals(kind) ? "File" : "Note");
         return "Saved " + kindLabel + ": " + title;
     }
 
-    static void refreshAllSessionSurfaces(Context context) {
+    static void refreshAllCaptureSurfaces(Context context) {
         showQuickCapture(context);
         NotesWidgetStorage.updateAllWidgets(context);
     }
@@ -448,8 +506,8 @@ final class NoteNotificationHelper {
             NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
 
-            NotificationChannel quick = new NotificationChannel(CHANNEL_QUICK, "Session Capture Bar", NotificationManager.IMPORTANCE_DEFAULT);
-            quick.setDescription("Build & merge Notes, Articles & Files per notification shade session with Title, Content, Folder, Subsection, Category & Tag.");
+            NotificationChannel quick = new NotificationChannel(CHANNEL_QUICK, "Quick Capture", NotificationManager.IMPORTANCE_DEFAULT);
+            quick.setDescription("Step-by-step inline capture for Title, Content, Type, Subsection, Folder, Category, Tags, Targets & Done.");
             quick.setSound(null, null);
             quick.enableVibration(false);
             quick.setShowBadge(false);
@@ -470,148 +528,129 @@ final class NoteNotificationHelper {
     @SuppressWarnings("deprecation")
     static void showQuickCapture(Context context) {
         if (!isQuickEnabled(context) || NotesStealthManager.isWidgetsSuppressed(context)) {
-            cancelSessionNotifications(context);
+            cancelCaptureNotification(context);
             return;
         }
         ensureChannels(context);
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
+        nm.cancel(ID_LEGACY_CTRL); // Strictly 1 single notification tile!
 
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        int seq = Math.max(1, prefs.getInt(KEY_SESSION_SEQ, 1));
-        String sTitle = prefs.getString(KEY_SESSION_TITLE, "");
-        String sBody = prefs.getString(KEY_SESSION_BODY, "");
-        String sKind = prefs.getString(KEY_SESSION_KIND, "note");
-        boolean sPriv = prefs.getBoolean(KEY_SESSION_PRIVATE, false);
-        String sFol = prefs.getString(KEY_SESSION_FOLDER, "");
-        String sSub = prefs.getString(KEY_SESSION_SUB, "");
-        String sCat = prefs.getString(KEY_SESSION_CAT, "");
-        String sTag = prefs.getString(KEY_SESSION_TAG, "");
-        String pinnedTarget = formatTargetSummary(prefs);
+        int stage = prefs.getInt(KEY_STAGE, 1);
+        if (stage < 1 || stage > 4) stage = 1;
+        int m1 = prefs.getInt(KEY_MASK_1, 0);
+        int m2 = prefs.getInt(KEY_MASK_2, 0);
+        int m3 = prefs.getInt(KEY_MASK_3, 0);
 
-        String typeLabel = "article".equals(sKind) ? "Article" : ("file".equals(sKind) ? "File" : "Note");
-        String spaceLabel = sPriv ? "Private" : "Standard";
+        String dTitle = prefs.getString(KEY_DRAFT_TITLE, "");
+        String dBody = prefs.getString(KEY_DRAFT_BODY, "");
+        String dKind = prefs.getString(KEY_DRAFT_KIND, "note");
+        String dSub = prefs.getString(KEY_DRAFT_SUB, "");
+        String dFol = prefs.getString(KEY_DRAFT_FOLDER, "");
+        String dCat = prefs.getString(KEY_DRAFT_CAT, "");
+        String dTags = prefs.getString(KEY_DRAFT_TAGS, "");
+        String targetStr = formatTargetSummary(prefs);
 
-        // ---- Card 1 (ID_QUICK): Compose Session (Title + Content + Folder / Subsection) ----
-        String card1Title = "Session #" + seq + " · " + typeLabel + " (" + spaceLabel + ")"
-                + (sTitle.isEmpty() ? "" : (" — " + sTitle));
+        String typeLabel = "article".equals(dKind) ? "Article" : ("file".equals(dKind) ? "File" : "Note");
+        String titleBar = !dTitle.isEmpty()
+                ? (dTitle + " · " + typeLabel)
+                : (stage == 4 ? "Ready · Tap Done" : ("Notes · Step " + stage + "/4"));
 
-        StringBuilder card1Big = new StringBuilder();
-        card1Big.append("Title: ").append(sTitle.isEmpty() ? "(tap Title below)" : sTitle).append("\n");
-        if (!sFol.isEmpty() || !sSub.isEmpty()) {
-            card1Big.append("Session Location: ")
-                    .append(sFol.isEmpty() ? "Root" : ("Folder: " + sFol))
-                    .append(sSub.isEmpty() ? "" : (" · Subsection: " + sSub))
-                    .append("\n");
+        // Minimal, crystal-clear snippet of every recorded input so far
+        StringBuilder snippet = new StringBuilder();
+        if (!dTitle.isEmpty() || !dBody.isEmpty() || (m1 & 4) != 0) {
+            snippet.append("Title: ").append(dTitle.isEmpty() ? "-" : dTitle)
+                    .append(" · Type: ").append(typeLabel);
         }
-        card1Big.append("Content: ").append(sBody.isEmpty() ? "(tap Content below to write or merge text)" : sBody);
-        String card1Short = sBody.isEmpty()
-                ? (!sFol.isEmpty() || !sSub.isEmpty() ? ("Folder: " + sFol + " " + sSub) : "Inline session ready: enter Title, Content, Folder / Subsection")
-                : sBody;
+        if (!dBody.isEmpty()) {
+            if (snippet.length() > 0) snippet.append("\n");
+            snippet.append("Content: ").append(dBody.length() > 120 ? (dBody.substring(0, 120) + "...") : dBody);
+        }
+        if (!dSub.isEmpty() || !dFol.isEmpty() || !dCat.isEmpty() || !dTags.isEmpty()) {
+            if (snippet.length() > 0) snippet.append("\n");
+            StringBuilder mLine = new StringBuilder();
+            if (!dSub.isEmpty()) mLine.append("Subsection: ").append(dSub);
+            if (!dFol.isEmpty()) { if (mLine.length() > 0) mLine.append(" · "); mLine.append("Folder: ").append(dFol); }
+            if (!dCat.isEmpty()) { if (mLine.length() > 0) mLine.append(" · "); mLine.append("Category: ").append(dCat); }
+            if (!dTags.isEmpty()) { if (mLine.length() > 0) mLine.append(" · "); mLine.append("Tags: ").append(dTags); }
+            snippet.append(mLine);
+        }
+        if (!targetStr.isEmpty()) {
+            if (snippet.length() > 0) snippet.append("\n");
+            snippet.append("Target: ").append(targetStr);
+        }
+        if (snippet.length() == 0) {
+            snippet.append("Enter Title, Content & Type inline.");
+        }
+        String compactText = snippet.toString().replace("\n", " | ");
 
-        Intent openAppIntent = new Intent(context, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent openAppPi = PendingIntent.getActivity(context, 101, openAppIntent, immutableFlags());
+        PendingIntent repostPi = PendingIntent.getBroadcast(context, 102,
+                new Intent(context, NoteActionReceiver.class).setAction(ACTION_REPOST_QUICK), immutableFlags());
+        PendingIntent tapPi = PendingIntent.getBroadcast(context, 101,
+                new Intent(context, NoteActionReceiver.class).setAction(ACTION_REPOST_QUICK), immutableFlags());
 
-        Intent repostIntent = new Intent(context, NoteActionReceiver.class).setAction(ACTION_REPOST_QUICK);
-        PendingIntent repostPi = PendingIntent.getBroadcast(context, 102, repostIntent, immutableFlags());
-
-        Notification.Builder b1 = builderFor(context, CHANNEL_QUICK)
+        Notification.Builder b = builderFor(context, CHANNEL_QUICK)
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
-                .setContentTitle(card1Title)
-                .setContentText(card1Short)
-                .setStyle(new Notification.BigTextStyle().bigText(card1Big.toString()))
-                .setContentIntent(openAppPi)
+                .setContentTitle(titleBar)
+                .setContentText(compactText)
+                .setStyle(new Notification.BigTextStyle().bigText(snippet.toString()))
+                .setContentIntent(tapPi)
                 .setDeleteIntent(repostPi)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(false);
 
-        if (Build.VERSION.SDK_INT >= 20) {
-            b1.setGroup(GROUP_SESSION);
-            PendingIntent titlePi = PendingIntent.getBroadcast(context, 103,
-                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_QUICK_TITLE), mutableFlags());
-            RemoteInput titleRi = new RemoteInput.Builder(EXTRA_TITLE).setLabel("Session Title...").setAllowFreeFormInput(true).build();
-            b1.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_edit,
-                    sTitle.isEmpty() ? "Title" : "Edit Title", titlePi).addRemoteInput(titleRi).build());
-
-            PendingIntent bodyPi = PendingIntent.getBroadcast(context, 104,
-                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_SESSION_BODY), mutableFlags());
-            RemoteInput bodyRi = new RemoteInput.Builder(EXTRA_BODY).setLabel("Write / Append Content...").setAllowFreeFormInput(true).build();
-            b1.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_add,
-                    sBody.isEmpty() ? "Content" : "Append", bodyPi).addRemoteInput(bodyRi).build());
-
-            PendingIntent fsPi = PendingIntent.getBroadcast(context, 105,
-                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_SESSION_FOLDER_SUB), mutableFlags());
-            RemoteInput fsRi = new RemoteInput.Builder(EXTRA_FOLDER_SUB)
-                    .setLabel("Folder / Subsection (e.g. Work / Ideas)")
-                    .setAllowFreeFormInput(true).build();
-            b1.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_sort_by_size,
-                    "Folder / Subsection", fsPi).addRemoteInput(fsRi).build());
-        }
-        if (Build.VERSION.SDK_INT < 26) b1.setPriority(Notification.PRIORITY_DEFAULT);
+        if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_DEFAULT);
         if (Build.VERSION.SDK_INT >= 21) {
-            b1.setCategory(Notification.CATEGORY_SERVICE);
-            b1.setVisibility(Notification.VISIBILITY_PRIVATE);
+            b.setCategory(Notification.CATEGORY_SERVICE);
+            b.setVisibility(Notification.VISIBILITY_PRIVATE);
         }
-
-        // ---- Card 2 (ID_SESSION_CTRL): Type/Category/Tag + Pin Target + Save Session ----
-        boolean hasPin = hasPinnedTarget(prefs);
-        String targetLine = pinnedTarget.isEmpty() ? "Pinned Target: Default Notes Root" : ("Pinned Target: " + pinnedTarget);
-        StringBuilder metaBig = new StringBuilder();
-        metaBig.append(targetLine).append("\n");
-        metaBig.append("Type: ").append(typeLabel).append(" · Space: ").append(spaceLabel);
-        if (!sCat.isEmpty()) metaBig.append(" · Category: ").append(sCat);
-        if (!sTag.isEmpty()) metaBig.append(" · Tag: #").append(sTag);
-        metaBig.append("\nTap card to start a fresh blank session anytime.");
-
-        PendingIntent newSessPi = PendingIntent.getBroadcast(context, 106,
-                new Intent(context, NoteActionReceiver.class).setAction(ACTION_NEW_SESSION), immutableFlags());
-
-        Notification.Builder b2 = builderFor(context, CHANNEL_QUICK)
-                .setSmallIcon(android.R.drawable.ic_menu_save)
-                .setContentTitle("Session Controls · " + typeLabel + (hasPin ? " (Targeted)" : ""))
-                .setContentText(targetLine)
-                .setStyle(new Notification.BigTextStyle().bigText(metaBig.toString()))
-                .setContentIntent(newSessPi)
-                .setDeleteIntent(repostPi)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setAutoCancel(false);
 
         if (Build.VERSION.SDK_INT >= 20) {
-            b2.setGroup(GROUP_SESSION);
-            PendingIntent metaPi = PendingIntent.getBroadcast(context, 107,
-                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_SESSION_META), mutableFlags());
-            RemoteInput metaRi = new RemoteInput.Builder(EXTRA_META)
-                    .setLabel("note|article|file, Category, #Tag")
-                    .setAllowFreeFormInput(true).build();
-            b2.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_manage,
-                    "Category / Tag / Type", metaPi).addRemoteInput(metaRi).build());
-
-            PendingIntent pinTgtPi = PendingIntent.getBroadcast(context, 108,
-                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_TOGGLE_TARGET), immutableFlags());
-            String tgtBtnLabel = (!sFol.isEmpty() || !sSub.isEmpty() || !sCat.isEmpty() || !sTag.isEmpty())
-                    ? "Pin Target"
-                    : (hasPin ? "Clear Target" : "Set Target");
-            b2.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_mylocation,
-                    tgtBtnLabel, pinTgtPi).build());
-
-            PendingIntent saveSessPi = PendingIntent.getBroadcast(context, 109,
-                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_SAVE_SESSION), immutableFlags());
-            b2.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_save,
-                    "Save Session", saveSessPi).build());
-        }
-        if (Build.VERSION.SDK_INT < 26) b2.setPriority(Notification.PRIORITY_DEFAULT);
-        if (Build.VERSION.SDK_INT >= 21) {
-            b2.setCategory(Notification.CATEGORY_SERVICE);
-            b2.setVisibility(Notification.VISIBILITY_PRIVATE);
+            if (stage == 1) {
+                addRiAction(b, context, 111, ACTION_STAGE_TITLE,
+                        (m1 & 1) != 0 ? "Title ✓" : "Title", "Enter Title (or - to skip)...");
+                addRiAction(b, context, 112, ACTION_STAGE_CONTENT,
+                        (m1 & 2) != 0 ? "Content ✓" : "Content", "Enter Content (or - to skip)...");
+                addRiAction(b, context, 113, ACTION_STAGE_TYPE,
+                        (m1 & 4) != 0 ? "Type ✓" : "Type", "Type Note, Article, or File...");
+            } else if (stage == 2) {
+                addRiAction(b, context, 121, ACTION_STAGE_SUB,
+                        (m2 & 1) != 0 ? "Subsection ✓" : "Subsection", "Subsection name or # (or - to skip)...");
+                addRiAction(b, context, 122, ACTION_STAGE_FOLDER,
+                        (m2 & 2) != 0 ? "Folder ✓" : "Folder", "Folder name or # (or - to skip)...");
+                addRiAction(b, context, 123, ACTION_STAGE_CAT,
+                        (m2 & 4) != 0 ? "Category ✓" : "Category", "Category name (or - to skip)...");
+            } else if (stage == 3) {
+                addRiAction(b, context, 131, ACTION_STAGE_TAGS,
+                        (m3 & 1) != 0 ? "Tags ✓" : "Tags", "Tags (a, b) or - to skip...");
+                addRiAction(b, context, 132, ACTION_STAGE_SET_TARGET,
+                        (m3 & 2) != 0 ? "Set Target ✓" : "Set Target", "Type yes (pin), no (once), or clear");
+                PendingIntent rstPi = PendingIntent.getBroadcast(context, 133,
+                        new Intent(context, NoteActionReceiver.class).setAction(ACTION_STAGE_RESET), immutableFlags());
+                b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_revert, "Reset", rstPi).build());
+            } else {
+                // Stage 4: ONLY ONE option: Done
+                PendingIntent donePi = PendingIntent.getBroadcast(context, 141,
+                        new Intent(context, NoteActionReceiver.class).setAction(ACTION_STAGE_DONE), immutableFlags());
+                b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_save, "Done", donePi).build());
+            }
         }
 
         try {
-            nm.notify(ID_QUICK, b1.build());
-            nm.notify(ID_SESSION_CTRL, b2.build());
+            nm.notify(ID_QUICK, b.build());
         } catch (SecurityException ignored) { }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void addRiAction(Notification.Builder b, Context ctx, int req, String action,
+                                    String btnLabel, String hint) {
+        if (Build.VERSION.SDK_INT < 20) return;
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, req,
+                new Intent(ctx, NoteActionReceiver.class).setAction(action), mutableFlags());
+        RemoteInput ri = new RemoteInput.Builder(EXTRA_INPUT).setLabel(hint).setAllowFreeFormInput(true).build();
+        b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_edit, btnLabel, pi).addRemoteInput(ri).build());
     }
 
     @SuppressWarnings("deprecation")
@@ -698,7 +737,7 @@ final class NoteNotificationHelper {
         prefs.edit().putStringSet(KEY_ACTIVE_PIN_IDS, nextIds).apply();
     }
 
-    // ---- Scheduled Date/Time Reminders (All Sections: Standard & Private) ----
+    // ---- Scheduled Date/Time Reminders ----
 
     static void scheduleReminder(Context context, String itemId, String title, String body,
                                  String kind, boolean isPrivate, long triggerAtMs) {

@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.unique.select.notes"
-    android:versionCode="45"
-    android:versionName="2.8.9">
+    android:versionCode="46"
+    android:versionName="2.9.0">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="37" />
 
@@ -78,6 +78,8 @@
         <activity
             android:name=".WidgetQuickActivity"
             android:theme="@style/Theme.Notes.WidgetOverlay"
+            android:taskAffinity="com.unique.select.notes.widget"
+            android:launchMode="singleTop"
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
@@ -125,10 +127,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- Resizable Home Screen Session Capture Widget (auto-disabled when disguised or hidden) -->
+        <!-- Single Resizable Home Screen Widget (auto-disabled when disguised or hidden) -->
         <receiver
             android:name=".NotesSessionWidgetProvider"
-            android:label="Notes · Session Capture"
+            android:label="Notes"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

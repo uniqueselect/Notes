@@ -40,10 +40,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lightweight Foreground Bridge Activity for:
- * 1) Notification Share actions ("share_direct", required by Android 10-17 background launch restrictions)
- * 2) Resizable Home Screen Widget quick text/clipboard entry aligned 1:1 with Notification Session fields
- *    (respecting App Lock Biometric/PIN/Password and scaling multi-line input height to resized widget dimensions).
+ * Full-Size In-Place Expandable Widget Canvas rendered directly over the Home Screen
+ * (isolated taskAffinity, zero redirect or link into the main app) PLUS BAL-safe Notification Share.
+ * Mirrors every Notification Bar capability with spacious in-place typing, pasting & moving:
+ *   Title, Content (+ Paste Clipboard), Type (Note/Article/File), Space (Standard/Private),
+ *   Subsection, Folder, Category, Tags, Set Target, Clear Target, Reset, and Done.
  */
 public final class WidgetQuickActivity extends Activity {
     private static final String LOCK_PREFS = "unique_select_locks";
@@ -52,10 +53,7 @@ public final class WidgetQuickActivity extends Activity {
     private LinearLayout cardRoot;
     private boolean unlocked = false;
     private volatile boolean bioBusy = false;
-    private boolean autoPasteDone = false;
-
-    private String mode = "session_body"; // share_direct | paste_clip | session_title | session_body | session_folder_sub | session_meta
-    private int widgetHeightDp = 180;
+    private String focusTarget = "full_canvas";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,31 +70,32 @@ public final class WidgetQuickActivity extends Activity {
             return;
         }
 
-        resolveMode(initIntent);
+        if (initIntent != null && initIntent.getStringExtra("native_action") != null) {
+            focusTarget = initIntent.getStringExtra("native_action");
+        }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        int pad = dp(12);
+        int pad = dp(10);
         scroll.setPadding(pad, pad, pad, pad);
 
         cardRoot = new LinearLayout(this);
         cardRoot.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#F20B1728"));
-        bg.setCornerRadius(dp(16));
+        bg.setColor(Color.parseColor("#F50B1728"));
+        bg.setCornerRadius(dp(18));
         bg.setStroke(dp(1), Color.parseColor("#6638BDF8"));
         cardRoot.setBackground(bg);
-        cardRoot.setPadding(dp(14), dp(12), dp(14), dp(12));
+        cardRoot.setPadding(dp(12), dp(12), dp(12), dp(12));
 
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.gravity = Gravity.CENTER_VERTICAL;
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         scroll.addView(cardRoot, cardLp);
         setContentView(scroll);
 
         if (getWindow() != null) {
-            getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
 
         if (isLockRequired()) {
@@ -107,25 +106,7 @@ public final class WidgetQuickActivity extends Activity {
             }
         } else {
             unlocked = true;
-            if (!"paste_clip".equals(mode)) renderFieldInput();
-        }
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && unlocked && "paste_clip".equals(mode) && !autoPasteDone) {
-            autoPasteDone = true;
-            String clip = readClipboardText();
-            if (clip.isEmpty()) {
-                Toast.makeText(this, "Clipboard is empty.", Toast.LENGTH_SHORT).show();
-                mode = "session_body";
-                renderFieldInput();
-            } else {
-                NoteNotificationHelper.setSessionBody(this, clip, true);
-                Toast.makeText(this, "Pasted clipboard into Session.", Toast.LENGTH_SHORT).show();
-                finish();
-            }
+            renderExpandedWidget();
         }
     }
 
@@ -133,14 +114,15 @@ public final class WidgetQuickActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        autoPasteDone = false;
         if (intent != null && "share_direct".equals(intent.getStringExtra("native_action"))) {
             handleDirectShare(intent);
             finish();
             return;
         }
-        resolveMode(intent);
-        if (unlocked && !"paste_clip".equals(mode)) renderFieldInput();
+        if (intent != null && intent.getStringExtra("native_action") != null) {
+            focusTarget = intent.getStringExtra("native_action");
+        }
+        if (unlocked) renderExpandedWidget();
     }
 
     private void handleDirectShare(Intent in) {
@@ -156,18 +138,6 @@ public final class WidgetQuickActivity extends Activity {
                     .putExtra(Intent.EXTRA_SUBJECT, stTitle == null ? "Notes" : stTitle)
                     .putExtra(Intent.EXTRA_TEXT, stText);
             try { startActivity(Intent.createChooser(send, "Share Note")); } catch (Exception ignored) { }
-        }
-    }
-
-    private void resolveMode(Intent in) {
-        if (in == null) return;
-        String na = in.getStringExtra("native_action");
-        widgetHeightDp = in.getIntExtra("widget_height_dp", 180);
-        if ("session_title".equals(na) || "session_body".equals(na) || "session_folder_sub".equals(na)
-                || "session_meta".equals(na) || "paste_clip".equals(na)) {
-            mode = na;
-        } else {
-            mode = "session_body";
         }
     }
 
@@ -195,20 +165,21 @@ public final class WidgetQuickActivity extends Activity {
         boolean hasPass = lp.contains("sec_app_password_hash");
         boolean isPassMode = "password".equals(method) || (!hasPin && hasPass);
 
-        cardRoot.addView(headerBar("Session Widget Locked"));
+        cardRoot.addView(headerBar("Widget Locked"));
+        LinearLayout blk = makeBlockCard("AUTHENTICATION", "REQUIRED");
         TextView hint = new TextView(this);
-        hint.setText("Authenticate to modify or paste into this capture session.");
+        hint.setText("Authenticate to write, organize, or save inside this Home Widget.");
         hint.setTextColor(Color.parseColor("#CBD5E1"));
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         hint.setPadding(0, 0, 0, dp(8));
-        cardRoot.addView(hint);
+        blk.addView(hint);
 
         if (hasPin || hasPass) {
             final EditText secretInput = makeInput(isPassMode ? "Enter App Lock Password..." : "Enter App Lock PIN...", false);
             secretInput.setInputType(isPassMode
                     ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
                     : (InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD));
-            cardRoot.addView(secretInput);
+            blk.addView(secretInput);
 
             LinearLayout row = rowLayout(0);
             row.setPadding(0, dp(8), 0, 0);
@@ -218,12 +189,8 @@ public final class WidgetQuickActivity extends Activity {
                     String attempt = secretInput.getText().toString();
                     boolean ok = NotesBridge.verifySecretStatic(WidgetQuickActivity.this, "app", isPassMode ? "password" : "pin", attempt)
                             || NotesBridge.verifySecretStatic(WidgetQuickActivity.this, "app", isPassMode ? "pin" : "password", attempt);
-                    if (ok) {
-                        unlocked = true;
-                        if (!"paste_clip".equals(mode)) renderFieldInput();
-                    } else {
-                        Toast.makeText(WidgetQuickActivity.this, "Incorrect credential.", Toast.LENGTH_SHORT).show();
-                    }
+                    if (ok) { unlocked = true; renderExpandedWidget(); }
+                    else Toast.makeText(WidgetQuickActivity.this, "Incorrect credential.", Toast.LENGTH_SHORT).show();
                 }
             });
             row.addView(verifyBtn, weightLp(1, 0));
@@ -234,17 +201,19 @@ public final class WidgetQuickActivity extends Activity {
                 });
                 row.addView(bioBtn, weightLp(1, dp(8)));
             }
-            cardRoot.addView(row);
+            blk.addView(row);
         } else if (useBio) {
             Button bioBtn = makeActionButton("Unlock with Biometric", true);
             bioBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { launchBiometricGate(); }
             });
-            cardRoot.addView(bioBtn);
+            blk.addView(bioBtn);
         } else {
             unlocked = true;
-            if (!"paste_clip".equals(mode)) renderFieldInput();
+            renderExpandedWidget();
+            return;
         }
+        cardRoot.addView(blk);
     }
 
     @SuppressWarnings("deprecation")
@@ -253,8 +222,8 @@ public final class WidgetQuickActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 28) {
             try {
                 BiometricPrompt.Builder b = new BiometricPrompt.Builder(this)
-                        .setTitle("Unlock Session Capture")
-                        .setSubtitle("Verify to write or paste into Session");
+                        .setTitle("Unlock Notes Widget")
+                        .setSubtitle("Verify credential to compose in widget");
                 if (Build.VERSION.SDK_INT >= 30) {
                     BiometricManager bm = (BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
                     boolean ready = bm != null && bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG
@@ -279,9 +248,7 @@ public final class WidgetQuickActivity extends Activity {
                         bioBusy = false;
                         unlocked = true;
                         runOnUiThread(new Runnable() {
-                            @Override public void run() {
-                                if (!"paste_clip".equals(mode)) renderFieldInput();
-                            }
+                            @Override public void run() { renderExpandedWidget(); }
                         });
                     }
                     @Override public void onAuthenticationError(int errorCode, CharSequence errString) {
@@ -295,7 +262,7 @@ public final class WidgetQuickActivity extends Activity {
             try {
                 KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
                 if (km != null && km.isKeyguardSecure()) {
-                    Intent in = km.createConfirmDeviceCredentialIntent("Unlock Session Capture", "Verify device credential");
+                    Intent in = km.createConfirmDeviceCredentialIntent("Unlock Notes Widget", "Verify device credential");
                     if (in != null) startActivityForResult(in, REQ_CRED);
                 }
             } catch (Exception ignored) { }
@@ -307,238 +274,250 @@ public final class WidgetQuickActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_CRED && resultCode == RESULT_OK) {
             unlocked = true;
-            if (!"paste_clip".equals(mode)) renderFieldInput();
+            renderExpandedWidget();
         }
     }
 
-    private void renderFieldInput() {
+    private void renderExpandedWidget() {
         cardRoot.removeAllViews();
-        final JSONObject sess = NoteNotificationHelper.getSessionState(this);
-        int seq = sess.optInt("sessionNum", 1);
+        final JSONObject d = NoteNotificationHelper.getDraftState(this);
+        final SharedPreferences prefs = getSharedPreferences(NoteNotificationHelper.PREFS, Context.MODE_PRIVATE);
 
-        if ("session_title".equals(mode)) {
-            cardRoot.addView(headerBar("Session #" + seq + " · Title"));
-            final EditText titleInp = makeInput("Enter Title for this session...", false);
-            titleInp.setText(sess.optString("title", ""));
-            cardRoot.addView(titleInp);
+        final String[] kindHolder = new String[]{d.optString("kind", "note")};
+        final boolean[] privHolder = new boolean[]{d.optBoolean("isPrivate", false)};
 
-            LinearLayout btns = rowLayout(0);
-            btns.setPadding(0, dp(10), 0, 0);
-            Button pasteBtn = makeActionButton("Paste Title", false);
-            pasteBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    String clip = readClipboardText();
-                    if (!clip.isEmpty()) titleInp.setText(clip);
-                }
-            });
-            btns.addView(pasteBtn, weightLp(1, 0));
+        cardRoot.addView(headerBar("Notes · Expanded Widget Workspace"));
 
-            Button okBtn = makeActionButton("Update Session", true);
-            okBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    NoteNotificationHelper.setSessionTitle(WidgetQuickActivity.this, titleInp.getText().toString());
-                    finish();
-                }
-            });
-            btns.addView(okBtn, weightLp(1, dp(8)));
-            cardRoot.addView(btns);
-            return;
-        }
-
-        if ("session_folder_sub".equals(mode)) {
-            cardRoot.addView(headerBar("Session #" + seq + " · Folder & Subsection"));
-            JSONObject snap = NotesWidgetStorage.getSnapshot(this);
-
-            final List<String> folNames = new ArrayList<>();
-            folNames.add("Existing Folders (optional)...");
-            JSONArray fArr = snap.optJSONArray("folders");
-            if (fArr != null) {
-                for (int i = 0; i < fArr.length(); i++) {
-                    JSONObject fo = fArr.optJSONObject(i);
-                    if (fo != null) folNames.add(fo.optString("title", "Folder"));
-                }
-            }
-            final List<String> subNames = new ArrayList<>();
-            subNames.add("Existing Subsections (optional)...");
-            JSONArray sArr = snap.optJSONArray("subsections");
-            if (sArr != null) {
-                for (int i = 0; i < sArr.length(); i++) {
-                    JSONObject so = sArr.optJSONObject(i);
-                    if (so != null) subNames.add(so.optString("name", "Subsection"));
-                }
-            }
-
-            final Spinner fSp = makeSpinner(folNames);
-            final Spinner sSp = makeSpinner(subNames);
-            final EditText folInp = makeInput("Folder name or #number (blank = Root)...", false);
-            folInp.setText(sess.optString("folder", ""));
-            final EditText subInp = makeInput("Subsection name or #number (blank = Root)...", false);
-            subInp.setText(sess.optString("sub", ""));
-
-            fSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-                @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                    if (pos > 0) folInp.setText(folNames.get(pos));
-                }
-                @Override public void onNothingSelected(AdapterView<?> p) { }
-            });
-            sSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-                @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                    if (pos > 0) subInp.setText(subNames.get(pos));
-                }
-                @Override public void onNothingSelected(AdapterView<?> p) { }
-            });
-
-            cardRoot.addView(fSp);
-            folInp.setLayoutParams(topMarginLp(dp(5)));
-            cardRoot.addView(folInp);
-            LinearLayout spWrap = new LinearLayout(this);
-            spWrap.setOrientation(LinearLayout.VERTICAL);
-            spWrap.setPadding(0, dp(8), 0, 0);
-            spWrap.addView(sSp);
-            subInp.setLayoutParams(topMarginLp(dp(5)));
-            spWrap.addView(subInp);
-            cardRoot.addView(spWrap);
-
-            LinearLayout btns = rowLayout(0);
-            btns.setPadding(0, dp(10), 0, 0);
-            Button pinBtn = makeActionButton("Pin As Target", false);
-            pinBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    NoteNotificationHelper.setSessionFolderAndSubDirect(WidgetQuickActivity.this,
-                            folInp.getText().toString(), subInp.getText().toString());
-                    String msg = NoteNotificationHelper.togglePinOrClearTarget(WidgetQuickActivity.this);
-                    Toast.makeText(WidgetQuickActivity.this, msg, Toast.LENGTH_SHORT).show();
-                    finish();
-                }
-            });
-            btns.addView(pinBtn, weightLp(1, 0));
-
-            Button okBtn = makeActionButton("Set For Session", true);
-            okBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    NoteNotificationHelper.setSessionFolderAndSubDirect(WidgetQuickActivity.this,
-                            folInp.getText().toString(), subInp.getText().toString());
-                    finish();
-                }
-            });
-            btns.addView(okBtn, weightLp(1, dp(8)));
-            cardRoot.addView(btns);
-            return;
-        }
-
-        if ("session_meta".equals(mode)) {
-            cardRoot.addView(headerBar("Session #" + seq + " · Type, Category & Tag"));
-            final String[] kindHolder = new String[]{sess.optString("kind", "note")};
-            final boolean[] privHolder = new boolean[]{sess.optBoolean("isPrivate", false)};
-
-            final LinearLayout typeRow = rowLayout(dp(6));
-            final TextView bNote = makeChoicePill("Note", "note".equals(kindHolder[0]));
-            final TextView bArt = makeChoicePill("Article", "article".equals(kindHolder[0]));
-            final TextView bFile = makeChoicePill("File", "file".equals(kindHolder[0]));
-            View.OnClickListener kClk = new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    kindHolder[0] = (v == bArt) ? "article" : (v == bFile ? "file" : "note");
-                    styleChoicePill(bNote, "note".equals(kindHolder[0]));
-                    styleChoicePill(bArt, "article".equals(kindHolder[0]));
-                    styleChoicePill(bFile, "file".equals(kindHolder[0]));
-                }
-            };
-            bNote.setOnClickListener(kClk); bArt.setOnClickListener(kClk); bFile.setOnClickListener(kClk);
-            typeRow.addView(bNote, weightLp(1, 0));
-            typeRow.addView(bArt, weightLp(1, dp(6)));
-            typeRow.addView(bFile, weightLp(1, dp(6)));
-            cardRoot.addView(typeRow);
-
-            final LinearLayout spaceRow = rowLayout(dp(8));
-            final TextView bStd = makeChoicePill("Standard Space", !privHolder[0]);
-            final TextView bPriv = makeChoicePill("Private Space", privHolder[0]);
-            bStd.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    privHolder[0] = false;
-                    styleChoicePill(bStd, true); styleChoicePill(bPriv, false);
-                }
-            });
-            bPriv.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    privHolder[0] = true;
-                    styleChoicePill(bStd, false); styleChoicePill(bPriv, true);
-                }
-            });
-            spaceRow.addView(bStd, weightLp(1, 0));
-            spaceRow.addView(bPriv, weightLp(1, dp(8)));
-            cardRoot.addView(spaceRow);
-
-            final EditText catInp = makeInput("Category (optional)...", false);
-            catInp.setText(sess.optString("cat", ""));
-            final EditText tagInp = makeInput("Tags (optional, comma separated)...", false);
-            tagInp.setText(sess.optString("tag", ""));
-            cardRoot.addView(catInp);
-            tagInp.setLayoutParams(topMarginLp(dp(6)));
-            cardRoot.addView(tagInp);
-
-            LinearLayout btns = rowLayout(0);
-            btns.setPadding(0, dp(10), 0, 0);
-            Button applyBtn = makeActionButton("Apply to Session", true);
-            applyBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    NoteNotificationHelper.setSessionMetaDirect(WidgetQuickActivity.this,
-                            kindHolder[0], privHolder[0], catInp.getText().toString(), tagInp.getText().toString());
-                    finish();
-                }
-            });
-            btns.addView(applyBtn, weightLp(1, 0));
-            cardRoot.addView(btns);
-            return;
-        }
-
-        // Default: "session_body" — scales writing / pasting canvas based on widget height!
-        cardRoot.addView(headerBar("Session #" + seq + " · Write or Paste Content"));
-        int minLines = widgetHeightDp >= 280 ? 12 : (widgetHeightDp >= 200 ? 8 : 5);
-        int maxLines = widgetHeightDp >= 280 ? 22 : (widgetHeightDp >= 200 ? 15 : 10);
-
-        final EditText bodyInp = makeInput("Write or paste content for this session...", true);
-        bodyInp.setMinLines(minLines);
-        bodyInp.setMaxLines(maxLines);
-        String curBody = sess.optString("body", "");
-        bodyInp.setText(curBody);
-        bodyInp.setSelection(curBody.length());
-        cardRoot.addView(bodyInp);
-
-        LinearLayout row1 = rowLayout(dp(6));
-        row1.setPadding(0, dp(8), 0, 0);
-        Button pasteBtn = makeActionButton("Append Clipboard", false);
-        pasteBtn.setOnClickListener(new View.OnClickListener() {
+        // ---- Block 1: Type (Note / Article / File) + Space (Standard / Private) ----
+        LinearLayout typeBlk = makeBlockCard("ITEM TYPE & SPACE", kindHolder[0].toUpperCase());
+        LinearLayout typeRow = rowLayout(dp(6));
+        final TextView bNote = makeChoicePill("Note", "note".equals(kindHolder[0]));
+        final TextView bArt = makeChoicePill("Article", "article".equals(kindHolder[0]));
+        final TextView bFile = makeChoicePill("File", "file".equals(kindHolder[0]));
+        View.OnClickListener kClk = new View.OnClickListener() {
             @Override public void onClick(View v) {
-                String clip = readClipboardText();
-                if (clip.isEmpty()) { Toast.makeText(WidgetQuickActivity.this, "Clipboard is empty.", Toast.LENGTH_SHORT).show(); return; }
+                kindHolder[0] = (v == bArt) ? "article" : (v == bFile ? "file" : "note");
+                styleChoicePill(bNote, "note".equals(kindHolder[0]));
+                styleChoicePill(bArt, "article".equals(kindHolder[0]));
+                styleChoicePill(bFile, "file".equals(kindHolder[0]));
+            }
+        };
+        bNote.setOnClickListener(kClk); bArt.setOnClickListener(kClk); bFile.setOnClickListener(kClk);
+        typeRow.addView(bNote, weightLp(1, 0));
+        typeRow.addView(bArt, weightLp(1, dp(6)));
+        typeRow.addView(bFile, weightLp(1, dp(6)));
+        typeBlk.addView(typeRow);
+
+        LinearLayout spRow = rowLayout(0);
+        final TextView bStd = makeChoicePill("Standard Space", !privHolder[0]);
+        final TextView bPriv = makeChoicePill("Private Space", privHolder[0]);
+        bStd.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { privHolder[0] = false; styleChoicePill(bStd, true); styleChoicePill(bPriv, false); }
+        });
+        bPriv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { privHolder[0] = true; styleChoicePill(bStd, false); styleChoicePill(bPriv, true); }
+        });
+        spRow.addView(bStd, weightLp(1, 0));
+        spRow.addView(bPriv, weightLp(1, dp(8)));
+        typeBlk.addView(spRow);
+        cardRoot.addView(typeBlk);
+
+        // ---- Block 2: Title & Spacious Writing / Pasting Canvas ----
+        LinearLayout writeBlk = makeBlockCard("TITLE & CONTENT", "IN-WIDGET EDITOR");
+        final EditText titleInp = makeInput("Title (or file name)...", false);
+        titleInp.setText(d.optString("title", ""));
+
+        final EditText bodyInp = makeInput("Write or paste full content directly inside widget...", true);
+        bodyInp.setMinLines(8);
+        bodyInp.setMaxLines(24);
+        bodyInp.setText(d.optString("body", ""));
+
+        LinearLayout titleRow = rowLayout(dp(6));
+        titleRow.addView(titleInp, weightLp(1, 0));
+        Button pasteTitleBtn = makeSmallBtn("Paste");
+        pasteTitleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String c = readClipboardText();
+                if (!c.isEmpty()) titleInp.setText(c);
+                else Toast.makeText(WidgetQuickActivity.this, "Clipboard is empty.", Toast.LENGTH_SHORT).show();
+            }
+        });
+        titleRow.addView(pasteTitleBtn, wrapLp(dp(6)));
+        writeBlk.addView(titleRow);
+
+        writeBlk.addView(bodyInp);
+
+        LinearLayout bodyTools = rowLayout(0);
+        bodyTools.setPadding(0, dp(6), 0, 0);
+        Button pasteBodyBtn = makeActionButton("Paste Clipboard to Content", false);
+        pasteBodyBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String c = readClipboardText();
+                if (c.isEmpty()) { Toast.makeText(WidgetQuickActivity.this, "Clipboard is empty.", Toast.LENGTH_SHORT).show(); return; }
                 String prev = bodyInp.getText().toString().trim();
-                String next = prev.isEmpty() ? clip : (prev + "\n\n" + clip);
+                String next = prev.isEmpty() ? c : (prev + "\n\n" + c);
                 bodyInp.setText(next);
                 bodyInp.setSelection(next.length());
             }
         });
-        row1.addView(pasteBtn, weightLp(1, 0));
+        bodyTools.addView(pasteBodyBtn, weightLp(1, 0));
+        writeBlk.addView(bodyTools);
+        cardRoot.addView(writeBlk);
 
-        Button updBtn = makeActionButton("Update Session", false);
-        updBtn.setOnClickListener(new View.OnClickListener() {
+        // ---- Block 3: Subsection, Folder, Category & Tags (Pick Existing OR Type New) ----
+        JSONObject snap = NotesWidgetStorage.getSnapshot(this);
+        final List<String> subList = new ArrayList<>(); subList.add("Existing Subsection (Root)...");
+        JSONArray sArr = snap.optJSONArray("subsections");
+        if (sArr != null) for (int i = 0; i < sArr.length(); i++) {
+            JSONObject o = sArr.optJSONObject(i);
+            if (o != null) subList.add(o.optString("name", "Subsection"));
+        }
+
+        final List<String> folList = new ArrayList<>(); folList.add("Existing Folder (Root)...");
+        JSONArray fArr = snap.optJSONArray("folders");
+        if (fArr != null) for (int i = 0; i < fArr.length(); i++) {
+            JSONObject o = fArr.optJSONObject(i);
+            if (o != null) folList.add(o.optString("title", "Folder"));
+        }
+
+        final List<String> catList = new ArrayList<>(); catList.add("Existing Category...");
+        JSONArray cArr = snap.optJSONArray("categories");
+        if (cArr != null) for (int i = 0; i < cArr.length(); i++) {
+            JSONObject o = cArr.optJSONObject(i);
+            if (o != null) {
+                String cn = o.optString("name", o.optString("title", ""));
+                if (!cn.isEmpty()) catList.add(cn);
+            }
+        }
+
+        final List<String> tagList = new ArrayList<>(); tagList.add("Existing Tags...");
+        JSONArray tArr = snap.optJSONArray("tags");
+        if (tArr != null) for (int i = 0; i < tArr.length(); i++) {
+            JSONObject o = tArr.optJSONObject(i);
+            if (o != null) {
+                String tn = o.optString("name", o.optString("title", ""));
+                if (!tn.isEmpty()) tagList.add(tn);
+            }
+        }
+
+        final EditText subInp = makeInput("Subsection (type or pick existing)...", false); subInp.setText(d.optString("sub", ""));
+        final EditText folInp = makeInput("Folder (type or pick existing)...", false); folInp.setText(d.optString("folder", ""));
+        final EditText catInp = makeInput("Category (type or pick existing)...", false); catInp.setText(d.optString("cat", ""));
+        final EditText tagInp = makeInput("Tags (comma separated)...", false); tagInp.setText(d.optString("tags", ""));
+
+        final Spinner sSp = makeSpinner(subList);
+        final Spinner fSp = makeSpinner(folList);
+        final Spinner cSp = makeSpinner(catList);
+        final Spinner tSp = makeSpinner(tagList);
+
+        sSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { if (pos > 0) subInp.setText(subList.get(pos)); }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        });
+        fSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { if (pos > 0) folInp.setText(folList.get(pos)); }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        });
+        cSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { if (pos > 0) catInp.setText(catList.get(pos)); }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        });
+        tSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                if (pos > 0) {
+                    String pk = tagList.get(pos), cur = tagInp.getText().toString().trim();
+                    if (cur.isEmpty()) tagInp.setText(pk);
+                    else if (!cur.toLowerCase().contains(pk.toLowerCase())) tagInp.setText(cur + ", " + pk);
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        });
+
+        LinearLayout orgBlk = makeBlockCard("SUBSECTION, FOLDER, CATEGORY & TAGS", "MOVE OR CREATE");
+        orgBlk.addView(sSp); subInp.setLayoutParams(topMarginLp(dp(4))); orgBlk.addView(subInp);
+        LinearLayout fWrap = new LinearLayout(this); fWrap.setOrientation(LinearLayout.VERTICAL); fWrap.setPadding(0, dp(7), 0, 0);
+        fWrap.addView(fSp); folInp.setLayoutParams(topMarginLp(dp(4))); fWrap.addView(folInp); orgBlk.addView(fWrap);
+        LinearLayout cWrap = new LinearLayout(this); cWrap.setOrientation(LinearLayout.VERTICAL); cWrap.setPadding(0, dp(7), 0, 0);
+        cWrap.addView(cSp); catInp.setLayoutParams(topMarginLp(dp(4))); cWrap.addView(catInp); orgBlk.addView(cWrap);
+        LinearLayout tWrap = new LinearLayout(this); tWrap.setOrientation(LinearLayout.VERTICAL); tWrap.setPadding(0, dp(7), 0, 0);
+        tWrap.addView(tSp); tagInp.setLayoutParams(topMarginLp(dp(4))); tWrap.addView(tagInp); orgBlk.addView(tWrap);
+        cardRoot.addView(orgBlk);
+
+        // ---- Block 4: Targets, Reset & Done ----
+        String tgtStr = NoteNotificationHelper.formatTargetSummary(prefs);
+        final LinearLayout finBlk = makeBlockCard("TARGETS, RESET & DONE", tgtStr.isEmpty() ? "DEFAULT" : "SET");
+        final TextView tgtTv = new TextView(this);
+        tgtTv.setText(tgtStr.isEmpty() ? "Active Target: Default Notes Root" : ("Active Target: " + tgtStr));
+        tgtTv.setTextColor(Color.parseColor("#CBD5E1"));
+        tgtTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tgtTv.setPadding(0, 0, 0, dp(8));
+        finBlk.addView(tgtTv);
+
+        final Runnable syncFieldsToDraft = new Runnable() {
+            @Override public void run() {
+                NoteNotificationHelper.updateFullWidgetDraft(WidgetQuickActivity.this,
+                        titleInp.getText().toString(), bodyInp.getText().toString(),
+                        kindHolder[0], privHolder[0],
+                        subInp.getText().toString(), folInp.getText().toString(),
+                        catInp.getText().toString(), tagInp.getText().toString());
+            }
+        };
+
+        LinearLayout tgtBtns = rowLayout(dp(8));
+        Button setTgtBtn = makeActionButton("Set Target", false);
+        setTgtBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                NoteNotificationHelper.setSessionBody(WidgetQuickActivity.this, bodyInp.getText().toString(), false);
+                syncFieldsToDraft.run();
+                String msg = NoteNotificationHelper.submitSetTarget(WidgetQuickActivity.this, "yes", false);
+                String nowT = NoteNotificationHelper.formatTargetSummary(prefs);
+                tgtTv.setText(nowT.isEmpty() ? "Active Target: Default Notes Root" : ("Active Target: " + nowT));
+                Toast.makeText(WidgetQuickActivity.this, msg, Toast.LENGTH_SHORT).show();
+            }
+        });
+        tgtBtns.addView(setTgtBtn, weightLp(1, 0));
+
+        Button clrTgtBtn = makeDangerActionButton("Clear Target");
+        clrTgtBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                NoteNotificationHelper.clearNotifTargets(WidgetQuickActivity.this);
+                tgtTv.setText("Active Target: Default Notes Root");
+                Toast.makeText(WidgetQuickActivity.this, "Target cleared.", Toast.LENGTH_SHORT).show();
+            }
+        });
+        tgtBtns.addView(clrTgtBtn, weightLp(1, dp(8)));
+        finBlk.addView(tgtBtns);
+
+        LinearLayout commitRow = rowLayout(0);
+        Button resetBtn = makeDangerActionButton("Reset");
+        resetBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                NoteNotificationHelper.resetAllCaptureInputs(WidgetQuickActivity.this);
+                Toast.makeText(WidgetQuickActivity.this, "Reset without saving.", Toast.LENGTH_SHORT).show();
+                renderExpandedWidget();
+            }
+        });
+        commitRow.addView(resetBtn, weightLp(1, 0));
+
+        Button doneBtn = makeActionButton("Done", true);
+        doneBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                syncFieldsToDraft.run();
+                String saved = NoteNotificationHelper.commitAndResetToStart(WidgetQuickActivity.this);
+                Toast.makeText(WidgetQuickActivity.this, saved == null ? "Nothing entered to save." : saved, Toast.LENGTH_SHORT).show();
                 finish();
             }
         });
-        row1.addView(updBtn, weightLp(1, dp(8)));
-        cardRoot.addView(row1);
+        commitRow.addView(doneBtn, weightLp(1.4f, dp(8)));
+        finBlk.addView(commitRow);
+        cardRoot.addView(finBlk);
 
-        Button saveNowBtn = makeActionButton("Save Complete Session Now", true);
-        saveNowBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                NoteNotificationHelper.setSessionBody(WidgetQuickActivity.this, bodyInp.getText().toString(), false);
-                String msg = NoteNotificationHelper.commitSession(WidgetQuickActivity.this);
-                Toast.makeText(WidgetQuickActivity.this, msg == null ? "Nothing to save yet." : msg, Toast.LENGTH_SHORT).show();
-                finish();
-            }
-        });
-        cardRoot.addView(saveNowBtn);
+        // Auto-focus requested field cleanly when tapped from a specific step tile
+        if ("focus_title".equals(focusTarget)) titleInp.requestFocus();
+        else if ("focus_body".equals(focusTarget)) bodyInp.requestFocus();
+        else if ("focus_sub".equals(focusTarget)) subInp.requestFocus();
+        else if ("focus_folder".equals(focusTarget)) folInp.requestFocus();
+        else if ("focus_cat".equals(focusTarget)) catInp.requestFocus();
+        else if ("focus_tags".equals(focusTarget)) tagInp.requestFocus();
     }
 
     private LinearLayout headerBar(String title) {
@@ -548,27 +527,49 @@ public final class WidgetQuickActivity extends Activity {
         tv.setText(title);
         tv.setTextColor(Color.parseColor("#38BDF8"));
         tv.setTypeface(null, Typeface.BOLD);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         bar.addView(tv, weightLp(1, 0));
 
-        Button closeBtn = new Button(this);
-        closeBtn.setText("Close");
-        closeBtn.setAllCaps(false);
-        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        closeBtn.setTextColor(Color.parseColor("#E0F2FE"));
-        closeBtn.setMinimumHeight(0); closeBtn.setMinHeight(0);
-        closeBtn.setMinimumWidth(0); closeBtn.setMinWidth(0);
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(Color.parseColor("#2A38BDF8"));
-        d.setCornerRadius(dp(8));
-        d.setStroke(dp(1), Color.parseColor("#667DD3FC"));
-        closeBtn.setBackground(d);
-        closeBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        Button closeBtn = makeSmallBtn("Collapse");
         closeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
         bar.addView(closeBtn);
         return bar;
+    }
+
+    private LinearLayout makeBlockCard(String leftHead, String rightBadge) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(Color.parseColor("#A80E1F38"));
+        d.setCornerRadius(dp(12));
+        d.setStroke(dp(1), Color.parseColor("#4D7DD3FC"));
+        card.setBackground(d);
+        card.setPadding(dp(10), dp(8), dp(10), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        card.setLayoutParams(lp);
+
+        LinearLayout headRow = rowLayout(dp(6));
+        headRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lt = new TextView(this);
+        lt.setText(leftHead);
+        lt.setTextColor(Color.parseColor("#7DD3FC"));
+        lt.setTypeface(null, Typeface.BOLD);
+        lt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        headRow.addView(lt, weightLp(1, 0));
+        if (rightBadge != null && !rightBadge.isEmpty()) {
+            TextView rt = new TextView(this);
+            rt.setText(rightBadge);
+            rt.setTextColor(Color.parseColor("#BAE6FD"));
+            rt.setTypeface(null, Typeface.BOLD);
+            rt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            headRow.addView(rt);
+        }
+        card.addView(headRow);
+        return card;
     }
 
     private TextView makeChoicePill(String label, boolean active) {
@@ -589,6 +590,23 @@ public final class WidgetQuickActivity extends Activity {
         d.setCornerRadius(dp(10));
         d.setStroke(dp(active ? 2 : 1), Color.parseColor(active ? "#FFFFFF" : "#557DD3FC"));
         tv.setBackground(d);
+    }
+
+    private Button makeSmallBtn(String txt) {
+        Button b = new Button(this);
+        b.setText(txt);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        b.setTextColor(Color.parseColor("#E0F2FE"));
+        b.setMinimumHeight(0); b.setMinHeight(0);
+        b.setMinimumWidth(0); b.setMinWidth(0);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(Color.parseColor("#2A38BDF8"));
+        d.setCornerRadius(dp(8));
+        d.setStroke(dp(1), Color.parseColor("#667DD3FC"));
+        b.setBackground(d);
+        b.setPadding(dp(10), dp(6), dp(10), dp(6));
+        return b;
     }
 
     private EditText makeInput(String hint, boolean multiline) {
@@ -628,6 +646,22 @@ public final class WidgetQuickActivity extends Activity {
         return b;
     }
 
+    private Button makeDangerActionButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        b.setTextColor(Color.parseColor("#FECACA"));
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(Color.parseColor("#38BE283E"));
+        d.setCornerRadius(dp(11));
+        d.setStroke(dp(1), Color.parseColor("#88F87171"));
+        b.setBackground(d);
+        b.setPadding(dp(10), dp(9), dp(10), dp(9));
+        return b;
+    }
+
     private Spinner makeSpinner(List<String> labels) {
         Spinner sp = new Spinner(this);
         ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
@@ -654,6 +688,12 @@ public final class WidgetQuickActivity extends Activity {
 
     private LinearLayout.LayoutParams weightLp(float w, int leftMarginPx) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w);
+        lp.leftMargin = leftMarginPx;
+        return lp;
+    }
+
+    private LinearLayout.LayoutParams wrapLp(int leftMarginPx) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = leftMarginPx;
         return lp;
     }

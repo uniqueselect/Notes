@@ -508,17 +508,20 @@ body.is-fullscreen .editor-panel {
 .folder-subtabs {
   display: -webkit-flex;
   display: flex;
-  margin-left: 8px;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-left: 0;
 }
 .subtab-btn {
-  padding: 2px 7px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
   background: #141a24;
   border: 1px solid #273242;
   color: #8896a8;
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 700;
-  margin-right: 4px;
+  margin-right: 0;
 }
 .subtab-btn.active {
   background: rgba(79, 142, 247, 0.16);
@@ -3617,10 +3620,11 @@ body[data-theme="light"] .space-card.space-priv .space-card-head { color: #92400
 .calc-key.eq { background: #1e2a30; border-color: #33b5e5; color: #33b5e5; font-weight: 600; }
 
 /* Compact One-Glance Creation Form & Theme Studio Cards */
-.compact-form .dialog-label { margin: 4px 0 2px; font-size: 9px; }
-.compact-form .dialog-input, .compact-form .dialog-select { height: 32px; min-height: 32px; margin-bottom: 5px; font-size: 11px; padding: 0 9px; }
-.compact-form .split-org-block { padding: 5px 7px; margin-bottom: 5px; }
-.compact-form .folder-subtabs { margin: 1px 0 4px !important; }
+.compact-form .dialog-label { margin: 4px 0 3px; font-size: 9.5px; }
+.compact-form .dialog-input, .compact-form .dialog-select { height: 34px; min-height: 34px; margin-bottom: 6px; font-size: 11px; padding: 0 9px; }
+.compact-form .split-org-block { padding: 7px 8px; margin-bottom: 7px; border: 1.5px solid rgba(125, 211, 252, 0.30); border-radius: 11px; }
+.compact-form .folder-subtabs { margin: 2px 0 5px !important; }
+.theme-card-acts .tax-act-btn { -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; }
 .theme-studio-card {
   border: 1.5px solid rgba(125, 211, 252, 0.30);
   border-radius: 12px;
@@ -3670,15 +3674,16 @@ body[data-theme="light"] .space-card.space-priv .space-card-head { color: #92400
   -webkit-flex: 1 1 0;
   flex: 1 1 0;
   min-width: 0;
-  height: 49px;
-  padding: 4px 2px;
+  min-height: 49px;
+  height: auto;
+  padding: 5px 3px;
   border-radius: 12px;
   border: 1px solid rgba(125, 211, 252, 0.34);
   background: rgba(16, 35, 60, 0.90);
   color: #d8eeff;
   font-size: 9.5px;
   font-weight: 800;
-  line-height: 1.08;
+  line-height: 1.12;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -3699,9 +3704,8 @@ body[data-theme="light"] .space-card.space-priv .space-card-head { color: #92400
   flex: 0 0 auto;
 }
 .act5-btn span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  text-align: center;
   max-width: 100%;
 }
 .act5-btn.primary {
@@ -3801,11 +3805,17 @@ body[data-theme="light"] .subsec-chip.active {
   align-items: center;
   -webkit-justify-content: space-between;
   justify-content: space-between;
+  -webkit-flex-wrap: nowrap;
+  flex-wrap: nowrap;
+  gap: 8px;
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
   color: #8fd3fc;
   margin-bottom: 5px;
+}
+.split-org-head > span {
+  white-space: nowrap;
 }
 .split-search-inp {
   height: 31px !important;
@@ -3855,9 +3865,8 @@ body[data-theme="light"] .split-path-pill { background: #e0f2fe; border-color: #
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(125, 211, 252, 0.34);
   color: #bae6fd;
-  max-width: 118px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 100%;
+  white-space: normal;
 }
 body[data-theme="light"] .subsec-chip {
   background: #ffffff;

@@ -12,10 +12,11 @@ import android.os.Bundle;
 import android.widget.Toast;
 
 /**
- * Handles inline Notification Session & Home Screen Resizable Session Widget actions:
- * - RemoteInput updates: Title, Content (merge/append), Folder / Subsection, Category / Tag / Type
- * - 1-tap controls: Cycle Type (Note/Article/File), Pin/Clear Target, New Session, Save Session
- * - Pinned & Reminder controls: Copy, Dismiss, Unpin, Repost
+ * Handles the 4-stage progressive Notification Bar tile AND Home Screen Widget actions:
+ * Stage 1: Title, Content, Type (Note/Article/File)
+ * Stage 2: Subsection, Folder, Category
+ * Stage 3: Tags, Set Target, Reset
+ * Stage 4: Done (saves to app and returns to Stage 1)
  */
 public final class NoteActionReceiver extends BroadcastReceiver {
     @Override
@@ -24,7 +25,7 @@ public final class NoteActionReceiver extends BroadcastReceiver {
         String action = intent.getAction();
 
         if (NoteNotificationHelper.ACTION_REPOST_QUICK.equals(action)) {
-            NoteNotificationHelper.refreshAllSessionSurfaces(context);
+            NoteNotificationHelper.refreshAllCaptureSurfaces(context);
             return;
         }
 
@@ -60,10 +61,26 @@ public final class NoteActionReceiver extends BroadcastReceiver {
             return;
         }
 
+        if (NoteNotificationHelper.ACTION_STAGE_RESET.equals(action)) {
+            NoteNotificationHelper.resetAllCaptureInputs(context);
+            Toast.makeText(context, "Inputs cleared.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (NoteNotificationHelper.ACTION_STAGE_DONE.equals(action)) {
+            String savedMsg = NoteNotificationHelper.commitAndResetToStart(context);
+            if (savedMsg == null) {
+                Toast.makeText(context, "Nothing saved; returned to start.", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(context, savedMsg, Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+
         if (NoteNotificationHelper.ACTION_CYCLE_TYPE.equals(action)) {
-            String next = NoteNotificationHelper.cycleSessionKind(context);
+            String next = NoteNotificationHelper.cycleDraftKind(context);
             String lbl = "article".equals(next) ? "Article" : ("file".equals(next) ? "File" : "Note");
-            Toast.makeText(context, "Session Type: " + lbl, Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, "Type: " + lbl, Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -73,47 +90,29 @@ public final class NoteActionReceiver extends BroadcastReceiver {
             return;
         }
 
-        if (NoteNotificationHelper.ACTION_NEW_SESSION.equals(action)) {
-            int seq = NoteNotificationHelper.resetSession(context);
-            Toast.makeText(context, "Started Session #" + seq, Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        if (NoteNotificationHelper.ACTION_SAVE_SESSION.equals(action)) {
-            String savedMsg = NoteNotificationHelper.commitSession(context);
-            if (savedMsg == null) {
-                Toast.makeText(context, "Enter Title or Content first in this session.", Toast.LENGTH_SHORT).show();
-            } else {
-                Toast.makeText(context, savedMsg, Toast.LENGTH_SHORT).show();
-            }
-            return;
-        }
-
         if (Build.VERSION.SDK_INT < 20) return;
         Bundle results = RemoteInput.getResultsFromIntent(intent);
         if (results == null) return;
+        CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_INPUT);
+        String val = cs == null ? "" : cs.toString();
 
-        if (NoteNotificationHelper.ACTION_QUICK_TITLE.equals(action)) {
-            CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_TITLE);
-            NoteNotificationHelper.setSessionTitle(context, cs == null ? "" : cs.toString());
-            return;
-        }
-
-        if (NoteNotificationHelper.ACTION_SESSION_BODY.equals(action)) {
-            CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_BODY);
-            NoteNotificationHelper.setSessionBody(context, cs == null ? "" : cs.toString(), true);
-            return;
-        }
-
-        if (NoteNotificationHelper.ACTION_SESSION_FOLDER_SUB.equals(action)) {
-            CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_FOLDER_SUB);
-            NoteNotificationHelper.setSessionFolderAndSub(context, cs == null ? "" : cs.toString());
-            return;
-        }
-
-        if (NoteNotificationHelper.ACTION_SESSION_META.equals(action)) {
-            CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_META);
-            NoteNotificationHelper.setSessionMetaParsed(context, cs == null ? "" : cs.toString());
+        if (NoteNotificationHelper.ACTION_STAGE_TITLE.equals(action)) {
+            NoteNotificationHelper.submitTitle(context, val, true);
+        } else if (NoteNotificationHelper.ACTION_STAGE_CONTENT.equals(action)) {
+            NoteNotificationHelper.submitContent(context, val, true, true);
+        } else if (NoteNotificationHelper.ACTION_STAGE_TYPE.equals(action)) {
+            NoteNotificationHelper.submitType(context, val, true);
+        } else if (NoteNotificationHelper.ACTION_STAGE_SUB.equals(action)) {
+            NoteNotificationHelper.submitSubsection(context, val, true);
+        } else if (NoteNotificationHelper.ACTION_STAGE_FOLDER.equals(action)) {
+            NoteNotificationHelper.submitFolder(context, val, true);
+        } else if (NoteNotificationHelper.ACTION_STAGE_CAT.equals(action)) {
+            NoteNotificationHelper.submitCategory(context, val, true);
+        } else if (NoteNotificationHelper.ACTION_STAGE_TAGS.equals(action)) {
+            NoteNotificationHelper.submitTags(context, val, true);
+        } else if (NoteNotificationHelper.ACTION_STAGE_SET_TARGET.equals(action)) {
+            String msg = NoteNotificationHelper.submitSetTarget(context, val, true);
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
         }
     }
 }

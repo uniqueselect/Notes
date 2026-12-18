@@ -3784,14 +3784,14 @@
     var cards = [
       ['locks', '&#128274;', t('secLocks'), t('secDesc'), lockText],
       ['theme', '&#9681;', 'Theme Studio', 'Themes, Categories, Tags, Reorder & AI Map', (state.prefs.theme || 'DARK') + ' · ' + opLabel + (themeCount ? (' · ' + themeCount) : '')],
-      ['stealth', '&#9737;', 'Icon & Disguise', 'Calculator KitKat, Import Storage Icon & Title', (stState.mode || 'default').toUpperCase()],
+      ['stealth', '&#9737;', 'Icon & Disguise', 'KitKat Calculator, Import Storage Icon & Title', (stState.mode || 'default').toUpperCase()],
       ['ambience', '&#9835;', 'Sounds & Ambience', 'Element SFX, Image, GIF, Video & Song', sndOn ? 'SFX ON · ' + ((state.prefs.ambience && state.prefs.ambience.enabled) ? 'BG ON' : 'BG Off') : 'SFX Off'],
-      ['notif', '&#128276;', t('notifBar'), 'Quick Bar, Copy/Share, Pin & Reminders', quickOn ? 'Quick Bar: ON' : 'Widgets Ready'],
+      ['notif', '&#128276;', t('notifBar'), 'Progressive Tile Capture, Copy/Share, Pin & Reminders', quickOn ? 'Quick Bar: ON' : 'Widget Ready'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
-      ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widgets', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.8.9']
+      ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.9.0']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.9</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.9.0</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -4705,21 +4705,25 @@
     var defTag = (view === 'tags' && activeTagFilter) ? activeTagFilter : '';
     var body =
       '<div class="compact-form">' +
-      '<input class="dialog-input" id="cfNameInp" maxlength="120" placeholder="File name & extension (e.g. notes.txt, script.py, data.json)">' +
-      '<div class="folder-subtabs">' +
-        '<button type="button" class="subtab-btn" data-cf-ext=".txt">.txt</button>' +
-        '<button type="button" class="subtab-btn" data-cf-ext=".md">.md</button>' +
-        '<button type="button" class="subtab-btn" data-cf-ext=".html">.html</button>' +
-        '<button type="button" class="subtab-btn" data-cf-ext=".json">.json</button>' +
-        '<button type="button" class="subtab-btn" data-cf-ext=".csv">.csv</button>' +
-        '<button type="button" class="subtab-btn" data-cf-ext=".log">.log</button>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>FILE NAME &amp; EXTENSION</span><span>ANY FORMAT</span></div>' +
+        '<input class="dialog-input" id="cfNameInp" maxlength="120" placeholder="File name & extension (e.g. notes.txt, script.py, data.json)">' +
+        '<div class="folder-subtabs">' +
+          '<button type="button" class="subtab-btn" data-cf-ext=".txt">.txt</button>' +
+          '<button type="button" class="subtab-btn" data-cf-ext=".md">.md</button>' +
+          '<button type="button" class="subtab-btn" data-cf-ext=".html">.html</button>' +
+          '<button type="button" class="subtab-btn" data-cf-ext=".json">.json</button>' +
+          '<button type="button" class="subtab-btn" data-cf-ext=".csv">.csv</button>' +
+          '<button type="button" class="subtab-btn" data-cf-ext=".log">.log</button>' +
+        '</div>' +
       '</div>' +
       buildSplitOrgHtml(orgCfg) +
-      '<div class="row-2"><div><input class="dialog-input" id="cfMimeInp" placeholder="MIME (auto)"></div>' +
-      '<div><input class="dialog-input" id="cfDescInp" maxlength="120" placeholder="Short description"></div></div>' +
-      '<div class="row-2"><div><input class="dialog-input" id="cfCatInp" maxlength="32" placeholder="Category" value="' + esc(defCat) + '"></div>' +
-      '<div><input class="dialog-input" id="cfTagsInp" maxlength="80" placeholder="Tags (a, b)" value="' + esc(defTag) + '"></div></div>' +
-      '<textarea class="dialog-input" id="cfBodyInp" rows="2" style="height:auto;min-height:54px;padding:6px 9px;font-family:monospace" placeholder="File content (optional)..."></textarea>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>ATTRIBUTES &amp; CONTENT</span><span>OPTIONAL</span></div>' +
+        '<div class="row-2"><input class="dialog-input" id="cfMimeInp" placeholder="MIME Type (auto)">' +
+        '<input class="dialog-input" id="cfDescInp" maxlength="120" placeholder="Short description"></div>' +
+        '<div class="row-2"><input class="dialog-input" id="cfCatInp" maxlength="32" placeholder="Category" value="' + esc(defCat) + '">' +
+        '<input class="dialog-input" id="cfTagsInp" maxlength="80" placeholder="Tags (a, b)" value="' + esc(defTag) + '"></div>' +
+        '<textarea class="dialog-input" id="cfBodyInp" rows="2" style="height:auto;min-height:58px;padding:7px 9px;font-family:monospace;margin-bottom:0" placeholder="File content (optional)..."></textarea>' +
+      '</div>' +
       '</div>';
     var pickerCtrl = null;
     showDialog({
@@ -6203,9 +6207,9 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 3,
-      appVersion: '2.8.9',
+      appVersion: '2.9.0',
       _documentation: {
-        guide: 'Universal Unique Select Notes v2.8.9 Super-Theme Package Guide. Use a .usntheme ZIP bundle (manifest.json + theme.css + media/* + sounds/*) for large binary GIFs, MP4/WebM videos & audio effects — OR a .usntheme.json single manifest.',
+        guide: 'Universal Unique Select Notes v2.9.0 Super-Theme Package Guide. Use a .usntheme ZIP bundle (manifest.json + theme.css + media/* + sounds/*) for large binary GIFs, MP4/WebM videos & audio effects — OR a .usntheme.json single manifest.',
         usnthemeZipLayout: {
           'manifest.json': 'Theme spec JSON referencing cssFile, media.archivePath & sounds.map.<event>.archivePath',
           'theme.css': 'Full custom CSS rules & @keyframes applied across Notes UI, cards, dock & animations',
@@ -6218,12 +6222,12 @@
         mediaSchema: { kind: 'gif|image|video|none', archivePath: 'media/bg.gif (inside .usntheme ZIP) or dataUri/path', opacity: 45 },
         soundPresets: ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'],
         soundEvents: ['tap', 'open', 'save', 'delete', 'lock', 'unlock', 'reorder', 'error', 'notify'],
-        stealthAndWidgetsNote: 'Themes harmonize with v2.8.9 Notification Session Capture, Resizable Home Session Widget, Scheduled Reminders & KitKat Disguise.'
+        stealthAndWidgetsNote: 'Themes harmonize with v2.9.0 Single Notification Capture Tile, Resizable Home Widget, Scheduled Reminders & KitKat Calculator Disguise.'
       },
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Theme Blueprint',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 2.8.9',
+      description: base.description || 'Created for Unique Select Notes 2.9.0',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -6313,7 +6317,7 @@
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {},
         sounds: obj.sounds || clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-        appVersion: obj.appVersion || '2.8.9',
+        appVersion: obj.appVersion || '2.9.0',
         assignedNumber: null,
         createdAt: now(),
         updatedAt: now()
@@ -6560,26 +6564,30 @@
     }
 
     var body =
-      '<div class="action-hub-grid" style="margin-bottom:6px">' +
-        '<button class="action-hub-btn" id="thSaveCurBtn">' + SVG_COVER + '<span>Save Current Theme</span></button>' +
-        '<button class="action-hub-btn" id="thAddCatBtn">' + SVG_CAT + '<span>+ Category</span></button>' +
-        '<button class="action-hub-btn" id="thAddTagBtn">' + SVG_TAG + '<span>+ Tag</span></button>' +
-        '<button class="action-hub-btn" id="thAddSubBtn">' + SVG_CAT + '<span>+ Subsection</span></button>' +
-        '<button class="action-hub-btn" id="thMapBtn">' + SVG_EXP + '<span>Download AI Map</span></button>' +
-        '<button class="action-hub-btn" id="thImportBtn">' + SVG_FILE + '<span>Import Theme</span></button>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>THEME STUDIO ACTIONS</span><span>' + allThemes.length + ' THEMES</span></div>' +
+        '<div class="action-hub-grid" style="margin-top:0">' +
+          '<button class="action-hub-btn" id="thSaveCurBtn">' + SVG_COVER + '<span>Save Current Theme</span></button>' +
+          '<button class="action-hub-btn" id="thAddCatBtn">' + SVG_CAT + '<span>+ Category</span></button>' +
+          '<button class="action-hub-btn" id="thAddTagBtn">' + SVG_TAG + '<span>+ Tag</span></button>' +
+          '<button class="action-hub-btn" id="thAddSubBtn">' + SVG_CAT + '<span>+ Subsection</span></button>' +
+          '<button class="action-hub-btn" id="thMapBtn">' + SVG_EXP + '<span>Download AI Map</span></button>' +
+          '<button class="action-hub-btn" id="thImportBtn">' + SVG_FILE + '<span>Import Theme</span></button>' +
+        '</div>' +
       '</div>' +
-      '<div class="reorder-toolbar">' +
-        '<input class="dialog-input" id="thQueryInp" placeholder="Search theme, #, category, tag..." value="' + esc(activeThemeQuery) + '">' +
-        '<button type="button" class="reorder-sort-btn" id="thReorderBtn">&#8645; Reorder</button>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>FILTER &amp; REORDER</span><span>ORGANIZE</span></div>' +
+        '<div class="reorder-toolbar">' +
+          '<input class="dialog-input" id="thQueryInp" placeholder="Search theme, #, category, tag..." value="' + esc(activeThemeQuery) + '">' +
+          '<button type="button" class="reorder-sort-btn" id="thReorderBtn">&#8645; Reorder</button>' +
+        '</div>' +
+        '<div class="row-2" style="margin-bottom:4px"><select class="tax-select" id="thCatSel">' + catOpts + '</select><select class="tax-select" id="thTagSel">' + tagOpts + '</select></div>' +
+        (subs.length ? ('<select class="tax-select" id="thSubSel" style="margin-bottom:0">' + subOpts + '</select>') : '') +
       '</div>' +
-      '<div class="row-2" style="margin-bottom:6px"><select class="tax-select" id="thCatSel">' + catOpts + '</select><select class="tax-select" id="thTagSel">' + tagOpts + '</select></div>' +
-      (subs.length ? ('<select class="tax-select" id="thSubSel" style="margin-bottom:6px">' + subOpts + '</select>') : '') +
-      '<div class="trash-folder-list" style="max-height:34vh">' + (cardsHtml || '<p class="dialog-copy">No saved themes match yet. Save Current Theme or Import a .usntheme.json / AI Theme Pack above.</p>') + '</div>';
+      '<div class="trash-folder-list" style="max-height:32vh">' + (cardsHtml || '<p class="dialog-copy">No saved themes match yet. Save Current Theme or Import a .usntheme.json / AI Theme Pack above.</p>') + '</div>';
 
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.8.9', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.9.0', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Sounds', onClick: openThemeSoundsDialog }, { label: 'Done', primary: true, onClick: closeDialog }]
     });
     if ($('#thCatSel')) { $('#thCatSel').value = activeThemeCat; $('#thCatSel').onchange = function () { activeThemeCat = this.value; openThemeStudioDialog(); }; }
@@ -6612,9 +6620,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.8.9-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.9.0-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.8.9-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.9.0-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -6661,7 +6669,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
             media: packMed,
-            sounds: clone(state.prefs.sounds || {}), appVersion: '2.8.9', assignedNumber: (state.themes || []).length + 1,
+            sounds: clone(state.prefs.sounds || {}), appVersion: '2.9.0', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -6724,23 +6732,29 @@
     for (var j = 0; j < tzs.length; j++) tzOpts += '<option value="' + esc(tzs[j].id) + '">' + esc(tzs[j].label) + '</option>';
 
     var body =
-      '<div class="action-hub-grid" style="margin-bottom:6px">' +
-        '<button class="action-hub-btn" id="openThemeStudioBtn">' + SVG_COVER + '<span>Theme Studio</span></button>' +
-        '<button class="action-hub-btn" id="openThemeSoundsBtn">' + SVG_BELL + '<span>UI Sounds</span></button>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>THEME STUDIO &amp; SOUNDS</span><span>CUSTOMIZE</span></div>' +
+        '<div class="action-hub-grid" style="margin-top:0">' +
+          '<button class="action-hub-btn" id="openThemeStudioBtn">' + SVG_COVER + '<span>Theme Studio</span></button>' +
+          '<button class="action-hub-btn" id="openThemeSoundsBtn">' + SVG_BELL + '<span>UI Sounds</span></button>' +
+        '</div>' +
       '</div>' +
-      '<div class="row-2"><div><label class="dialog-label">Language</label><select class="dialog-select" id="langSel">' + langOpts + '</select></div>' +
-      '<div><label class="dialog-label">Clock Format</label><select class="dialog-select" id="timeFmtSel"><option value="12h">12-Hour (AM/PM)</option><option value="24h">24-Hour</option></select></div></div>' +
-      '<div class="row-2"><div><label class="dialog-label">Time Zone</label><select class="dialog-select" id="tzSel">' + tzOpts + '</select></div>' +
-      '<div><label class="dialog-label">Workspace Theme</label><select class="dialog-select" id="themeModeSel"><option value="DARK">Dark Slate</option><option value="FROST">Ice Blue Frost</option><option value="GLASS">Liquid Glass (Refractive)</option><option value="BW">Black &amp; White</option><option value="LIGHT">Light Mode</option></select></div></div>' +
-      '<label class="dialog-label">Theme Accent Color (HEX)</label>' +
-      '<div class="hex-row"><div class="hex-swatch" id="hexSwatch" style="background:' + esc(curHex) + '"></div><input class="dialog-input" id="hexInput" maxlength="7" value="' + esc(curHex) + '" placeholder="#38BDF8"><button class="hex-btn" id="hexResetBtn" type="button">Default</button></div>' +
-      '<div class="range-row"><div class="range-row-head"><span>Surface Transparency Opacity</span><b id="themeOpVal">' + curOp + '%</b></div><input id="themeOpRange" type="range" min="20" max="100" step="5" value="' + curOp + '"></div>' +
-      '<label class="toggle-row"><span>Fullscreen Mode (Hide Status Bar)</span><input type="checkbox" id="appFsChk"' + (state.prefs.appFullscreen ? ' checked' : '') + '></label>' +
-      '<label class="toggle-row"><span>Notepad Shows App Workspace Background</span><input type="checkbox" id="npSeeThruChk"' + (state.prefs.notepadSeeThrough ? ' checked' : '') + '></label>' +
-      '<div class="row-2"><div><div class="range-row"><div class="range-row-head"><span>Scrollbar Sleekness</span><b id="scrWVal">' + scrW + 'px</b></div><input id="scrWRange" type="range" min="3" max="12" step="1" value="' + scrW + '"></div></div>' +
-      '<div><div class="range-row"><div class="range-row-head"><span>Scrollbar Opacity</span><b id="scrOVal">' + scrOp + '%</b></div><input id="scrORange" type="range" min="20" max="100" step="5" value="' + scrOp + '"></div></div></div>' +
-      '<div class="row-2"><div><div class="range-row"><div class="range-row-head"><span>Media Width</span><b id="defWVal">' + defW + '%</b></div><input id="defWRange" type="range" min="20" max="100" step="5" value="' + defW + '"></div></div>' +
-      '<div><div class="range-row"><div class="range-row-head"><span>Media Height</span><b id="defHVal">' + (defH > 0 ? (defH + ' px') : 'Auto') + '</b></div><input id="defHRange" type="range" min="0" max="480" step="20" value="' + defH + '"></div></div>';
+      '<div class="stealth-block"><div class="split-org-head"><span>LANGUAGE, CLOCK &amp; WORKSPACE</span><span>PREFERENCES</span></div>' +
+        '<div class="row-2"><div><label class="dialog-label">Language</label><select class="dialog-select" id="langSel">' + langOpts + '</select></div>' +
+        '<div><label class="dialog-label">Clock Format</label><select class="dialog-select" id="timeFmtSel"><option value="12h">12-Hour (AM/PM)</option><option value="24h">24-Hour</option></select></div></div>' +
+        '<div class="row-2"><div><label class="dialog-label">Time Zone</label><select class="dialog-select" id="tzSel">' + tzOpts + '</select></div>' +
+        '<div><label class="dialog-label">Workspace Theme</label><select class="dialog-select" id="themeModeSel"><option value="DARK">Dark Slate</option><option value="FROST">Ice Blue Frost</option><option value="GLASS">Liquid Glass (Refractive)</option><option value="BW">Black &amp; White</option><option value="LIGHT">Light Mode</option></select></div></div>' +
+      '</div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>ACCENT COLOR, OPACITY &amp; SCREEN</span><span>APPEARANCE</span></div>' +
+        '<label class="dialog-label" style="margin-top:2px">Theme Accent Color (HEX)</label>' +
+        '<div class="hex-row"><div class="hex-swatch" id="hexSwatch" style="background:' + esc(curHex) + '"></div><input class="dialog-input" id="hexInput" maxlength="7" value="' + esc(curHex) + '" placeholder="#38BDF8"><button class="hex-btn" id="hexResetBtn" type="button">Default</button></div>' +
+        '<div class="range-row"><div class="range-row-head"><span>Surface Transparency Opacity</span><b id="themeOpVal">' + curOp + '%</b></div><input id="themeOpRange" type="range" min="20" max="100" step="5" value="' + curOp + '"></div>' +
+        '<label class="toggle-row"><span>Fullscreen Mode (Hide Status Bar)</span><input type="checkbox" id="appFsChk"' + (state.prefs.appFullscreen ? ' checked' : '') + '></label>' +
+        '<label class="toggle-row"><span>Notepad Shows App Workspace Background</span><input type="checkbox" id="npSeeThruChk"' + (state.prefs.notepadSeeThrough ? ' checked' : '') + '></label>' +
+        '<div class="row-2"><div><div class="range-row"><div class="range-row-head"><span>Scrollbar Sleekness</span><b id="scrWVal">' + scrW + 'px</b></div><input id="scrWRange" type="range" min="3" max="12" step="1" value="' + scrW + '"></div></div>' +
+        '<div><div class="range-row"><div class="range-row-head"><span>Scrollbar Opacity</span><b id="scrOVal">' + scrOp + '%</b></div><input id="scrORange" type="range" min="20" max="100" step="5" value="' + scrOp + '"></div></div></div>' +
+        '<div class="row-2" style="margin-bottom:0"><div><div class="range-row"><div class="range-row-head"><span>Media Width</span><b id="defWVal">' + defW + '%</b></div><input id="defWRange" type="range" min="20" max="100" step="5" value="' + defW + '"></div></div>' +
+        '<div><div class="range-row"><div class="range-row-head"><span>Media Height</span><b id="defHVal">' + (defH > 0 ? (defH + ' px') : 'Auto') + '</b></div><input id="defHRange" type="range" min="0" max="480" step="20" value="' + defH + '"></div></div></div>' +
+      '</div>';
 
     showDialog({
       dialogId: 'theme-settings',
@@ -6803,13 +6817,13 @@
 
     var modes = [
       ['default', SVG_NOTE, 'Notes'],
-      ['calculator', SVG_LOCK, 'Calculator KitKat'],
+      ['calculator', SVG_LOCK, 'KitKat Calculator'],
       ['hidden', SVG_HIDE, 'Hide App Icon']
     ];
     var grid = '<div class="stealth-mode-row">';
     for (var i = 0; i < modes.length; i++) {
       var m = modes[i], on = d.mode === m[0];
-      grid += '<button type="button" class="action-hub-btn' + (on ? ' active-opt' : '') + '" data-stmode="' + m[0] + '">' + m[1] + '<span>' + m[2] + (on ? ' &#10003;' : '') + '</span></button>';
+      grid += '<button type="button" class="action-hub-btn' + (on ? ' active-opt' : '') + '" data-stmode="' + m[0] + '">' + m[1] + '<span>' + m[2] + '</span></button>';
     }
     grid += '</div>';
 
@@ -6817,10 +6831,10 @@
     var needPassBox = d.authMode === 'password' || d.authMode === 'bio_pass';
 
     var body =
-      '<div class="stealth-block"><div class="split-org-head"><span>LAUNCHER MODE &amp; DISGUISE (TAP SAVE TO APPLY)</span><span>CURRENT: ' + esc((st.mode || 'default').toUpperCase()) + '</span></div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>LAUNCHER MODE</span><span>CURRENT: ' + esc((st.mode || 'default').toUpperCase()) + '</span></div>' +
         grid +
       '</div>' +
-      '<div class="stealth-block"><div class="split-org-head"><span>IMPORT ICON FROM STORAGE &amp; TITLE</span><span>' + (d.customIconPath ? 'CUSTOM ICON' : 'DEFAULT') + '</span></div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>CUSTOM ICON &amp; TITLE</span><span>' + (d.customIconPath ? 'CUSTOM ICON' : 'DEFAULT') + '</span></div>' +
         '<div class="row-2"><input class="dialog-input" id="customAppTitleInp" maxlength="24" placeholder="App Title (Bar / Recents)" value="' + esc(d.customTitle || 'Notes') + '">' +
         '<button type="button" class="tax-act-btn" id="btnPickCustomShortcut">+ Home Shortcut</button></div>' +
         '<div class="action-hub-grid" style="margin-top:2px">' +
@@ -6987,12 +7001,12 @@
     showDialog({
       dialogId: 'notif-settings',
       icon: '&#128276;', eyebrow: 'NOTIFICATIONS & TARGETS', title: t('notifBar'),
-      body: '<label class="toggle-row"><span>Session Capture Notification Bar</span><input type="checkbox" id="notifQuickChk"' + (quickOn ? ' checked' : '') + '></label>' +
+      body: '<label class="toggle-row"><span>Notification Quick Capture Bar</span><input type="checkbox" id="notifQuickChk"' + (quickOn ? ' checked' : '') + '></label>' +
             '<div class="stealth-block" style="margin-top:8px"><div class="split-org-head"><span>ACTIVE NOTIFICATION TARGETS</span><span>' + (tgtParts.length ? 'SET' : 'DEFAULT') + '</span></div>' +
               '<p class="dialog-copy" id="notifTgtSummaryTxt" style="margin:2px 0 8px">' + esc(tgtSummary) + '</p>' +
               '<div class="action-hub-grid" style="margin-top:0"><button type="button" class="action-hub-btn danger" id="btnClearNotifTargets">' + SVG_DEL + '<span>Clear Notification Targets</span></button></div>' +
             '</div>' +
-            '<p class="dialog-copy">Compose a single Notification Session per shade pull-down (Title, Content, Folder / Subsection, Category / Tag / Type, Pin or Clear Target, Save Session), mirrored directly on the Resizable Home Screen Session Widget.</p>',
+            '<p class="dialog-copy">One Notification Tile advances through Title · Content · Type, Subsection · Folder · Category, and Tags · Set Target · Reset -> Done, mirrored cleanly on the expandable Home Screen Widget.</p>',
       actions: [
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Apply', primary: true, onClick: function () {
@@ -7014,17 +7028,17 @@
     var faqs = [
       ['1. 5 Balanced Bottom Action Buttons & + Import', 'Tap + Note, + Article, + Folder, + File, or + Import directly at the bottom from any section (including Categories & Tags). Tapping + Import gives quick Import File or Import Folder with Storage/SD directory support.'],
       ['2. Independent Section # Counts & Cross-Section Move', 'Notes, Articles, Folders, Files, Drafts, Hidden, Archived, Trash, Categories & Tags each maintain their own independent #1, #2, #3... count per space. Moving any item (e.g. Article #1 -> Notes) automatically reassigns the next free # in the destination section and shifts the source cleanly.'],
-      ['3. Notification Session Capture & Resizable Home Widget', 'Pull down the Notification Panel to compose one complete session task (Title, Content merge, Folder / Subsection, Category / Tag / Type, Pin or Clear Target, Save Session). The resizable "Notes · Session Capture" Home Screen Widget adapts this exact workflow and scales its writing & pasting canvas dynamically as resized.'],
+      ['3. Step-by-Step Notification Tile & Expandable Widget', 'One Notification Bar tile steps cleanly through Title · Content · Type -> Subsection · Folder · Category -> Tags · Set Target · Reset -> Done (nothing saves until Done). The expandable Home Widget mirrors this exact flow in place without redirecting into the main app.'],
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external File Manager directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Theme Studio, .usntheme Bundles & v2.8.9 Map', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, bundle animated CSS, binary GIF/Image/Video backgrounds & UI sounds into portable .usntheme ZIP packages, or download the v2.8.9 AI Map.'],
-      ['8. Notification Bar Copy/Share, Reminders & KitKat Disguise', 'Notification Session Capture lets you enter Title, Content, Folder/Subsection, Category/Tag & Item Type in any order and save as one merged item. Pinned notifications support direct Copy/Share/Unpin, and Icon & Disguise safely confirms before applying changes.']
+      ['7. Theme Studio, .usntheme Bundles & v2.9.0 Map', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, bundle animated CSS, binary GIF/Image/Video backgrounds & UI sounds into portable .usntheme ZIP packages, or download the v2.9.0 AI Map.'],
+      ['8. Notification Bar Copy/Share, Reminders & KitKat Calculator', 'Pinned notifications support direct Copy, Share & Unpin. Schedule exact Date/Time Reminders across all sections, and configure KitKat Calculator Disguise safely with Confirmation & Lockout Protection.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.9', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.9.0', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -7040,7 +7054,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.9</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.9.0</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -8065,9 +8079,9 @@
       onReopen: function () { openFolderForm(folder, opts, ref); }
     };
     var coverHtml =
-      '<div class="cover-controls">' +
+      '<div class="stealth-block"><div class="split-org-head"><span>FOLDER COVER</span><span>' + (hasCov ? 'SET' : 'NONE') + '</span></div>' +
         (hasCov ? '<img class="dialog-cover-preview" src="' + esc(attachmentUrl(ref.cover)) + '" alt="">' : '') +
-        '<div class="action-hub-grid" style="margin-top:4px">' +
+        '<div class="action-hub-grid" style="margin-top:2px">' +
           '<button class="action-hub-btn' + (hasCov ? '' : ' full-span') + '" id="chooseFolderCover" type="button">' + SVG_COVER + '<span>' + (hasCov ? 'Replace Cover' : 'Add Cover Image') + '</span></button>' +
           (hasCov ? '<button class="action-hub-btn danger" id="removeFolderCover" type="button">' + SVG_DEL + '<span>Remove Cover</span></button>' : '') +
         '</div>' +
@@ -8076,13 +8090,19 @@
     showDialog({
       icon: '&#9635;', eyebrow: isEdit ? 'EDIT FOLDER' : (initParent ? 'NEW SUBFOLDER' : 'NEW FOLDER'), title: isEdit ? 'Edit Folder' : (initParent ? 'New Subfolder' : t('newFolder')),
       wide: true,
-      body: '<input class="dialog-input" id="folderNameInput" maxlength="80" placeholder="Folder name" value="' + esc(ref.name || '') + '">' +
-            '<input class="dialog-input" id="folderDescInput" maxlength="120" placeholder="Short description (shown on folder card)" value="' + esc(ref.description || '') + '">' +
+      body: '<div class="compact-form">' +
+            '<div class="stealth-block"><div class="split-org-head"><span>FOLDER DETAILS</span><span>NAME &amp; INFO</span></div>' +
+              '<input class="dialog-input" id="folderNameInput" maxlength="80" placeholder="Folder name" value="' + esc(ref.name || '') + '">' +
+              '<input class="dialog-input" id="folderDescInput" maxlength="120" style="margin-bottom:0" placeholder="Short description (shown on folder card)" value="' + esc(ref.description || '') + '">' +
+            '</div>' +
             buildSplitOrgHtml(orgCfg) +
-            '<div class="row-2"><div><input class="dialog-input" id="folderCatInput" maxlength="32" placeholder="Category" value="' + esc(ref.category || '') + '"></div>' +
-            '<div><input class="dialog-input" id="folderTagsInput" maxlength="80" placeholder="Tags (a, b)" value="' + esc(ref.tags || '') + '"></div></div>' +
-            '<input class="dialog-input" id="folderAssignInput" type="number" min="1" placeholder="Assigned # Count (optional)" value="' + esc(ref.assignedNumber ? ref.assignedNumber : '') + '">' +
-            (isEdit ? '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(folder.createdAt)) + '</p>' : '') + coverHtml,
+            '<div class="stealth-block"><div class="split-org-head"><span>CATEGORY, TAGS &amp; ORDER</span><span>OPTIONAL</span></div>' +
+              '<div class="row-2"><input class="dialog-input" id="folderCatInput" maxlength="32" placeholder="Category" value="' + esc(ref.category || '') + '">' +
+              '<input class="dialog-input" id="folderTagsInput" maxlength="80" placeholder="Tags (a, b)" value="' + esc(ref.tags || '') + '"></div>' +
+              '<input class="dialog-input" id="folderAssignInput" type="number" min="1" style="margin-bottom:0" placeholder="Assigned # Count (optional)" value="' + esc(ref.assignedNumber ? ref.assignedNumber : '') + '">' +
+            '</div>' +
+            (isEdit ? '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(folder.createdAt)) + '</p>' : '') + coverHtml +
+            '</div>',
       actions: [{ label: 'Cancel', onClick: function () { pendingFolderDraft = null; closeDialog(); } }, { label: isEdit ? 'Save' : 'Create', primary: true, onClick: function () {
         var name = $('#folderNameInput').value.trim(); if (!name) { showToast('Enter a folder name.'); return; }
         var pRes = pickerCtrl.getResult();

@@ -14,10 +14,13 @@ import android.widget.RemoteViews;
 import org.json.JSONObject;
 
 /**
- * Resizable Home Screen Session Capture Widget.
- * Adapts the exact Notification Session Capture flow (Title, Content, Paste Clipboard,
- * Folder/Subsection, Category/Tag, Type, Pin/Clear Target, Save Session) directly to the
- * Home Screen and scales the live draft preview & editor height dynamically as resized.
+ * Resizable Home Screen Capture Widget mirroring the Notification Tile 4-stage flow:
+ * - Stage 1: Title | Content | Type
+ * - Stage 2: Subsection | Folder | Category
+ * - Stage 3: Tags | Set Target | Reset
+ * - Stage 4: Done (only 1 button)
+ * Tapping Expand or an input tile opens the full-screen translucent in-place Widget Canvas
+ * directly over the Home Screen (zero MainActivity app redirect).
  */
 public final class NotesSessionWidgetProvider extends AppWidgetProvider {
     @Override
@@ -35,77 +38,88 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
         if (ctx == null || awm == null || ids == null || ids.length == 0) return;
         if (NotesStealthManager.isWidgetsSuppressed(ctx)) return;
 
-        JSONObject sess = NoteNotificationHelper.getSessionState(ctx);
+        JSONObject d = NoteNotificationHelper.getDraftState(ctx);
         SharedPreferences prefs = ctx.getSharedPreferences(NoteNotificationHelper.PREFS, Context.MODE_PRIVATE);
-        int seq = sess.optInt("sessionNum", 1);
-        String sTitle = sess.optString("title", "");
-        String sBody = sess.optString("body", "");
-        String sKind = sess.optString("kind", "note");
-        boolean sPriv = sess.optBoolean("isPrivate", false);
-        String sFol = sess.optString("folder", "");
-        String sSub = sess.optString("sub", "");
-        String sCat = sess.optString("cat", "");
-        String sTag = sess.optString("tag", "");
-        String targetStr = NoteNotificationHelper.formatTargetSummary(prefs);
-        boolean hasSessionLoc = !sFol.isEmpty() || !sSub.isEmpty() || !sCat.isEmpty() || !sTag.isEmpty();
-        boolean hasPinned = NoteNotificationHelper.hasPinnedTarget(prefs);
+        int stage = d.optInt("stage", 1);
+        int m1 = d.optInt("mask1", 0);
+        int m2 = d.optInt("mask2", 0);
+        int m3 = d.optInt("mask3", 0);
 
-        String typeLabel = "article".equals(sKind) ? "Article" : ("file".equals(sKind) ? "File" : "Note");
-        String spaceLabel = sPriv ? "Private" : "Standard";
+        String dTitle = d.optString("title", "");
+        String dBody = d.optString("body", "");
+        String dKind = d.optString("kind", "note");
+        String dSub = d.optString("sub", "");
+        String dFol = d.optString("folder", "");
+        String dCat = d.optString("cat", "");
+        String dTags = d.optString("tags", "");
+        String targetStr = NoteNotificationHelper.formatTargetSummary(prefs);
+
+        String typeLabel = "article".equals(dKind) ? "Article" : ("file".equals(dKind) ? "File" : "Note");
+        String headText = !dTitle.isEmpty()
+                ? (dTitle + " · Step " + stage + "/4")
+                : (stage == 4 ? "Ready · Tap Done" : ("Notes · Step " + stage + "/4"));
 
         StringBuilder meta = new StringBuilder();
-        meta.append("Folder: ").append(sFol.isEmpty() ? "Root" : sFol);
-        if (!sSub.isEmpty()) meta.append(" · Subsection: ").append(sSub);
-        if (!sCat.isEmpty()) meta.append(" · Category: ").append(sCat);
-        if (!sTag.isEmpty()) meta.append(" · Tag: #").append(sTag);
+        meta.append("Subsection: ").append(dSub.isEmpty() ? "Root" : dSub)
+                .append(" · Folder: ").append(dFol.isEmpty() ? "Root" : dFol);
+        if (!dCat.isEmpty()) meta.append(" · Category: ").append(dCat);
+        if (!dTags.isEmpty()) meta.append(" · Tags: ").append(dTags);
 
-        String bodyPreview = sBody.isEmpty()
-                ? "Tap Write Content or Paste Clipboard to compose in this session."
-                : sBody;
-
-        String targetLabel = hasSessionLoc ? "Pin Target" : (hasPinned ? "Clear Target" : "Set Target");
+        String bodyPreview = dBody.isEmpty()
+                ? "Tap any tile below or Expand to write, paste & organize right inside the widget."
+                : dBody;
 
         for (int id : ids) {
             Bundle opts = awm.getAppWidgetOptions(id);
-            int minH = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160) : 160;
-            boolean compact = minH < 155;
-            int bodyMaxLines = minH >= 300 ? 22 : (minH >= 230 ? 13 : (minH >= 170 ? 6 : 2));
+            int minH = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150) : 150;
+            boolean compact = minH < 145;
+            int bodyMaxLines = minH >= 290 ? 22 : (minH >= 220 ? 12 : (minH >= 165 ? 6 : 2));
 
             RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_session_capture);
-            rv.setTextViewText(R.id.widgetSessBadge, "Session #" + seq + " · " + typeLabel + " (" + spaceLabel + ")");
+            rv.setTextViewText(R.id.widgetHeaderStep, headText);
             rv.setTextViewText(R.id.widgetBtnCycleType, "Type: " + typeLabel);
-            rv.setTextViewText(R.id.widgetTargetBanner, targetStr.isEmpty()
-                    ? "Pinned Target: Default Notes Root"
-                    : ("Pinned Target: " + targetStr));
-            rv.setViewVisibility(R.id.widgetTargetBanner, compact && targetStr.isEmpty() ? View.GONE : View.VISIBLE);
-            rv.setViewVisibility(R.id.widgetSessMeta, compact && sFol.isEmpty() && sSub.isEmpty() && sCat.isEmpty() && sTag.isEmpty()
-                    ? View.GONE : View.VISIBLE);
+            rv.setTextViewText(R.id.widgetTargetLine, targetStr.isEmpty() ? "Target: Default" : ("Target: " + targetStr));
+            rv.setViewVisibility(R.id.widgetTargetLine, (compact && targetStr.isEmpty()) ? View.GONE : View.VISIBLE);
 
-            rv.setTextViewText(R.id.widgetSessTitle, sTitle.isEmpty() ? "Title: (tap Title to enter)" : sTitle);
-            rv.setTextViewText(R.id.widgetSessMeta, meta.toString());
-            rv.setTextViewText(R.id.widgetSessBody, bodyPreview);
-            rv.setInt(R.id.widgetSessBody, "setMaxLines", bodyMaxLines);
-            rv.setTextViewText(R.id.widgetActTarget, targetLabel);
+            rv.setTextViewText(R.id.widgetPreviewTitle, dTitle.isEmpty() ? "Title: -" : dTitle);
+            rv.setTextViewText(R.id.widgetPreviewMeta, meta.toString());
+            rv.setTextViewText(R.id.widgetPreviewBody, bodyPreview);
+            rv.setInt(R.id.widgetPreviewBody, "setMaxLines", bodyMaxLines);
 
-            // Direct 1-tap widget actions (zero popup overhead)
             rv.setOnClickPendingIntent(R.id.widgetBtnCycleType, broadcastPi(ctx, 8201, NoteNotificationHelper.ACTION_CYCLE_TYPE));
-            rv.setOnClickPendingIntent(R.id.widgetBtnNewSess, broadcastPi(ctx, 8202, NoteNotificationHelper.ACTION_NEW_SESSION));
-            rv.setOnClickPendingIntent(R.id.widgetActTarget, broadcastPi(ctx, 8203, NoteNotificationHelper.ACTION_TOGGLE_TARGET));
-            rv.setOnClickPendingIntent(R.id.widgetActSave, broadcastPi(ctx, 8204, NoteNotificationHelper.ACTION_SAVE_SESSION));
+            rv.setOnClickPendingIntent(R.id.widgetBtnExpand, expandPi(ctx, 8202, "full_canvas", minH));
+            rv.setOnClickPendingIntent(R.id.widgetSnippetBox, expandPi(ctx, 8203, "full_canvas", minH));
 
-            // Open main app button
-            Intent openApp = new Intent(ctx, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            rv.setOnClickPendingIntent(R.id.widgetBtnOpenApp,
-                    PendingIntent.getActivity(ctx, 8205, openApp, immFlags()));
-
-            // Compact inline input / paste actions (automatically scaled by widget height!)
-            rv.setOnClickPendingIntent(R.id.widgetDraftBox, overlayPi(ctx, 8210, "session_body", minH));
-            rv.setOnClickPendingIntent(R.id.widgetActTitle, overlayPi(ctx, 8211, "session_title", minH));
-            rv.setOnClickPendingIntent(R.id.widgetActBody, overlayPi(ctx, 8212, "session_body", minH));
-            rv.setOnClickPendingIntent(R.id.widgetActPaste, overlayPi(ctx, 8213, "paste_clip", minH));
-            rv.setOnClickPendingIntent(R.id.widgetActFolderSub, overlayPi(ctx, 8214, "session_folder_sub", minH));
-            rv.setOnClickPendingIntent(R.id.widgetActMeta, overlayPi(ctx, 8215, "session_meta", minH));
+            if (stage == 4) {
+                rv.setViewVisibility(R.id.widgetThreeTileBar, View.GONE);
+                rv.setViewVisibility(R.id.widgetDoneBar, View.VISIBLE);
+                rv.setOnClickPendingIntent(R.id.widgetSlotDone, broadcastPi(ctx, 8240, NoteNotificationHelper.ACTION_STAGE_DONE));
+            } else {
+                rv.setViewVisibility(R.id.widgetThreeTileBar, View.VISIBLE);
+                rv.setViewVisibility(R.id.widgetDoneBar, View.GONE);
+                if (stage == 1) {
+                    rv.setTextViewText(R.id.widgetSlot1, (m1 & 1) != 0 ? "Title ✓" : "Title");
+                    rv.setTextViewText(R.id.widgetSlot2, (m1 & 2) != 0 ? "Content ✓" : "Content");
+                    rv.setTextViewText(R.id.widgetSlot3, (m1 & 4) != 0 ? "Type ✓" : "Type");
+                    rv.setOnClickPendingIntent(R.id.widgetSlot1, expandPi(ctx, 8211, "focus_title", minH));
+                    rv.setOnClickPendingIntent(R.id.widgetSlot2, expandPi(ctx, 8212, "focus_body", minH));
+                    rv.setOnClickPendingIntent(R.id.widgetSlot3, expandPi(ctx, 8213, "focus_type", minH));
+                } else if (stage == 2) {
+                    rv.setTextViewText(R.id.widgetSlot1, (m2 & 1) != 0 ? "Subsection ✓" : "Subsection");
+                    rv.setTextViewText(R.id.widgetSlot2, (m2 & 2) != 0 ? "Folder ✓" : "Folder");
+                    rv.setTextViewText(R.id.widgetSlot3, (m2 & 4) != 0 ? "Category ✓" : "Category");
+                    rv.setOnClickPendingIntent(R.id.widgetSlot1, expandPi(ctx, 8221, "focus_sub", minH));
+                    rv.setOnClickPendingIntent(R.id.widgetSlot2, expandPi(ctx, 8222, "focus_folder", minH));
+                    rv.setOnClickPendingIntent(R.id.widgetSlot3, expandPi(ctx, 8223, "focus_cat", minH));
+                } else {
+                    rv.setTextViewText(R.id.widgetSlot1, (m3 & 1) != 0 ? "Tags ✓" : "Tags");
+                    rv.setTextViewText(R.id.widgetSlot2, (m3 & 2) != 0 ? "Set Target ✓" : "Set Target");
+                    rv.setTextViewText(R.id.widgetSlot3, "Reset");
+                    rv.setOnClickPendingIntent(R.id.widgetSlot1, expandPi(ctx, 8231, "focus_tags", minH));
+                    rv.setOnClickPendingIntent(R.id.widgetSlot2, broadcastPi(ctx, 8232, NoteNotificationHelper.ACTION_TOGGLE_TARGET));
+                    rv.setOnClickPendingIntent(R.id.widgetSlot3, broadcastPi(ctx, 8233, NoteNotificationHelper.ACTION_STAGE_RESET));
+                }
+            }
 
             awm.updateAppWidget(id, rv);
         }
@@ -116,9 +130,9 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
         return PendingIntent.getBroadcast(ctx, req, in, immFlags());
     }
 
-    private static PendingIntent overlayPi(Context ctx, int req, String fieldMode, int widgetHeightDp) {
+    private static PendingIntent expandPi(Context ctx, int req, String focus, int widgetHeightDp) {
         Intent in = new Intent(ctx, WidgetQuickActivity.class)
-                .putExtra("native_action", fieldMode)
+                .putExtra("native_action", focus)
                 .putExtra("widget_height_dp", widgetHeightDp)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(ctx, req, in, immFlags());
