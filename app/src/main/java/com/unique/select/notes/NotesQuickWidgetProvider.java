@@ -30,7 +30,8 @@ public final class NotesQuickWidgetProvider extends AppWidgetProvider {
     }
 
     private static PendingIntent actionPi(Context ctx, int req, String nativeAction) {
-        Intent in = new Intent(ctx, MainActivity.class)
+        Class<?> target = (nativeAction == null) ? MainActivity.class : WidgetQuickActivity.class;
+        Intent in = new Intent(ctx, target)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (nativeAction != null) in.putExtra("native_action", nativeAction);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);

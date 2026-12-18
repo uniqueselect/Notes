@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.8.4</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.8.5</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -91,8 +91,8 @@
         </button>
       </footer>
 
-      <!-- Auto-Appearing Multi/Single-Select Bar (Matching Bottom Dock Style & Clear Selected State) -->
-      <footer class="select-actions hidden" id="selectActions">
+      <!-- Auto-Appearing Multi/Single-Select Bar (Matching Bottom Dock Style, Icons & Clear Selected State) -->
+      <footer class="select-actions five-action-dock hidden" id="selectActions">
         <button class="sel-btn" id="selAllBtn" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/></svg>
           <span>All</span>
@@ -391,19 +391,22 @@
     </section>
   </div>
 
-  <!-- Stealth Calculator Disguise Facade -->
-  <div class="calc-scrim hidden" id="calcDisguiseScreen" role="application" aria-label="Calculator">
+  <!-- Stealth Android 4.4 KitKat Dark Calculator Disguise Facade -->
+  <div class="calc-scrim calc-kitkat hidden" id="calcDisguiseScreen" role="application" aria-label="Calculator">
     <div class="calc-shell">
       <div class="calc-top-bar">
         <span class="calc-title">Calculator</span>
-        <button type="button" class="calc-bio-btn hidden" id="calcBioBtn" title="Biometric">&#9673;</button>
+        <div class="calc-top-actions">
+          <button type="button" class="calc-bio-btn hidden" id="calcPassBtn" title="Password">&#9919;</button>
+          <button type="button" class="calc-bio-btn hidden" id="calcBioBtn" title="Biometric">&#9673;</button>
+        </div>
       </div>
       <div class="calc-display-box">
-        <div class="calc-expr" id="calcExpr">0</div>
+        <div class="calc-expr" id="calcExpr"></div>
         <div class="calc-val" id="calcVal">0</div>
       </div>
       <div class="calc-grid" id="calcGrid">
-        <button type="button" class="calc-key fn" data-ck="C">C</button>
+        <button type="button" class="calc-key fn" data-ck="C">CLR</button>
         <button type="button" class="calc-key fn" data-ck="neg">&plusmn;</button>
         <button type="button" class="calc-key fn" data-ck="%">%</button>
         <button type="button" class="calc-key op" data-ck="/">&divide;</button>

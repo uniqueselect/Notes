@@ -48,7 +48,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Android host for the offline Notes & File Manager hybrid application (API 19-37). */
-public final class MainActivity extends Activity {
+public class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
     private static final int REQUEST_ATTACHMENT = 4301;
     private static final int REQUEST_BACKUP = 4302;
@@ -146,6 +146,9 @@ public final class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 dispatchNativeIntent();
+                if (NotesWidgetStorage.hasPendingOps(MainActivity.this)) {
+                    evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
+                }
             }
         });
 
@@ -181,10 +184,30 @@ public final class MainActivity extends Activity {
             try {
                 boolean calc = NotesStealthManager.isCalculatorDisguised(this);
                 String mode = NotesStealthManager.getMode(this);
-                String title = calc ? "Calculator" : ("vault".equals(mode) ? "Utilities" : ("noir".equals(mode) ? "Pad" : getString(R.string.app_name)));
-                int iconRes = calc ? R.mipmap.ic_calc_launcher : ("vault".equals(mode) ? R.mipmap.ic_vault_launcher : ("noir".equals(mode) ? R.mipmap.ic_noir_launcher : R.mipmap.ic_notes_launcher));
+                String customTitle = NotesStealthManager.getCustomTitle(this);
+                String title;
+                int iconRes;
+                if (calc) {
+                    title = "Calculator";
+                    iconRes = R.mipmap.ic_calc_launcher;
+                } else if ("clock".equals(mode)) {
+                    title = "Clock";
+                    iconRes = R.mipmap.ic_clock_launcher;
+                } else if ("files".equals(mode)) {
+                    title = "My Files";
+                    iconRes = R.mipmap.ic_files_launcher;
+                } else if ("vault".equals(mode)) {
+                    title = "Utilities";
+                    iconRes = R.mipmap.ic_vault_launcher;
+                } else if ("noir".equals(mode)) {
+                    title = "Pad";
+                    iconRes = R.mipmap.ic_noir_launcher;
+                } else {
+                    title = (customTitle == null || customTitle.trim().isEmpty()) ? getString(R.string.app_name) : customTitle.trim();
+                    iconRes = R.mipmap.ic_notes_launcher;
+                }
                 Bitmap bmp = BitmapFactory.decodeResource(getResources(), iconRes);
-                int c = calc ? Color.rgb(24, 24, 27) : Color.rgb(12, 15, 20);
+                int c = calc ? Color.rgb(20, 20, 20) : Color.rgb(12, 15, 20);
                 setTaskDescription(new ActivityManager.TaskDescription(title, bmp, c));
             } catch (Exception ignored) { }
         }
@@ -775,6 +798,9 @@ public final class MainActivity extends Activity {
         if (wasInBackground && pageReady) {
             wasInBackground = false;
             evalJs("window.onAppResumeLockCheck&&window.onAppResumeLockCheck()");
+        }
+        if (pageReady && NotesWidgetStorage.hasPendingOps(this)) {
+            evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
         }
     }
 

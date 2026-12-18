@@ -137,7 +137,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.8.4")
+                    .put("versionName", "2.8.5")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -389,27 +389,33 @@ public final class NotesBridge {
         return setSectionSecret("app", type, secret);
     }
 
-    @JavascriptInterface
-    public String verifySectionSecret(String scope, String type, String attempt) {
+    static boolean verifySecretStatic(Context ctx, String scope, String type, String attempt) {
         try {
-            if (attempt == null) return "{\"ok\":false}";
+            if (attempt == null) return false;
             if (scope == null || scope.trim().isEmpty()) scope = "app";
-            SharedPreferences p = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE);
-            // If scope has its own secret of that type (or either pin/pass), verify against scope; else fallback to app
+            SharedPreferences p = ctx.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE);
             String useScope = (p.contains(hashKey(scope, "pin")) || p.contains(hashKey(scope, "password"))) ? scope : "app";
             String s = p.getString(saltKey(useScope, type), null);
             String h = p.getString(hashKey(useScope, type), null);
             if (s == null || h == null) {
-                // Try the other credential type in that scope if only one is set
                 String alt = "pin".equals(type) ? "password" : "pin";
                 s = p.getString(saltKey(useScope, alt), null);
                 h = p.getString(hashKey(useScope, alt), null);
             }
-            if (s == null || h == null) return "{\"ok\":false}";
+            if (s == null || h == null) return false;
             byte[] salt = Base64.decode(s, Base64.NO_WRAP);
             byte[] expected = Base64.decode(h, Base64.NO_WRAP);
             byte[] actual = hashSecret(attempt, salt);
-            return new JSONObject().put("ok", MessageDigest.isEqual(expected, actual)).toString();
+            return MessageDigest.isEqual(expected, actual);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public String verifySectionSecret(String scope, String type, String attempt) {
+        try {
+            return new JSONObject().put("ok", verifySecretStatic(activity, scope, type, attempt)).toString();
         } catch (Exception e) {
             return "{\"ok\":false}";
         }
@@ -1114,6 +1120,11 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
+    public String drainWidgetPendingOps() {
+        return NotesWidgetStorage.drainPendingOps(activity);
+    }
+
+    @JavascriptInterface
     public String getStealthState() {
         return NotesStealthManager.getStateJson(activity);
     }
@@ -1122,6 +1133,17 @@ public final class NotesBridge {
     public String setCalcCode(final String code, final String hint) {
         try {
             NotesStealthManager.setCalcCode(activity, code, hint);
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String setCalcAuthConfig(final String authMode, final String pin, final String password,
+                                    final String hint, final boolean requireBoth) {
+        try {
+            NotesStealthManager.setCalcAuthConfig(activity, authMode, pin, password, hint, requireBoth);
             return okJson();
         } catch (Exception e) {
             return errorJson(e);
@@ -1138,6 +1160,28 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
+    public String verifyCalcAuth(final String type, final String attempt) {
+        try {
+            return new JSONObject().put("ok", NotesStealthManager.verifyCalcAuth(activity, type, attempt)).toString();
+        } catch (Exception e) {
+            return "{\"ok\":false}";
+        }
+    }
+
+    @JavascriptInterface
+    public String setCustomAppTitle(final String title) {
+        try {
+            NotesStealthManager.setCustomTitle(activity, title);
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { activity.applyStealthPresentation(); }
+            });
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
     public String setStealthMode(final String mode) {
         try {
             NotesStealthManager.applyMode(activity, mode);
@@ -1148,6 +1192,13 @@ public final class NotesBridge {
         } catch (Exception e) {
             return errorJson(e);
         }
+    }
+
+    @JavascriptInterface
+    public void relaunchStealthTask() {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { NotesStealthManager.relaunchForCurrentMode(activity); }
+        });
     }
 
     @JavascriptInterface

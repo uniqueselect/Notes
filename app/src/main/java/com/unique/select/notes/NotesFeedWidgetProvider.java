@@ -52,14 +52,14 @@ public final class NotesFeedWidgetProvider extends AppWidgetProvider {
             rv.setEmptyView(R.id.widgetFeedList, R.id.widgetFeedEmpty);
             rv.setViewVisibility(R.id.widgetFeedEmpty, items.length() == 0 ? View.VISIBLE : View.GONE);
 
-            Intent rowTpl = new Intent(ctx, MainActivity.class)
+            Intent rowTpl = new Intent(ctx, WidgetQuickActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             int mutFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             rv.setPendingIntentTemplate(R.id.widgetFeedList, PendingIntent.getActivity(ctx, 8200, rowTpl, mutFlags));
 
             int imFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
             String newAct = "articles".equals(tab) ? "new_article" : ("folders".equals(tab) ? "new_folder" : ("files".equals(tab) ? "new_file" : "new_note"));
-            Intent addIn = new Intent(ctx, MainActivity.class).putExtra("native_action", newAct)
+            Intent addIn = new Intent(ctx, WidgetQuickActivity.class).putExtra("native_action", newAct)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             rv.setOnClickPendingIntent(R.id.widgetFeedAddBtn, PendingIntent.getActivity(ctx, 8201, addIn, imFlags));
 

@@ -202,7 +202,10 @@
   var dragAutoScrollTimer = null;
   var pendingSoundEventKey = '';
   var pendingThemeImportCallback = null;
+  var pendingThemeMediaTarget = null;
+  var pendingThemeEditId = '';
   var pendingShortcutLabel = 'My Space';
+  var activeDialogTriggerId = '';
   var activeThemeCat = '';
   var activeThemeTag = '';
   var activeThemeSub = '__all__';
@@ -211,6 +214,7 @@
   var uiAudioCtx = null;
   var uiAudioPlayer = null;
   var calcUnlockedSession = false;
+  var calcAutoBioFired = false;
   var lastBgImgPath = '';
   var lastBgVidPath = '';
   var lastBgAudPath = '';
@@ -261,17 +265,32 @@
     } catch (e) { }
   }
 
+  function flashControl(el, holdMs) {
+    if (!el || !el.classList) return;
+    el.classList.add('tap-flash');
+    setTimeout(function () { try { el.classList.remove('tap-flash'); } catch (e) { } }, holdMs || 340);
+  }
+  function setBtnLabel(btn, label) {
+    if (!btn) return;
+    var sp = btn.querySelector ? btn.querySelector('span') : null;
+    if (sp) sp.textContent = label;
+    else btn.textContent = label;
+  }
+
   function syncWidgetSnapshotToNative() {
     if (!hasNative() || !window.NativeNotes.syncWidgetSnapshot) return;
     try {
       function mkRow(item, kind) {
         var title = kind === 'folder' ? (item.name || 'Folder') : (kind === 'sfile' ? (item.name || 'File') : (item.title || 'Untitled'));
+        var bodyTxt = kind === 'folder' ? (item.description || '') : (kind === 'sfile' ? (item.textPreview || '') : plainText(item.content || ''));
         var sub = kind === 'folder' ? (item.description || ((item.attachments || []).length + ' file(s)'))
-                : (kind === 'sfile' ? (item.mimeType || 'File') : (item.description || plainText(item.content || '') || 'Note'));
+                : (kind === 'sfile' ? (item.mimeType || 'File') : (item.description || bodyTxt || 'Note'));
         return {
           id: item.id || '',
           num: (typeof item.assignedNumber === 'number' && item.assignedNumber > 0) ? item.assignedNumber : 0,
           title: String(title).slice(0, 80),
+          description: String(item.description || '').slice(0, 140),
+          body: String(bodyTxt).slice(0, 1600),
           sub: String(sub).slice(0, 90),
           kind: kind === 'note' ? (item.kind === 'article' ? 'article' : 'note') : kind
         };
@@ -669,10 +688,26 @@
       '.ice-scrollbar{width:' + scrW + 'px !important;opacity:' + scrAlpha + ' !important;}' +
       '.ice-thumb{background:linear-gradient(180deg,rgba(224,242,254,0.92),' + hex + ') !important;}' +
       '.dialog-input:focus,.dialog-select:focus,.tax-select:focus,.search-box:focus-within,.meta-input:focus,.meta-input-num:focus,.desc-input:focus{border-color:' + hex + ' !important;}';
+    applyThemeRuntimeEffects();
     if (saveHex && hasNative()) {
       if (window.NativeNotes.setThemeHex) window.NativeNotes.setThemeHex(state.prefs.themeHex);
       if (window.NativeNotes.setTheme) window.NativeNotes.setTheme(rawMode);
     }
+  }
+
+  function applyThemeRuntimeEffects() {
+    var shell = $('#appShell');
+    var anim = (state.prefs && state.prefs.themeAnim) ? state.prefs.themeAnim : { preset: 'none', speedSec: 4, customCss: '' };
+    if (shell) {
+      shell.setAttribute('data-theme-anim', anim.preset || 'none');
+      shell.style.setProperty('--theme-anim-speed', (parseFloat(anim.speedSec) || 4) + 's');
+    }
+    var cssEl = $('#themeCustomCssStyle');
+    if (!cssEl) {
+      cssEl = document.createElement('style'); cssEl.id = 'themeCustomCssStyle';
+      document.getElementsByTagName('head')[0].appendChild(cssEl);
+    }
+    cssEl.textContent = String(anim.customCss || '');
   }
 
   function syncFullscreenMode() {
@@ -685,7 +720,9 @@
   }
 
   function applyStaticTranslations() {
-    $('#brandTitleText').textContent = t('appName');
+    var stealthSt = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : {};
+    var customHead = (stealthSt.customTitle && stealthSt.customTitle !== 'Notes') ? stealthSt.customTitle : '';
+    $('#brandTitleText').textContent = customHead || t('appName');
     $('#lblStatNotes').textContent = t('statNotes');
     $('#lblStatArticles').textContent = t('statArticles');
     $('#lblStatDrafts').textContent = t('statDrafts');
@@ -701,12 +738,12 @@
       var segSpan = segs[s].querySelector('[data-seg]') || segs[s];
       segSpan.textContent = t(segMap[vk] || vk);
     }
-    $('#selAllBtn').textContent = t('all');
-    $('#selMoveBtn').textContent = t('move');
-    $('#selExportBtn').textContent = t('exp');
-    if ($('#selActionsBtn')) $('#selActionsBtn').textContent = t('actions');
-    $('#selDeleteBtn').textContent = t('del');
-    $('#selCancelBtn').textContent = t('done');
+    setBtnLabel($('#selAllBtn'), t('all'));
+    setBtnLabel($('#selMoveBtn'), t('move'));
+    setBtnLabel($('#selExportBtn'), t('exp'));
+    setBtnLabel($('#selActionsBtn'), t('actions'));
+    setBtnLabel($('#selDeleteBtn'), t('del'));
+    setBtnLabel($('#selCancelBtn'), t('done'));
     $('#editorCancel').textContent = t('back');
     if ($('#saveNote')) $('#saveNote').setAttribute('title', t('save'));
     if ($('#exportCurrentBtn')) $('#exportCurrentBtn').setAttribute('title', t('exp'));
@@ -825,9 +862,9 @@
     var amb = getActiveAmbience();
     var active = isAmbienceWithinSchedule(amb);
     var layer = $('#bgMediaLayer'), imgEl = $('#bgImageEl'), vidEl = $('#bgVideoEl'), audEl = $('#bgAudioEl');
-    var hasVid = !!(active && amb.video && amb.video.path);
-    var hasGif = !!(active && !hasVid && amb.gif && amb.gif.path);
-    var hasImg = !!(active && !hasVid && !hasGif && amb.image && amb.image.path);
+    var hasVid = !!(active && amb.video && (amb.video.path || amb.video.dataUri));
+    var hasGif = !!(active && !hasVid && amb.gif && (amb.gif.path || amb.gif.dataUri));
+    var hasImg = !!(active && !hasVid && !hasGif && amb.image && (amb.image.path || amb.image.dataUri));
     var hasVisual = hasVid || hasGif || hasImg;
     document.body.classList.toggle('editor-open', !!edOpen);
     document.body.classList.toggle('notepad-seethrough', !!seeThru);
@@ -836,19 +873,22 @@
     layer.style.opacity = String(Math.max(0.15, Math.min(0.95, (amb.opacity || 40) / 100)));
 
     if (hasVid) {
+      var vKey = amb.video.path || amb.video.dataUri;
       vidEl.classList.remove('hidden'); imgEl.classList.add('hidden');
-      if (lastBgVidPath !== amb.video.path) { lastBgVidPath = amb.video.path; vidEl.src = attachmentUrl(amb.video); }
+      if (lastBgVidPath !== vKey) { lastBgVidPath = vKey; vidEl.src = attachmentUrl(amb.video); }
       try { if (vidEl.paused) vidEl.play(); } catch (e) { }
     } else if (hasGif) {
+      var gKey = amb.gif.path || amb.gif.dataUri;
       imgEl.classList.remove('hidden'); vidEl.classList.add('hidden');
-      if (lastBgGifPath !== amb.gif.path || imgEl.getAttribute('data-kind') !== 'gif') {
-        lastBgGifPath = amb.gif.path; imgEl.setAttribute('data-kind', 'gif'); imgEl.src = attachmentUrl(amb.gif);
+      if (lastBgGifPath !== gKey || imgEl.getAttribute('data-kind') !== 'gif') {
+        lastBgGifPath = gKey; imgEl.setAttribute('data-kind', 'gif'); imgEl.src = attachmentUrl(amb.gif);
       }
       try { vidEl.pause(); } catch (e) { }
     } else if (hasImg) {
+      var iKey = amb.image.path || amb.image.dataUri;
       imgEl.classList.remove('hidden'); vidEl.classList.add('hidden');
-      if (lastBgImgPath !== amb.image.path || imgEl.getAttribute('data-kind') !== 'img') {
-        lastBgImgPath = amb.image.path; imgEl.setAttribute('data-kind', 'img'); imgEl.src = attachmentUrl(amb.image);
+      if (lastBgImgPath !== iKey || imgEl.getAttribute('data-kind') !== 'img') {
+        lastBgImgPath = iKey; imgEl.setAttribute('data-kind', 'img'); imgEl.src = attachmentUrl(amb.image);
       }
       try { vidEl.pause(); } catch (e) { }
     } else {
@@ -856,10 +896,11 @@
       try { vidEl.pause(); } catch (e) { }
     }
 
-    var hasAudio = !!(active && amb.audio && amb.audio.path);
+    var hasAudio = !!(active && amb.audio && (amb.audio.path || amb.audio.dataUri));
     $('#btnAudioQuickToggle').classList.toggle('hidden', !hasAudio);
     if (hasAudio) {
-      if (lastBgAudPath !== amb.audio.path) { lastBgAudPath = amb.audio.path; audEl.src = attachmentUrl(amb.audio); }
+      var aKey = amb.audio.path || amb.audio.dataUri;
+      if (lastBgAudPath !== aKey) { lastBgAudPath = aKey; audEl.src = attachmentUrl(amb.audio); }
       $('#btnAudioQuickToggle').innerHTML = amb.audioPlaying ? '&#9835; On' : '&#9835; Off';
       try {
         if (amb.audioPlaying) { if (audEl.paused) audEl.play(); }
@@ -1162,8 +1203,90 @@
         }
       } catch (e) { }
     }
+    if (window.NativeNotes.drainWidgetPendingOps) {
+      try {
+        var wOps = JSON.parse(window.NativeNotes.drainWidgetPendingOps());
+        for (var wi = 0; wi < wOps.length; wi++) {
+          var wo = wOps[wi]; if (!wo || !wo.op) continue;
+          var wTs = wo.updatedAt || now();
+          if (wo.op === 'update_note') {
+            for (var wn = 0; wn < state.notes.length; wn++) {
+              if (state.notes[wn].id === wo.id) {
+                state.notes[wn].title = wo.title || state.notes[wn].title;
+                state.notes[wn].description = wo.description || '';
+                state.notes[wn].content = '<p>' + esc(wo.body || '').replace(/\n/g, '</p><p>') + '</p>';
+                state.notes[wn].updatedAt = wTs;
+                changed = true;
+              }
+            }
+          } else if (wo.op === 'update_folder') {
+            var wf = currentFolder(wo.id);
+            if (wf) {
+              wf.name = wo.title || wf.name;
+              wf.description = wo.description || '';
+              wf.updatedAt = wTs;
+              changed = true;
+            }
+          } else if (wo.op === 'create_folder') {
+            var nFld = {
+              id: wo.id || uid(), name: wo.title || 'Widget Folder', description: wo.description || '',
+              parentId: null, originSection: 'folders', subSectionId: null,
+              createdAt: wTs, updatedAt: wTs, assignedNumber: null,
+              pinned: false, pinnedNotif: false, archived: false, hidden: false, isPrivate: false, trashedAt: null,
+              attachments: []
+            };
+            insertIntoBucketAt(nFld, getItemBucket(nFld, 'folder'), nextFreeNumberInBucket(getItemBucket(nFld, 'folder')));
+            state.folders.unshift(nFld);
+            changed = true;
+          } else if (wo.op === 'create_file') {
+            var fileName = wo.title || 'widget-note.txt';
+            if (fileName.indexOf('.') < 0) fileName += '.txt';
+            if (hasNative() && window.NativeNotes.createLocalFile) {
+              try {
+                var svf = JSON.parse(window.NativeNotes.createLocalFile(fileName, wo.body || '', inferMimeFromName(fileName)) || '{}');
+                if (svf.ok && svf.path) {
+                  state.files = state.files || [];
+                  var sfItem = {
+                    id: wo.id || uid(), name: svf.name || fileName, description: wo.description || '',
+                    path: svf.path, mimeType: svf.mimeType || inferMimeFromName(fileName), size: (wo.body || '').length,
+                    kind: 'file', originSection: 'files', subSectionId: null,
+                    textPreview: String(wo.body || '').slice(0, 1600),
+                    createdAt: wTs, updatedAt: wTs, assignedNumber: null,
+                    pinned: false, pinnedNotif: false, archived: false, hidden: false, isPrivate: false, trashedAt: null
+                  };
+                  insertIntoBucketAt(sfItem, getItemBucket(sfItem, 'sfile'), nextFreeNumberInBucket(getItemBucket(sfItem, 'sfile')));
+                  state.files.unshift(sfItem);
+                  changed = true;
+                }
+              } catch (ef) { }
+            }
+          } else {
+            var kindStr = (wo.op === 'create_article') ? 'article' : 'note';
+            var wNote = {
+              id: wo.id || uid(), title: wo.title || (kindStr === 'article' ? 'Widget Article' : 'Widget Note'),
+              description: wo.description || '',
+              content: '<p>' + esc(wo.body || '').replace(/\n/g, '</p><p>') + '</p>',
+              createdAt: wTs, updatedAt: wTs, folderId: null, kind: kindStr, originSection: kindStr === 'article' ? 'articles' : 'notes',
+              subSectionId: null, isDraft: false, pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+              assignedNumber: null, category: '', tags: '', featureImage: null,
+              archived: false, hidden: false, isPrivate: false, trashedAt: null,
+              expiresAt: null, expireAction: 'archive', assets: []
+            };
+            insertIntoBucketAt(wNote, getItemBucket(wNote, 'note'), nextFreeNumberInBucket(getItemBucket(wNote, 'note')));
+            state.notes.unshift(wNote);
+            changed = true;
+          }
+        }
+      } catch (e) { }
+    }
     if (changed) persist();
     return changed;
+  };
+  window.onWidgetPendingSync = function () {
+    if (window.syncFromNativeQueue && window.syncFromNativeQueue()) {
+      render();
+      showToast('Synced widget changes.');
+    }
   };
 
   window.openNoteById = function (id) {
@@ -1501,10 +1624,11 @@
       '<input class="dialog-input" id="subsecQuickSearch" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
       '<select class="tax-select" id="subsecQuickSel" aria-label="Subsection">' + buildSubsecQuickOptionsHtml(secKey, priv, act, ql) + '</select>' +
     '</div>';
-    html += '<div class="subsec-bar-wrap"><div class="subsec-bar" id="subsecBar">';
+    html += '<div class="subsec-bar-wrap">' +
+      '<div class="subsec-all-pinned"><button type="button" class="subsec-chip' + (act === '__all__' ? ' active' : '') + '" data-subsec="__all__">All</button></div>' +
+      '<div class="subsec-bar" id="subsecBar">';
     if (!ql) {
-      html += '<button type="button" class="subsec-chip' + (act === '__all__' ? ' active' : '') + '" data-subsec="__all__">All</button>' +
-        '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
+      html += '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
     }
     for (var i = 0; i < subs.length; i++) {
       var s = subs[i], lbl = '#' + (s.order || (i + 1)) + ' ' + s.name;
@@ -1537,15 +1661,17 @@
   }
 
   function wireSubsectionBar(secKey) {
-    var bar = $('#subsecBar'); if (!bar) return;
+    var wrap = $('.subsec-bar-wrap'), bar = $('#subsecBar'); if (!bar) return;
     function bindChips() {
-      var chips = $$('[data-subsec]', bar);
+      var chips = $$('[data-subsec]', wrap || bar);
       for (var i = 0; i < chips.length; i++) chips[i].onclick = function () {
+        flashControl(this);
         activeSubSections[secKey] = this.getAttribute('data-subsec') || '__all__';
         render();
       };
-      if ($('#btnAddSubsec')) $('#btnAddSubsec').onclick = function () { openCreateSubsectionDialog(secKey); };
+      if ($('#btnAddSubsec')) $('#btnAddSubsec').onclick = function () { flashControl(this); openCreateSubsectionDialog(secKey); };
       if ($('#btnReorderSubsec')) $('#btnReorderSubsec').onclick = function () {
+        flashControl(this);
         if (!getSubsectionsFor(secKey, isPrivateActive()).length) { showToast('Tap + to create a subsection first.'); return; }
         openReorderSubsectionsDialog(secKey);
       };
@@ -1570,8 +1696,7 @@
       }
       var cHtml = '';
       if (!ql) {
-        cHtml += '<button type="button" class="subsec-chip' + (act === '__all__' ? ' active' : '') + '" data-subsec="__all__">All</button>' +
-          '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
+        cHtml += '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
       }
       for (var i = 0; i < subs.length; i++) {
         var s = subs[i], lbl = '#' + (s.order || (i + 1)) + ' ' + s.name;
@@ -2723,8 +2848,9 @@
     $('#clearSearch').classList.toggle('hidden', !query);
 
     var hasF = hasActiveAdvFilter() || (state.prefs.sort && state.prefs.sort !== 'recent');
-    $('#sortButton').classList.toggle('active', hasF);
-    if ($('#btnLockNow')) $('#btnLockNow').classList.remove('active');
+    $('#sortButton').classList.toggle('active', hasF || activeDialogTriggerId === 'sortButton');
+    if ($('#btnLockNow')) $('#btnLockNow').classList.toggle('active', activeDialogTriggerId === 'btnLockNow' || !!lockConfig.appLock);
+    if ($('#btnQuickActions')) $('#btnQuickActions').classList.toggle('active', selectedCount() > 0 || activeDialogTriggerId === 'btnQuickActions');
 
     updateBottomButtons();
     updateOverview();
@@ -2762,7 +2888,10 @@
   function updateBottomButtons() {
     var sc = selectedCount();
     var btns = ['#btnAddNote', '#btnAddArticle', '#btnAddFolder', '#btnAddFile', '#btnAddImport'];
-    for (var i = 0; i < btns.length; i++) if ($(btns[i])) $(btns[i]).classList.remove('primary');
+    for (var i = 0; i < btns.length; i++) {
+      var el = $(btns[i]);
+      if (el) el.classList.toggle('active', ('#' + activeDialogTriggerId) === btns[i]);
+    }
     if ($('#selCancelBtn span')) $('#selCancelBtn span').textContent = sc ? (t('done') + ' (' + sc + ')') : t('done');
   }
 
@@ -3432,9 +3561,9 @@
       ['notif', '&#128276;', t('notifBar'), 'Quick Bar, Pin Notes & 3 Home Widgets', quickOn ? 'Quick Bar: ON' : 'Widgets Ready'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widgets', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.8.4']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.8.5']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.4</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.5</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -3445,7 +3574,9 @@
   }
 
   function attachmentUrl(asset) {
-    if (!asset || !asset.path || !hasNative() || !window.NativeNotes.attachmentUrl) return '';
+    if (!asset) return '';
+    if (asset.dataUri) return asset.dataUri;
+    if (!asset.path || !hasNative() || !window.NativeNotes.attachmentUrl) return '';
     return window.NativeNotes.attachmentUrl(asset.path, asset.mimeType || 'application/octet-stream');
   }
 
@@ -5807,35 +5938,54 @@
   function buildOfficialThemeSpecObj(sampleName, baseThemeObj) {
     var base = baseThemeObj || {};
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
+    var anim = clone(base.animation || (state.prefs && state.prefs.themeAnim) || { preset: 'glass-shimmer', speedSec: 4, customCss: '' });
+    var med = clone(base.media || (state.prefs && state.prefs.themeMedia) || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 });
     return {
       format: 'unique-select-notes-theme',
-      schemaVersion: 1,
-      appVersion: '2.8.4',
+      schemaVersion: 2,
+      appVersion: '2.8.5',
       _documentation: {
-        guide: 'Universal Unique Select Notes v2.8.4 Theme Map for users & AI (create anime, movie, cyber, pastel, or glass themes). Import this .json / .usntheme.json file inside Settings -> Theme Studio.',
+        guide: 'Universal Unique Select Notes v2.8.5 Super-Theme Map for users & AI. Supports interactive CSS @keyframes animations, GIF/Image/Video backgrounds (embedded base64 dataUri or local path), custom tokens, categories, tags, subsections, and per-element UI sounds.',
         baseModes: ['DARK', 'FROST', 'GLASS', 'BW', 'LIGHT'],
+        animationPresets: ['none', 'pulse-glow', 'glass-shimmer', 'kinetic-float', 'neon-scan'],
+        mediaKinds: ['none', 'image', 'gif', 'video'],
+        mediaSchema: { kind: 'gif|image|video|none', dataUri: 'Optional base64 data:image/gif;base64,... or path', opacity: 45 },
         soundPresets: ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'],
         soundEvents: ['tap', 'open', 'save', 'delete', 'lock', 'unlock', 'reorder', 'error', 'notify'],
-        soundEventOverrideExample: { tap: { preset: 'crystal', name: 'Optional custom audio path after device pick' } }
+        customCssTip: 'Any valid @keyframes or CSS rules placed inside animation.customCss run live across workspace surfaces.'
       },
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Theme Blueprint',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 2.8.4',
+      description: base.description || 'Created for Unique Select Notes 2.8.5',
       category: base.category || 'Custom',
-      tags: base.tags || 'cinema, custom, palette',
+      tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
       baseMode: base.baseMode || state.prefs.theme || 'GLASS',
       accentHex: validHex(base.accentHex) || state.prefs.themeHex || DEFAULT_HEX,
       themeOpacity: typeof base.themeOpacity === 'number' ? base.themeOpacity : (state.prefs.themeOpacity || 82),
       scrollWidth: typeof base.scrollWidth === 'number' ? base.scrollWidth : (state.prefs.scrollWidth || 5),
       scrollOpacity: typeof base.scrollOpacity === 'number' ? base.scrollOpacity : (state.prefs.scrollOpacity || 55),
+      animation: anim,
+      media: med,
       tokens: clone(base.tokens || {
         surfaceHighlight: '#FFFFFF',
         cardBorderOpacity: 0.36
       }),
       sounds: snd
     };
+  }
+
+  function ensureTaxInStore(mode, namesCsv) {
+    var priv = isPrivateActive();
+    var parts = (mode === 'tags') ? splitTags(namesCsv || '') : (String(namesCsv || '').trim() ? [String(namesCsv || '').trim()] : []);
+    for (var i = 0; i < parts.length; i++) {
+      var o = getTaxMetaObj(mode, parts[i], priv);
+      if (o && !o.assignedNumber) {
+        var bkt = ensureTaxMetaStore()[taxMetaBucket(mode, priv)];
+        o.assignedNumber = Object.keys(bkt).length;
+      }
+    }
   }
 
   function applyThemePackObj(th) {
@@ -5845,9 +5995,20 @@
     if (typeof th.themeOpacity === 'number') state.prefs.themeOpacity = th.themeOpacity;
     if (typeof th.scrollWidth === 'number') state.prefs.scrollWidth = th.scrollWidth;
     if (typeof th.scrollOpacity === 'number') state.prefs.scrollOpacity = th.scrollOpacity;
+    state.prefs.themeAnim = clone(th.animation || { preset: 'none', speedSec: 4, customCss: '' });
+    if (th.media && (th.media.path || th.media.dataUri) && th.media.kind && th.media.kind !== 'none') {
+      state.prefs.ambience = state.prefs.ambience || defaultAmbienceObj();
+      state.prefs.ambience.enabled = true;
+      state.prefs.ambience.opacity = Math.max(15, Math.min(90, parseInt(th.media.opacity || 45, 10) || 45));
+      var mObj = { path: th.media.path || '', dataUri: th.media.dataUri || '', name: th.media.name || (th.name + ' BG'), mimeType: th.media.mimeType || '' };
+      state.prefs.ambience.image = th.media.kind === 'image' ? mObj : null;
+      state.prefs.ambience.gif = th.media.kind === 'gif' ? mObj : null;
+      state.prefs.ambience.video = th.media.kind === 'video' ? mObj : null;
+    }
     if (th.sounds) state.prefs.sounds = clone(th.sounds);
     state.prefs.activeThemeId = th.id || '';
     applyTheme(true);
+    syncAmbienceDom();
     playUiSound('unlock');
     persist('Theme "' + (th.name || 'Pack') + '" applied.');
   }
@@ -5858,22 +6019,35 @@
       if (!obj || (obj.format !== 'unique-select-notes-theme' && !obj.accentHex && !obj.baseMode)) {
         showToast('Invalid theme pack JSON.'); return false;
       }
+      var cat = String(obj.category || 'Imported').trim();
+      var tags = String(obj.tags || '').trim();
+      if (cat) ensureTaxInStore('categories', cat);
+      if (tags) ensureTaxInStore('tags', tags);
+      var targetSub = (activeThemeSub && activeThemeSub !== '__all__' && activeThemeSub !== '__root__') ? activeThemeSub : null;
+      if (!targetSub && obj.subSection) {
+        var subs = getSubsectionsFor('themes', isPrivateActive());
+        for (var si = 0; si < subs.length; si++) {
+          if (subs[si].name.toLowerCase() === String(obj.subSection).trim().toLowerCase()) { targetSub = subs[si].id; break; }
+        }
+      }
       var th = {
         id: 'th_' + uid(),
         name: String(obj.name || 'Imported Theme').slice(0, 50),
         author: String(obj.author || 'Imported').slice(0, 40),
         description: String(obj.description || '').slice(0, 120),
-        category: String(obj.category || 'Imported').trim(),
-        tags: String(obj.tags || '').trim(),
-        subSectionId: activeThemeSub && activeThemeSub !== '__all__' && activeThemeSub !== '__root__' ? activeThemeSub : null,
+        category: cat,
+        tags: tags,
+        subSectionId: targetSub,
         baseMode: (/^(DARK|FROST|GLASS|BW|LIGHT)$/.test(obj.baseMode) ? obj.baseMode : 'DARK'),
         accentHex: validHex(obj.accentHex) || DEFAULT_HEX,
         themeOpacity: Math.max(20, Math.min(100, parseInt(obj.themeOpacity || 82, 10) || 82)),
         scrollWidth: Math.max(3, Math.min(12, parseInt(obj.scrollWidth || 5, 10) || 5)),
         scrollOpacity: Math.max(20, Math.min(100, parseInt(obj.scrollOpacity || 55, 10) || 55)),
+        animation: obj.animation || { preset: 'none', speedSec: 4, customCss: '' },
+        media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {},
         sounds: obj.sounds || clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-        appVersion: obj.appVersion || '2.8.4',
+        appVersion: obj.appVersion || '2.8.5',
         assignedNumber: null,
         createdAt: now(),
         updatedAt: now()
@@ -5999,9 +6173,90 @@
     };
   }
 
+  function openThemePackEditorDialog(thObj) {
+    if (!thObj) return;
+    pendingThemeEditId = thObj.id;
+    var priv = isPrivateActive();
+    var subs = getSubsectionsFor('themes', priv);
+    var anim = thObj.animation || { preset: 'none', speedSec: 4, customCss: '' };
+    var med = pendingThemeMediaTarget || thObj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 };
+    var tm = ensureTaxMetaStore(), catBkt = tm[taxMetaBucket('categories', priv)] || {}, tagBkt = tm[taxMetaBucket('tags', priv)] || {};
+    var catKeys = Object.keys(catBkt).sort(), tagKeys = Object.keys(tagBkt).sort();
+    var catPickOpts = '<option value="">-- Category --</option>';
+    for (var ci = 0; ci < catKeys.length; ci++) catPickOpts += '<option value="' + esc(catBkt[catKeys[ci]].name || catKeys[ci]) + '">' + esc(catBkt[catKeys[ci]].name || catKeys[ci]) + '</option>';
+    var subOpts = '<option value="">None (Root)</option>';
+    for (var si = 0; si < subs.length; si++) subOpts += '<option value="' + esc(subs[si].id) + '">#' + (subs[si].order || (si + 1)) + ' ' + esc(subs[si].name) + '</option>';
+    var mStatus = med.gif ? ('GIF: ' + med.gif.name) : (med.video ? ('Vid: ' + med.video.name) : (med.image ? ('Img: ' + med.image.name) : (med.dataUri ? ('DataURI ' + med.kind) : 'No Media')));
+
+    var body =
+      '<div class="compact-form">' +
+      '<div class="row-2"><input class="dialog-input" id="teName" value="' + esc(thObj.name || '') + '" placeholder="Theme Name">' +
+      '<select class="tax-select" id="teSubSel">' + subOpts + '</select></div>' +
+      '<div class="row-2"><input class="dialog-input" id="teCat" value="' + esc(thObj.category || '') + '" placeholder="Category">' +
+      '<select class="tax-select" id="teCatQuick">' + catPickOpts + '</select></div>' +
+      '<input class="dialog-input" id="teTags" value="' + esc(thObj.tags || '') + '" placeholder="Tags (comma separated)">' +
+      '<div class="row-2"><select class="tax-select" id="teAnimPreset"><option value="none">No Animation</option><option value="pulse-glow">Pulse Glow</option><option value="glass-shimmer">Glass Shimmer</option><option value="kinetic-float">Kinetic Float</option><option value="neon-scan">Neon Border Scan</option></select>' +
+      '<input class="dialog-input" id="teAnimSpd" type="number" min="1" max="20" step="0.5" value="' + esc(anim.speedSec || 4) + '" placeholder="Speed (sec)"></div>' +
+      '<label class="dialog-label">Custom @keyframes / Interactive CSS (Optional)</label>' +
+      '<textarea class="dialog-input" id="teCustomCss" rows="2" style="height:auto;min-height:46px;padding:6px;font-family:monospace" placeholder="@keyframes heroGlow { ... }">' + esc(anim.customCss || '') + '</textarea>' +
+      '<div class="split-org-block"><div class="split-org-head"><span>THEME MEDIA (IMG / GIF / VIDEO)</span><span>' + esc(mStatus) + '</span></div>' +
+        '<div class="action-hub-grid" style="margin-bottom:0">' +
+          '<button type="button" class="action-hub-btn" id="tePickImg">' + SVG_COVER + '<span>Pick Image</span></button>' +
+          '<button type="button" class="action-hub-btn" id="tePickGif">' + SVG_COVER + '<span>Pick GIF</span></button>' +
+          '<button type="button" class="action-hub-btn" id="tePickVid">' + SVG_ART + '<span>Pick Video</span></button>' +
+          '<button type="button" class="action-hub-btn danger" id="teClrMed">' + SVG_DEL + '<span>Clear Media</span></button>' +
+        '</div>' +
+      '</div>' +
+      '</div>';
+
+    showDialog({
+      dialogId: 'theme-pack-editor',
+      reopen: function () { openThemePackEditorDialog(thObj); },
+      icon: '&#9998;', eyebrow: 'ORGANIZE, ANIMATE & MEDIA', title: 'Edit Theme · ' + (thObj.name || 'Pack'), wide: true, body: body,
+      actions: [
+        { label: 'Sounds', onClick: openThemeSoundsDialog },
+        { label: 'Cancel', onClick: function () { pendingThemeMediaTarget = null; pendingThemeEditId = ''; openThemeStudioDialog(); } },
+        { label: 'Save & Apply', primary: true, onClick: function () {
+          thObj.name = ($('#teName').value || '').trim() || thObj.name;
+          thObj.category = ($('#teCat').value || '').trim() || 'Custom';
+          thObj.tags = ($('#teTags').value || '').trim();
+          thObj.subSectionId = $('#teSubSel').value || null;
+          ensureTaxInStore('categories', thObj.category);
+          if (thObj.tags) ensureTaxInStore('tags', thObj.tags);
+          thObj.animation = {
+            preset: $('#teAnimPreset').value || 'none',
+            speedSec: Math.max(1, Math.min(20, parseFloat($('#teAnimSpd').value) || 4)),
+            customCss: $('#teCustomCss').value || ''
+          };
+          if (pendingThemeMediaTarget) {
+            if (pendingThemeMediaTarget.gif) thObj.media = { kind: 'gif', path: pendingThemeMediaTarget.gif.path, name: pendingThemeMediaTarget.gif.name, mimeType: pendingThemeMediaTarget.gif.mimeType, opacity: 45 };
+            else if (pendingThemeMediaTarget.video) thObj.media = { kind: 'video', path: pendingThemeMediaTarget.video.path, name: pendingThemeMediaTarget.video.name, mimeType: pendingThemeMediaTarget.video.mimeType, opacity: 45 };
+            else if (pendingThemeMediaTarget.image) thObj.media = { kind: 'image', path: pendingThemeMediaTarget.image.path, name: pendingThemeMediaTarget.image.name, mimeType: pendingThemeMediaTarget.image.mimeType, opacity: 45 };
+            else if (pendingThemeMediaTarget.cleared) thObj.media = { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 };
+          }
+          pendingThemeMediaTarget = null; pendingThemeEditId = '';
+          thObj.updatedAt = now();
+          applyThemePackObj(thObj);
+          openThemeStudioDialog();
+        } }
+      ]
+    });
+    if ($('#teSubSel')) $('#teSubSel').value = thObj.subSectionId || '';
+    if ($('#teAnimPreset')) $('#teAnimPreset').value = anim.preset || 'none';
+    if ($('#teCatQuick')) $('#teCatQuick').onchange = function () { if (this.value) $('#teCat').value = this.value; };
+    $('#tePickImg').onclick = function () { pendingAttachmentKind = 'th-bg-image'; if (hasNative()) window.NativeNotes.chooseAttachment('bg-image'); };
+    $('#tePickGif').onclick = function () { pendingAttachmentKind = 'th-bg-gif'; if (hasNative()) window.NativeNotes.chooseAttachment('bg-gif'); };
+    $('#tePickVid').onclick = function () { pendingAttachmentKind = 'th-bg-video'; if (hasNative()) window.NativeNotes.chooseAttachment('bg-video'); };
+    $('#teClrMed').onclick = function () { pendingThemeMediaTarget = { cleared: true }; thObj.media = { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 }; openThemePackEditorDialog(thObj); };
+  }
+
   function openThemeStudioDialog() {
     ensureThemeNumbers();
+    ensureTaxMetaStore();
     var allThemes = state.themes || [], cats = {}, tags = {}, priv = isPrivateActive();
+    var tm = state.taxMeta || {}, catStore = tm[taxMetaBucket('categories', priv)] || {}, tagStore = tm[taxMetaBucket('tags', priv)] || {};
+    Object.keys(catStore).forEach(function (ck) { if (catStore[ck] && catStore[ck].name) cats[catStore[ck].name] = 0; });
+    Object.keys(tagStore).forEach(function (tk) { if (tagStore[tk] && tagStore[tk].name) tags[tagStore[tk].name] = 0; });
     for (var i = 0; i < allThemes.length; i++) {
       var ti = allThemes[i];
       if (ti.category) cats[ti.category] = (cats[ti.category] || 0) + 1;
@@ -6009,9 +6264,9 @@
       for (var g = 0; g < tgs.length; g++) tags[tgs[g]] = (tags[tgs[g]] || 0) + 1;
     }
     var subs = getSubsectionsFor('themes', priv);
-    var catOpts = '<option value="">All Categories</option>';
+    var catOpts = '<option value="">All Categories (' + Object.keys(cats).length + ')</option>';
     Object.keys(cats).sort().forEach(function (c) { catOpts += '<option value="' + esc(c) + '">' + esc(c) + ' (' + cats[c] + ')</option>'; });
-    var tagOpts = '<option value="">All Tags</option>';
+    var tagOpts = '<option value="">All Tags (' + Object.keys(tags).length + ')</option>';
     Object.keys(tags).sort().forEach(function (tg) { tagOpts += '<option value="' + esc(tg) + '">#' + esc(tg) + ' (' + tags[tg] + ')</option>'; });
     var subOpts = '<option value="__all__">All Subsections</option>' + buildSubsecQuickOptionsHtml('themes', priv, activeThemeSub, '').replace(/<option value="__all__">.*?<\/option>/, '');
 
@@ -6024,18 +6279,25 @@
       var searchBlob = ('#' + th.assignedNumber + ' ' + th.name + ' ' + (th.category || '') + ' ' + (th.tags || '') + ' ' + (th.baseMode || '')).toLowerCase();
       if (ql && searchBlob.indexOf(ql) < 0) continue;
       var isAct = state.prefs.activeThemeId === th.id;
+      var animInfo = (th.animation && th.animation.preset && th.animation.preset !== 'none') ? (' · ' + th.animation.preset) : '';
+      var medInfo = (th.media && th.media.kind && th.media.kind !== 'none') ? (' · ' + th.media.kind.toUpperCase()) : '';
       cardsHtml += '<div class="theme-studio-card' + (isAct ? ' active' : '') + '">' +
         '<div class="theme-card-head"><div class="swap-row-main"><div class="theme-card-swatch" style="background:' + esc(th.accentHex || DEFAULT_HEX) + '"></div>' +
         '<button type="button" class="badge num-btn" data-th-num="' + esc(th.id) + '" style="margin:0 6px">#' + th.assignedNumber + '</button>' +
-        '<div><div class="swap-title">' + esc(th.name) + '</div><div class="dialog-copy" style="margin:0">' + esc((th.baseMode || 'DARK') + (th.category ? ' · ' + th.category : '') + (th.tags ? ' · #' + th.tags : '')) + '</div></div></div>' +
+        '<div><div class="swap-title">' + esc(th.name) + '</div><div class="dialog-copy" style="margin:0">' + esc((th.baseMode || 'DARK') + (th.category ? ' · ' + th.category : '') + (th.tags ? ' · #' + th.tags : '') + animInfo + medInfo) + '</div></div></div>' +
         '<button type="button" class="tax-act-btn' + (isAct ? ' active' : '') + '" data-th-apply="' + esc(th.id) + '">' + (isAct ? 'Active' : 'Apply') + '</button></div>' +
-        '<div class="theme-card-acts"><button type="button" class="tax-act-btn" data-th-exp="' + esc(th.id) + '">Export Pack</button>' +
-        '<button type="button" class="tax-act-btn danger" data-th-del="' + esc(th.id) + '">Delete</button></div></div>';
+        '<div class="theme-card-acts">' +
+          '<button type="button" class="tax-act-btn" data-th-edit="' + esc(th.id) + '">Edit / Media</button>' +
+          '<button type="button" class="tax-act-btn" data-th-exp="' + esc(th.id) + '">Export Pack</button>' +
+          '<button type="button" class="tax-act-btn danger" data-th-del="' + esc(th.id) + '">Delete</button>' +
+        '</div></div>';
     }
 
     var body =
       '<div class="action-hub-grid" style="margin-bottom:6px">' +
         '<button class="action-hub-btn" id="thSaveCurBtn">' + SVG_COVER + '<span>Save Current Theme</span></button>' +
+        '<button class="action-hub-btn" id="thAddCatBtn">' + SVG_CAT + '<span>+ Category</span></button>' +
+        '<button class="action-hub-btn" id="thAddTagBtn">' + SVG_TAG + '<span>+ Tag</span></button>' +
         '<button class="action-hub-btn" id="thAddSubBtn">' + SVG_CAT + '<span>+ Subsection</span></button>' +
         '<button class="action-hub-btn" id="thMapBtn">' + SVG_EXP + '<span>Download AI Map</span></button>' +
         '<button class="action-hub-btn" id="thImportBtn">' + SVG_FILE + '<span>Import Theme</span></button>' +
@@ -6046,12 +6308,12 @@
       '</div>' +
       '<div class="row-2" style="margin-bottom:6px"><select class="tax-select" id="thCatSel">' + catOpts + '</select><select class="tax-select" id="thTagSel">' + tagOpts + '</select></div>' +
       (subs.length ? ('<select class="tax-select" id="thSubSel" style="margin-bottom:6px">' + subOpts + '</select>') : '') +
-      '<div class="trash-folder-list" style="max-height:36vh">' + (cardsHtml || '<p class="dialog-copy">No saved themes match yet. Save Current Theme or Import a .json / AI Theme Pack above.</p>') + '</div>';
+      '<div class="trash-folder-list" style="max-height:34vh">' + (cardsHtml || '<p class="dialog-copy">No saved themes match yet. Save Current Theme or Import a .usntheme.json / AI Theme Pack above.</p>') + '</div>';
 
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.8.4', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.8.5', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Sounds', onClick: openThemeSoundsDialog }, { label: 'Done', primary: true, onClick: closeDialog }]
     });
     if ($('#thCatSel')) { $('#thCatSel').value = activeThemeCat; $('#thCatSel').onchange = function () { activeThemeCat = this.value; openThemeStudioDialog(); }; }
@@ -6059,21 +6321,41 @@
     if ($('#thSubSel')) { $('#thSubSel').value = activeThemeSub || '__all__'; $('#thSubSel').onchange = function () { activeThemeSub = this.value; openThemeStudioDialog(); }; }
     if ($('#thQueryInp')) $('#thQueryInp').oninput = function () { activeThemeQuery = this.value || ''; openThemeStudioDialog(); };
     if ($('#thAddSubBtn')) $('#thAddSubBtn').onclick = function () { openCreateSubsectionDialog('themes', function () { openThemeStudioDialog(); }); };
+    if ($('#thAddCatBtn')) $('#thAddCatBtn').onclick = function () {
+      showDialog({
+        icon: '+', eyebrow: 'THEME CATEGORY', title: 'New Theme Category',
+        body: '<input class="dialog-input" id="thCatNewInp" placeholder="Category name (e.g. Anime, Sci-Fi)">',
+        actions: [{ label: 'Cancel', onClick: openThemeStudioDialog }, { label: 'Create', primary: true, onClick: function () {
+          var cname = ($('#thCatNewInp').value || '').trim(); if (!cname) return;
+          ensureTaxInStore('categories', cname); activeThemeCat = cname; persist('Category "' + cname + '" added.'); openThemeStudioDialog();
+        } }]
+      });
+    };
+    if ($('#thAddTagBtn')) $('#thAddTagBtn').onclick = function () {
+      showDialog({
+        icon: '#', eyebrow: 'THEME TAG', title: 'New Theme Tag',
+        body: '<input class="dialog-input" id="thTagNewInp" placeholder="Tag name (e.g. neon, kitkat, glass)">',
+        actions: [{ label: 'Cancel', onClick: openThemeStudioDialog }, { label: 'Create', primary: true, onClick: function () {
+          var tname = ($('#thTagNewInp').value || '').trim(); if (!tname) return;
+          ensureTaxInStore('tags', tname); activeThemeTag = tname; persist('Tag "#' + tname + '" added.'); openThemeStudioDialog();
+        } }]
+      });
+    };
     if ($('#thReorderBtn')) $('#thReorderBtn').onclick = function () {
       if ((state.themes || []).length < 2) { showToast('Add 2+ saved themes to reorder.'); return; }
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.8.4-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.8.5-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.8.4-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.8.5-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
       showDialog({
         icon: '&#8613;', eyebrow: 'IMPORT THEME PACK', title: 'Import .usntheme.json / JSON',
-        body: '<p class="dialog-copy">Pick a <code>.json</code> / <code>.usntheme.json</code> file created manually or by AI from the v2.8.4 Theme Map, OR paste JSON directly below.</p>' +
-              '<textarea class="dialog-input" id="thPasteJson" rows="5" style="height:auto;min-height:90px;padding:8px;font-family:monospace" placeholder=\'{"format":"unique-select-notes-theme","name":"Cyberpunk","baseMode":"GLASS","accentHex":"#F43F5E"}\'></textarea>',
+        body: '<p class="dialog-copy">Pick a <code>.json</code> / <code>.usntheme.json</code> file created manually or by AI from the v2.8.5 Theme Map (supports Animations, GIFs, Video &amp; UI Sounds), OR paste JSON directly below.</p>' +
+              '<textarea class="dialog-input" id="thPasteJson" rows="5" style="height:auto;min-height:90px;padding:8px;font-family:monospace" placeholder=\'{"format":"unique-select-notes-theme","name":"Cyberpunk","baseMode":"GLASS","accentHex":"#F43F5E","animation":{"preset":"neon-scan","speedSec":3}}\'></textarea>',
         actions: [
           { label: 'Pick File', onClick: function () { pendingAttachmentKind = 'theme-json'; if (hasNative()) window.NativeNotes.chooseAttachment('theme-json'); } },
           { label: 'Import Pasted', primary: true, onClick: function () { if (ingestImportedThemeJson($('#thPasteJson').value)) { closeDialog(); openThemeStudioDialog(); } } }
@@ -6081,30 +6363,55 @@
       });
     };
     if ($('#thSaveCurBtn')) $('#thSaveCurBtn').onclick = function () {
+      var curCatOpts = '<option value="">-- Pick Existing Category --</option>';
+      Object.keys(cats).sort().forEach(function (c) { curCatOpts += '<option value="' + esc(c) + '">' + esc(c) + '</option>'; });
+      var subPickOpts = '<option value="">None (Root)</option>';
+      for (var si = 0; si < subs.length; si++) subPickOpts += '<option value="' + esc(subs[si].id) + '">#' + (subs[si].order || (si + 1)) + ' ' + esc(subs[si].name) + '</option>';
       showDialog({
         icon: '+', eyebrow: 'SAVE CURRENT AS THEME PACK', title: 'New Theme Preset',
         body: '<input class="dialog-input" id="thNewName" placeholder="Theme Name (e.g. Akira Neon)">' +
-              '<div class="row-2"><input class="dialog-input" id="thNewCat" placeholder="Category (e.g. Anime)"><input class="dialog-input" id="thNewTags" placeholder="Tags (neon, retro)"></div>' +
+              '<div class="row-2"><input class="dialog-input" id="thNewCat" value="' + esc(activeThemeCat || '') + '" placeholder="Category (e.g. Anime)"><select class="tax-select" id="thNewCatPick">' + curCatOpts + '</select></div>' +
+              '<div class="row-2"><input class="dialog-input" id="thNewTags" value="' + esc(activeThemeTag || '') + '" placeholder="Tags (neon, retro)"><select class="tax-select" id="thNewSubPick">' + subPickOpts + '</select></div>' +
+              '<select class="tax-select" id="thNewAnimSel" style="margin-bottom:6px"><option value="none">Animation: None</option><option value="pulse-glow">Animation: Pulse Glow</option><option value="glass-shimmer">Animation: Glass Shimmer</option><option value="kinetic-float">Animation: Kinetic Float</option><option value="neon-scan">Animation: Neon Border Scan</option></select>' +
               '<input class="dialog-input" id="thNewDesc" placeholder="Short description (optional)">',
         actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Save Pack', primary: true, onClick: function () {
           var nm = ($('#thNewName').value || '').trim(); if (!nm) { showToast('Enter theme name.'); return; }
+          var cVal = ($('#thNewCat').value || '').trim() || 'Custom';
+          var tVal = ($('#thNewTags').value || '').trim();
+          var sVal = ($('#thNewSubPick') && $('#thNewSubPick').value) ? $('#thNewSubPick').value : null;
+          ensureTaxInStore('categories', cVal);
+          if (tVal) ensureTaxInStore('tags', tVal);
+          var curAmb = state.prefs.ambience || {};
+          var packMed = (curAmb.enabled && (curAmb.gif || curAmb.video || curAmb.image))
+            ? (curAmb.gif ? { kind: 'gif', path: curAmb.gif.path || '', dataUri: curAmb.gif.dataUri || '', name: curAmb.gif.name || '', opacity: curAmb.opacity || 45 }
+              : (curAmb.video ? { kind: 'video', path: curAmb.video.path || '', dataUri: curAmb.video.dataUri || '', name: curAmb.video.name || '', opacity: curAmb.opacity || 45 }
+              : { kind: 'image', path: curAmb.image.path || '', dataUri: curAmb.image.dataUri || '', name: curAmb.image.name || '', opacity: curAmb.opacity || 45 }))
+            : { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 };
           var pack = {
-            id: 'th_' + uid(), name: nm, category: ($('#thNewCat').value || '').trim() || 'Custom',
-            tags: ($('#thNewTags').value || '').trim(), description: ($('#thNewDesc').value || '').trim(),
-            subSectionId: (activeThemeSub && activeThemeSub !== '__all__' && activeThemeSub !== '__root__') ? activeThemeSub : null,
+            id: 'th_' + uid(), name: nm, category: cVal,
+            tags: tVal, description: ($('#thNewDesc').value || '').trim(),
+            subSectionId: sVal,
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
-            sounds: clone(state.prefs.sounds || {}), appVersion: '2.8.4', assignedNumber: (state.themes || []).length + 1,
+            animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
+            media: packMed,
+            sounds: clone(state.prefs.sounds || {}), appVersion: '2.8.5', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
           closeDialog(); persist('Saved theme "' + nm + '".'); openThemeStudioDialog();
         } }]
       });
+      if ($('#thNewCatPick')) $('#thNewCatPick').onchange = function () { if (this.value) $('#thNewCat').value = this.value; };
+      if ($('#thNewSubPick') && activeThemeSub && activeThemeSub !== '__all__' && activeThemeSub !== '__root__') $('#thNewSubPick').value = activeThemeSub;
     };
     var appBtns = $$('[data-th-apply]'); for (var a = 0; a < appBtns.length; a++) appBtns[a].onclick = function () {
       var id = this.getAttribute('data-th-apply');
       for (var i = 0; i < state.themes.length; i++) if (state.themes[i].id === id) { applyThemePackObj(state.themes[i]); openThemeStudioDialog(); return; }
+    };
+    var editBtns = $$('[data-th-edit]'); for (var edb = 0; edb < editBtns.length; edb++) editBtns[edb].onclick = function () {
+      var id = this.getAttribute('data-th-edit');
+      for (var i = 0; i < state.themes.length; i++) if (state.themes[i].id === id) { openThemePackEditorDialog(state.themes[i]); return; }
     };
     var numBtns = $$('[data-th-num]'); for (var nb = 0; nb < numBtns.length; nb++) numBtns[nb].onclick = function () {
       var id = this.getAttribute('data-th-num'), tobj = null;
@@ -6198,13 +6505,15 @@
     $('#defHRange').oninput = function () { var v = parseInt(this.value, 10); $('#defHVal').textContent = v > 0 ? (v + ' px') : 'Auto'; };
   }
 
-  // ---- Stealth Mode: Calculator Disguise, Launcher Icon Presets, Hide Icon & Custom Home Shortcut ----
+  // ---- Stealth Mode: Launcher Icon + Title Presets, KitKat Calculator Disguise w/ Flexible Auth & Photo Shortcut ----
   function openStealthSettings() {
-    var st = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default', hasCalcCode: false };
-    var mode = st.mode || 'default';
+    var st = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default', calcAuthMode: 'pin', customTitle: 'Notes' };
+    var mode = st.mode || 'default', authMode = st.calcAuthMode || 'pin';
     var modes = [
       ['default', SVG_NOTE, 'Notes (Default)'],
-      ['calculator', SVG_LOCK, 'Calculator Disguise'],
+      ['calculator', SVG_LOCK, 'Calculator (KitKat)'],
+      ['clock', SVG_BELL, 'Clock Icon'],
+      ['files', SVG_FILE, 'My Files Icon'],
       ['vault', SVG_LOCK, 'Utilities Icon'],
       ['noir', SVG_ART, 'Pad Noir Icon'],
       ['hidden', SVG_HIDE, 'Hide Drawer Icon']
@@ -6212,37 +6521,64 @@
     var grid = '<div class="action-hub-grid" style="margin-bottom:6px">';
     for (var i = 0; i < modes.length; i++) {
       var m = modes[i], on = mode === m[0];
-      grid += '<button type="button" class="action-hub-btn' + (on ? ' active-opt' : '') + (i === 4 ? ' full-span' : '') + '" data-stmode="' + m[0] + '">' + m[1] + '<span>' + m[2] + (on ? ' (Active)' : '') + '</span></button>';
+      grid += '<button type="button" class="action-hub-btn' + (on ? ' active-opt' : '') + '" data-stmode="' + m[0] + '">' + m[1] + '<span>' + m[2] + (on ? ' (Active)' : '') + '</span></button>';
     }
     grid += '</div>';
 
     var body =
-      '<div class="split-org-block"><div class="split-org-head"><span>LAUNCHER ICON &amp; STEALTH MODE</span><span>' + esc(mode.toUpperCase()) + '</span></div>' +
+      '<div class="split-org-block"><div class="split-org-head"><span>APP DRAWER ICON &amp; TITLE PRESETS</span><span>' + esc(mode.toUpperCase()) + '</span></div>' +
         grid +
+        '<div class="row-2" style="margin-top:6px"><input class="dialog-input" id="customAppTitleInp" maxlength="24" placeholder="App Title (Recents / Bar)" value="' + esc(st.customTitle || 'Notes') + '">' +
+        '<button type="button" class="tax-act-btn active" id="btnSaveAppTitle">Save Title</button></div>' +
       '</div>' +
-      '<div class="split-org-block"><div class="split-org-head"><span>CALCULATOR UNLOCK CODE</span><span>' + (st.hasCalcCode ? 'CONFIGURED' : 'NOT SET') + '</span></div>' +
-        '<div class="row-2"><input class="dialog-input" id="calcCodeInp" placeholder="Secret code (e.g. 2580)"><input class="dialog-input" id="calcHintInp" placeholder="Hint (optional)" value="' + esc(st.calcHint || '') + '"></div>' +
-        '<button type="button" class="action-hub-btn full-span" id="btnSaveCalcCode">' + SVG_LOCK + '<span>Save Calculator / Dialer Unlock Code</span></button>' +
+      '<div class="split-org-block"><div class="split-org-head"><span>CALCULATOR DISGUISE AUTH MODE</span><span>' + esc(authMode.toUpperCase()) + '</span></div>' +
+        '<select class="tax-select" id="calcAuthModeSel" style="margin-bottom:6px">' +
+          '<option value="pin">PIN Only (code + = on Calculator)</option>' +
+          '<option value="password">Password Only (Key icon / long-press =)</option>' +
+          '<option value="biometric">Biometric Only</option>' +
+          '<option value="bio_pin">Biometric + PIN</option>' +
+          '<option value="bio_pass">Biometric + Password</option>' +
+        '</select>' +
+        '<div class="row-2"><input class="dialog-input" id="calcPinInp" type="password" inputmode="numeric" placeholder="' + (st.hasCalcPin ? 'PIN set (enter to change)' : 'Calculator PIN (digits)') + '">' +
+        '<input class="dialog-input" id="calcPassInp" type="password" placeholder="' + (st.hasCalcPassword ? 'Password set (change)' : 'Calculator Password') + '"></div>' +
+        '<input class="dialog-input" id="calcHintInp" placeholder="Unlock Hint (optional)" value="' + esc(st.calcHint || '') + '">' +
+        '<label class="toggle-row" id="calcBothWrap" style="margin-bottom:6px"><span>Require BOTH Biometric AND PIN/Password</span><input type="checkbox" id="calcBothChk"' + (st.calcRequireBoth ? ' checked' : '') + '></label>' +
+        '<button type="button" class="action-hub-btn full-span" id="btnSaveCalcCode">' + SVG_LOCK + '<span>Save Calculator / Dialer Disguise Auth</span></button>' +
       '</div>' +
-      '<div class="split-org-block"><div class="split-org-head"><span>CUSTOM PHOTO SHORTCUT (HOME SCREEN)</span></div>' +
-        '<div class="row-2"><input class="dialog-input" id="customIconLbl" placeholder="Shortcut Name" value="My Journal"><button type="button" class="tax-act-btn active" id="btnPickCustomShortcut">Pick Custom Icon</button></div>' +
+      '<div class="split-org-block"><div class="split-org-head"><span>CUSTOM PHOTO + TITLE SHORTCUT (HOME SCREEN)</span></div>' +
+        '<div class="row-2"><input class="dialog-input" id="customIconLbl" placeholder="Shortcut Name" value="My Journal"><button type="button" class="tax-act-btn active" id="btnPickCustomShortcut">Pick Photo Icon</button></div>' +
       '</div>' +
-      '<p class="dialog-copy" style="margin-top:4px">When <b>Calculator Disguise</b> or <b>Hide Drawer Icon</b> is ON: all Notes Home Widgets &amp; Quick Notifications are automatically disabled. In Calculator Disguise, type your secret code + <b>=</b> (or use Biometric) to enter Notes. Dial <code>*#*#&lt;code&gt;#*#*</code> if icon is hidden. <b>Note:</b> Android OS keeps the APK package ID immutable; launcher icon, title, Recents card, and app UI disguise cleanly as Calculator.</p>';
+      '<p class="dialog-copy" style="margin-top:4px">Calculator Disguise runs in its own Recents task titled <b>Calculator</b> with the KitKat Dark layout and hides all Notes Home Widgets &amp; Notifications. Dial <code>*#*#&lt;code&gt;#*#*</code> if hidden. Note: Android keeps the installed APK package ID immutable.</p>';
 
     showDialog({
       dialogId: 'stealth-settings',
       reopen: openStealthSettings,
-      icon: '&#9737;', eyebrow: 'STEALTH, ICON & CALCULATOR DISGUISE', title: 'App Icon & Disguise', wide: true, body: body,
-      actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
+      icon: '&#9737;', eyebrow: 'STEALTH, ICON & CALCULATOR DISGUISE', title: 'App Icon, Title & Disguise', wide: true, body: body,
+      actions: [{ label: 'Refresh Recents Task', onClick: function () { if (hasNative() && window.NativeNotes.relaunchStealthTask) window.NativeNotes.relaunchStealthTask(); } }, { label: 'Done', primary: true, onClick: closeDialog }]
     });
 
+    if ($('#calcAuthModeSel')) {
+      $('#calcAuthModeSel').value = authMode;
+      $('#calcAuthModeSel').onchange = function () {
+        var v = this.value;
+        $('#calcBothWrap').classList.toggle('hidden', v !== 'bio_pin' && v !== 'bio_pass');
+      };
+      $('#calcBothWrap').classList.toggle('hidden', authMode !== 'bio_pin' && authMode !== 'bio_pass');
+    }
+    if ($('#btnSaveAppTitle')) $('#btnSaveAppTitle').onclick = function () {
+      var ttl = ($('#customAppTitleInp').value || '').trim() || 'Notes';
+      if (hasNative() && window.NativeNotes.setCustomAppTitle) window.NativeNotes.setCustomAppTitle(ttl);
+      applyStaticTranslations();
+      showToast('App title updated to "' + ttl + '".');
+    };
     if ($('#btnSaveCalcCode')) $('#btnSaveCalcCode').onclick = function () {
-      var code = ($('#calcCodeInp').value || '').trim(), hint = ($('#calcHintInp').value || '').trim();
-      if (code.length < 3) { showToast('Enter at least 3 digits/characters.'); return; }
-      if (hasNative() && window.NativeNotes.setCalcCode) {
-        var r = JSON.parse(window.NativeNotes.setCalcCode(code, hint) || '{}');
-        if (r.ok) { showToast('Secret unlock code saved.'); openStealthSettings(); }
-        else showToast(r.error || 'Could not save code.');
+      var aMode = $('#calcAuthModeSel') ? $('#calcAuthModeSel').value : 'pin';
+      var pinV = ($('#calcPinInp').value || '').trim(), passV = ($('#calcPassInp').value || '').trim();
+      var hint = ($('#calcHintInp').value || '').trim(), both = !!($('#calcBothChk') && $('#calcBothChk').checked);
+      if (hasNative() && window.NativeNotes.setCalcAuthConfig) {
+        var r = JSON.parse(window.NativeNotes.setCalcAuthConfig(aMode, pinV, passV, hint, both) || '{}');
+        if (r.ok) { showToast('Disguise auth (' + aMode + ') saved.'); openStealthSettings(); }
+        else showToast(r.error || 'Could not save disguise auth.');
       }
     };
     if ($('#btnPickCustomShortcut')) $('#btnPickCustomShortcut').onclick = function () {
@@ -6255,9 +6591,13 @@
       var target = this.getAttribute('data-stmode');
       if (!hasNative() || !window.NativeNotes.setStealthMode) return;
       var res = JSON.parse(window.NativeNotes.setStealthMode(target) || '{}');
-      if (!res.ok) { showToast(res.error || 'Set Calculator unlock code first.'); return; }
+      if (!res.ok) { showToast(res.error || 'Configure Disguise Auth first.'); return; }
       calcUnlockedSession = true;
       showToast(target === 'calculator' ? 'Calculator Disguise enabled! Widgets hidden.' : (target === 'hidden' ? 'Launcher icon hidden. Use *#*#<code>#*#* to open.' : ('Launcher updated: ' + target)));
+      if (target === 'calculator' && window.NativeNotes.relaunchStealthTask) {
+        setTimeout(function () { window.NativeNotes.relaunchStealthTask(); }, 250);
+        return;
+      }
       openStealthSettings();
     };
   }
@@ -6297,13 +6637,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external File Manager directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Theme Studio, Sounds & AI Blueprints', 'In Settings -> Theme Studio, create, categorize, tag, reorder, search (# or name), and assign UI sounds per element. Download the v2.8.4 AI Theme Map (.usntheme.json) to design or let any AI build custom movie/anime themes and import them directly.'],
-      ['8. Calculator Disguise, Hide Icon & 3 Widgets', 'In Settings -> Icon & Disguise, switch icons, hide the drawer icon, or mask Notes as a working Calculator (automatically hiding Notes widgets & notifications). Use the 3 Home Screen Widgets (Quick Dock, Workspace Hub, Sticky Pin) for full instant access.']
+      ['7. Theme Studio, Animations, Media & AI Blueprints', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, attach animations, GIF/Image/Video backgrounds & UI sounds, or download the v2.8.5 AI Theme Map (.usntheme.json).'],
+      ['8. KitKat Calculator Disguise, App Title & In-Place Widgets', 'In Settings -> Icon & Disguise, change App Drawer icon & title presets, configure Biometric / PIN / Password Calculator unlock modes, or pin a custom photo shortcut. All 3 Home Widgets work directly in place over your Home Screen with lock auth and Save!']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.4', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.5', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -6319,7 +6659,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.4</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.5</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -7757,6 +8097,19 @@
       var res = JSON.parse(raw || '{}');
       if (!res.ok) { showToast(res.error || 'Import failed.'); return; }
       var items = res.batch ? res.batch : [res];
+      if ((pendingAttachmentKind === 'th-bg-image' || pendingAttachmentKind === 'th-bg-gif' || pendingAttachmentKind === 'th-bg-video') && items[0]) {
+        if (!pendingThemeMediaTarget) pendingThemeMediaTarget = {};
+        var tmObj = { path: items[0].path, name: items[0].name, mimeType: items[0].mimeType };
+        if (pendingAttachmentKind === 'th-bg-image') { pendingThemeMediaTarget.image = tmObj; pendingThemeMediaTarget.gif = null; pendingThemeMediaTarget.video = null; }
+        else if (pendingAttachmentKind === 'th-bg-gif') { pendingThemeMediaTarget.gif = tmObj; pendingThemeMediaTarget.image = null; pendingThemeMediaTarget.video = null; }
+        else { pendingThemeMediaTarget.video = tmObj; pendingThemeMediaTarget.image = null; pendingThemeMediaTarget.gif = null; }
+        showToast('Theme background media selected.');
+        if (pendingThemeEditId) {
+          for (var thi = 0; thi < (state.themes || []).length; thi++) if (state.themes[thi].id === pendingThemeEditId) { openThemePackEditorDialog(state.themes[thi]); return; }
+        }
+        openThemeStudioDialog();
+        return;
+      }
       if (pendingAttachmentKind === 'theme-audio' && items[0]) {
         state.prefs.sounds = state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} };
         state.prefs.sounds.map = state.prefs.sounds.map || {};
@@ -8088,6 +8441,25 @@
     }
   }
 
+  function normalizeOddGridLastItems(rootEl) {
+    if (!rootEl || !rootEl.querySelectorAll) return;
+    var grids = rootEl.querySelectorAll('.action-hub-grid, .action-list');
+    for (var g = 0; g < grids.length; g++) {
+      var children = grids[g].children, rowItems = [];
+      for (var c = 0; c < children.length; c++) {
+        var ch = children[c];
+        if (!ch || ch.nodeType !== 1 || (ch.classList && ch.classList.contains('hidden'))) continue;
+        if (ch.classList && ch.classList.contains('full-span')) {
+          if (rowItems.length % 2 === 1) rowItems[rowItems.length - 1].classList.add('full-span');
+          rowItems = [];
+        } else {
+          rowItems.push(ch);
+        }
+      }
+      if (rowItems.length % 2 === 1) rowItems[rowItems.length - 1].classList.add('full-span');
+    }
+  }
+
   function showDialog(cfg) {
     var scrim = $('#dialogScrim');
     if (!isReopeningDialog && scrim && !scrim.classList.contains('hidden') && currentDialogSpec) {
@@ -8103,6 +8475,7 @@
     $('#dialogEyebrow').textContent = cfg.eyebrow || 'WORKSPACE';
     $('#dialogTitle').textContent = cfg.title || '';
     $('#dialogBody').innerHTML = cfg.body || '';
+    normalizeOddGridLastItems($('#dialogBody'));
     var actBox = $('#dialogActions'); actBox.innerHTML = '';
     var actions = (cfg.actions || []).slice();
     if (modalStack.length > 0) {
@@ -8124,6 +8497,12 @@
     $('#dialogScrim').classList.add('hidden');
     modalStack = [];
     currentDialogSpec = null;
+    if (activeDialogTriggerId) {
+      var trig = $('#' + activeDialogTriggerId);
+      activeDialogTriggerId = '';
+      if (trig && trig.classList) trig.classList.remove('active');
+      updateBottomButtons();
+    }
   }
 
   function bindTapAndLongPress(el, onTap, onLongPress) {
@@ -8151,6 +8530,21 @@
 
     wireHomeDrawer();
 
+    document.addEventListener('click', function (e) {
+      var el = e.target;
+      while (el && el !== document) {
+        if (el.classList && (el.classList.contains('act5-btn') || el.classList.contains('sel-btn') ||
+            el.classList.contains('strip-icon-btn') || el.classList.contains('pill-btn') ||
+            el.classList.contains('ed-icon-pill') || el.classList.contains('ed-act-btn') ||
+            el.classList.contains('ed-hdr-icon') || el.classList.contains('count-badge') ||
+            el.classList.contains('action-hub-btn') || el.classList.contains('icon-pill'))) {
+          flashControl(el, 280);
+          break;
+        }
+        el = el.parentNode;
+      }
+    }, true);
+
     $('#btnAudioQuickToggle').onclick = function () {
       var cur = getActiveAmbience();
       if (!cur || !cur.audio) return;
@@ -8160,9 +8554,11 @@
     };
 
     $('#btnRefresh').onclick = function () {
+      var self = this; self.classList.add('active'); flashControl(self, 450);
       refreshLockConfig();
       var hadNative = window.syncFromNativeQueue();
       processExpiredItems();
+      setTimeout(function () { if (self) self.classList.remove('active'); }, 450);
       if (!hadNative) persist(t('refreshDone')); else showToast(t('refreshDone'));
     };
 
@@ -8180,7 +8576,11 @@
       });
     }, function () { homeDrawerOpen = false; toggleSectionPrivate('tags'); });
 
-    $('#btnQuickActions').onclick = openQuickActionsHub;
+    $('#btnQuickActions').onclick = function () {
+      activeDialogTriggerId = 'btnQuickActions';
+      $('#btnQuickActions').classList.add('active');
+      openQuickActionsHub();
+    };
 
     var segs = $$('.segment');
     for (var i = 0; i < segs.length; i++) {
@@ -8243,23 +8643,32 @@
       folderId = null; render();
     };
 
-    $('#sortButton').onclick = openSortFilterDialog;
+    $('#sortButton').onclick = function () {
+      activeDialogTriggerId = 'sortButton';
+      $('#sortButton').classList.add('active');
+      openSortFilterDialog();
+    };
 
     $('#btnAddNote').onclick = function () {
+      activeDialogTriggerId = 'btnAddNote'; updateBottomButtons();
       createContextOverride = buildActiveCreateContext();
       openEditor(null, 'note');
     };
     $('#btnAddArticle').onclick = function () {
+      activeDialogTriggerId = 'btnAddArticle'; updateBottomButtons();
       createContextOverride = buildActiveCreateContext();
       openEditor(null, 'article');
     };
     $('#btnAddFolder').onclick = function () {
+      activeDialogTriggerId = 'btnAddFolder'; updateBottomButtons();
       openFolderForm(null, { originSection: currentSectionSubKey(), subSectionId: activeRealSubId(), parentId: folderId || null, pinned: (view === 'pinned') });
     };
     $('#btnAddFile').onclick = function () {
+      activeDialogTriggerId = 'btnAddFile'; updateBottomButtons();
       openCreateFileDialog({ originSection: currentSectionSubKey(), subSectionId: activeRealSubId(), folderId: folderId || null });
     };
     $('#btnAddImport').onclick = function () {
+      activeDialogTriggerId = 'btnAddImport'; updateBottomButtons();
       openImportHub();
     };
 
@@ -8690,27 +9099,91 @@
     var scr = $('#calcDisguiseScreen'); if (!scr) return;
     var st = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default' };
     var active = (st.mode === 'calculator') && !calcUnlockedSession;
+    var am = st.calcAuthMode || 'pin';
     scr.classList.toggle('hidden', !active);
-    if ($('#calcBioBtn')) $('#calcBioBtn').classList.toggle('hidden', !(active && lockConfig.biometricAvailable && lockConfig.useBiometric));
+    var showBio = active && (am === 'biometric' || am === 'bio_pin' || am === 'bio_pass' || (lockConfig.biometricAvailable && lockConfig.useBiometric));
+    var showPass = active && (am === 'password' || am === 'bio_pass');
+    if ($('#calcBioBtn')) $('#calcBioBtn').classList.toggle('hidden', !showBio);
+    if ($('#calcPassBtn')) $('#calcPassBtn').classList.toggle('hidden', !showPass);
+    if (active && am === 'biometric' && lockConfig.biometricAvailable && !calcAutoBioFired && $('#calcBioBtn')) {
+      calcAutoBioFired = true;
+      setTimeout(function () { if ($('#calcBioBtn') && !calcUnlockedSession) $('#calcBioBtn').click(); }, 180);
+    }
   }
 
   function wireCalculatorDisguise() {
     var grid = $('#calcGrid'), disp = $('#calcVal'), expr = $('#calcExpr');
     if (!grid || !disp) return;
     var cur = '0', prev = '', op = '', typedRaw = '', justEval = false;
+    var bioPassedStep = false, credPassedStep = false;
     function refreshCalcDisplay() {
       disp.textContent = cur;
-      if (expr) expr.textContent = prev ? (prev + ' ' + op) : (typedRaw.length > 0 ? '' : '0');
+      if (expr) expr.textContent = prev ? (prev + ' ' + op) : '';
     }
+    function completeCalcUnlock() {
+      typedRaw = ''; cur = '0'; prev = ''; op = '';
+      bioPassedStep = false; credPassedStep = false;
+      calcUnlockedSession = true;
+      syncCalculatorDisguise();
+      playUiSound('unlock');
+      render();
+    }
+    function currentStealthState() {
+      return (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : {};
+    }
+    function openCalcPasswordPrompt() {
+      var st = currentStealthState();
+      showDialog({
+        icon: '&#9919;', eyebrow: 'CALCULATOR', title: 'Unlock Notes',
+        body: (st.calcHint ? ('<p class="dialog-copy">Hint: ' + esc(st.calcHint) + '</p>') : '') +
+              '<input class="dialog-input" id="calcPassModalInp" type="password" placeholder="Enter Password" autocomplete="off">',
+        actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Unlock', primary: true, onClick: function () {
+          var v = $('#calcPassModalInp') ? $('#calcPassModalInp').value : '';
+          var ok = hasNative() && window.NativeNotes.verifyCalcAuth && JSON.parse(window.NativeNotes.verifyCalcAuth('password', v) || '{}').ok;
+          if (!ok) { showToast('Incorrect password.'); return; }
+          closeDialog();
+          credPassedStep = true;
+          var stNow = currentStealthState();
+          if (stNow.calcAuthMode === 'bio_pass' && stNow.calcRequireBoth && !bioPassedStep) {
+            showToast('Password verified. Now verify Biometric.');
+            if ($('#calcBioBtn')) $('#calcBioBtn').click();
+            return;
+          }
+          completeCalcUnlock();
+        } }]
+      });
+      setTimeout(function () { if ($('#calcPassModalInp')) $('#calcPassModalInp').focus(); }, 60);
+    }
+    if ($('#calcPassBtn')) $('#calcPassBtn').onclick = openCalcPasswordPrompt;
     if ($('#calcBioBtn')) $('#calcBioBtn').onclick = function () {
       if (hasNative() && window.NativeNotes.requestBiometric) {
-        lockCallback = function () { calcUnlockedSession = true; syncCalculatorDisguise(); render(); showToast('Unlocked.'); };
+        lockCallback = function () {
+          bioPassedStep = true;
+          var st = currentStealthState();
+          if ((st.calcAuthMode === 'bio_pin' || st.calcAuthMode === 'bio_pass') && st.calcRequireBoth && !credPassedStep) {
+            showToast(st.calcAuthMode === 'bio_pass' ? 'Biometric OK. Enter Password.' : 'Biometric OK. Enter PIN + =.');
+            if (st.calcAuthMode === 'bio_pass') openCalcPasswordPrompt();
+            return;
+          }
+          completeCalcUnlock();
+          showToast('Unlocked.');
+        };
         window.NativeNotes.requestBiometric('Verify Identity', 'Unlock workspace', false);
       }
     };
     var keys = $$('[data-ck]', grid);
-    for (var i = 0; i < keys.length; i++) keys[i].onclick = function () {
-      var k = this.getAttribute('data-ck');
+    for (var i = 0; i < keys.length; i++) (function (keyEl) {
+      var kCode = keyEl.getAttribute('data-ck');
+      if (kCode === '=') {
+        bindTapAndLongPress(keyEl, function () { handleCalcKey('='); }, function () {
+          var st = currentStealthState();
+          if (st.calcAuthMode === 'password' || st.calcAuthMode === 'bio_pass' || st.hasCalcPassword) openCalcPasswordPrompt();
+        });
+      } else {
+        keyEl.onclick = function () { handleCalcKey(kCode); };
+      }
+    })(keys[i]);
+    function handleCalcKey(k) {
       if (k === 'C') { cur = '0'; prev = ''; op = ''; typedRaw = ''; justEval = false; refreshCalcDisplay(); return; }
       if (k === 'del') {
         typedRaw = typedRaw.slice(0, -1);
@@ -8728,14 +9201,18 @@
       }
       if (k === '=') {
         var attempt = typedRaw || cur;
+        var st = currentStealthState();
         if (attempt && hasNative() && window.NativeNotes.verifyCalcCode) {
           var vr = JSON.parse(window.NativeNotes.verifyCalcCode(attempt) || '{}');
           if (vr.ok) {
-            typedRaw = ''; cur = '0'; prev = ''; op = '';
-            calcUnlockedSession = true;
-            syncCalculatorDisguise();
-            playUiSound('unlock');
-            render();
+            credPassedStep = true;
+            if ((st.calcAuthMode === 'bio_pin' || st.calcAuthMode === 'bio_pass') && st.calcRequireBoth && !bioPassedStep) {
+              typedRaw = ''; cur = '0'; prev = ''; op = ''; refreshCalcDisplay();
+              showToast('Code verified. Now verify Biometric.');
+              if ($('#calcBioBtn')) $('#calcBioBtn').click();
+              return;
+            }
+            completeCalcUnlock();
             return;
           }
         }
@@ -8755,7 +9232,7 @@
       if (justEval || cur === '0') { cur = k; justEval = false; }
       else if (cur.length < 16) cur += k;
       refreshCalcDisplay();
-    };
+    }
     function evalCalcOp(a, b, sym) {
       if (isNaN(a) || isNaN(b)) return 0;
       if (sym === '+') return +(a + b).toFixed(8);
@@ -8830,6 +9307,7 @@
             if (typeof stored.prefs.appFullscreen === 'boolean') state.prefs.appFullscreen = stored.prefs.appFullscreen;
             if (typeof stored.prefs.notepadSeeThrough === 'boolean') state.prefs.notepadSeeThrough = stored.prefs.notepadSeeThrough;
             if (stored.prefs.sounds) state.prefs.sounds = stored.prefs.sounds;
+            if (stored.prefs.themeAnim) state.prefs.themeAnim = stored.prefs.themeAnim;
             if (stored.prefs.ambience) state.prefs.ambience = stored.prefs.ambience;
           }
         }

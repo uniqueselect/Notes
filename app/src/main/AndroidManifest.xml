@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.unique.select.notes"
-    android:versionCode="40"
-    android:versionName="2.8.4">
+    android:versionCode="41"
+    android:versionName="2.8.5">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="37" />
 
@@ -62,6 +62,25 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".CalcActivity"
+            android:label="Calculator"
+            android:icon="@mipmap/ic_calc_launcher"
+            android:roundIcon="@mipmap/ic_calc_launcher"
+            android:taskAffinity="com.unique.select.notes.calc"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".WidgetQuickActivity"
+            android:theme="@style/Theme.Notes.WidgetOverlay"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Dynamic Launcher Icons / Disguise / Hide Icon Presets -->
         <activity-alias
             android:name=".NotesAlias"
@@ -79,12 +98,40 @@
 
         <activity-alias
             android:name=".CalcAlias"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".CalcActivity"
             android:enabled="false"
             android:exported="true"
             android:label="Calculator"
             android:icon="@mipmap/ic_calc_launcher"
             android:roundIcon="@mipmap/ic_calc_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".ClockAlias"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="Clock"
+            android:icon="@mipmap/ic_clock_launcher"
+            android:roundIcon="@mipmap/ic_clock_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".FilesAlias"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="My Files"
+            android:icon="@mipmap/ic_files_launcher"
+            android:roundIcon="@mipmap/ic_files_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

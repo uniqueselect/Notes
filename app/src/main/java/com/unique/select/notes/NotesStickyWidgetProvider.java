@@ -45,7 +45,7 @@ public final class NotesStickyWidgetProvider extends AppWidgetProvider {
                 rv.setTextViewText(R.id.widgetStickyBadge, picked.optString("kind", "NOTE").toUpperCase() + " · #" + picked.optInt("num", 1));
                 rv.setTextViewText(R.id.widgetStickyTitle, picked.optString("title", "Untitled"));
                 rv.setTextViewText(R.id.widgetStickyBody, picked.optString("sub", "Tap to view or edit."));
-                Intent open = new Intent(ctx, MainActivity.class)
+                Intent open = new Intent(ctx, WidgetQuickActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 String oid = picked.optString("id", "");
                 if ("folder".equals(picked.optString("kind"))) open.putExtra("open_folder_id", oid);
@@ -55,12 +55,13 @@ public final class NotesStickyWidgetProvider extends AppWidgetProvider {
                 rv.setTextViewText(R.id.widgetStickyBadge, "NOTES · STICKY");
                 rv.setTextViewText(R.id.widgetStickyTitle, "No Pinned / Recent Note");
                 rv.setTextViewText(R.id.widgetStickyBody, "Tap + to create a quick note.");
-                Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                Intent open = new Intent(ctx, WidgetQuickActivity.class).putExtra("native_action", "new_note")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 rv.setOnClickPendingIntent(R.id.widgetStickyRoot, PendingIntent.getActivity(ctx, 8300, open, imFlags));
             }
             Intent nextIn = new Intent(ctx, NotesStickyWidgetProvider.class).setAction(ACTION_NEXT);
             rv.setOnClickPendingIntent(R.id.widgetStickyNext, PendingIntent.getBroadcast(ctx, 8301, nextIn, imFlags));
-            Intent newIn = new Intent(ctx, MainActivity.class).putExtra("native_action", "new_note")
+            Intent newIn = new Intent(ctx, WidgetQuickActivity.class).putExtra("native_action", "new_note")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             rv.setOnClickPendingIntent(R.id.widgetStickyNew, PendingIntent.getActivity(ctx, 8302, newIn, imFlags));
             awm.updateAppWidget(id, rv);
