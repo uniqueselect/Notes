@@ -10,19 +10,19 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`2.8.2`** *(Current)*: `v2.8.2` (`versionCode 38`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.8.2)
-> * **`2.8.1`** / **`2.8.0`** / **`2.7.9`** / **`2.7.7`** / **`2.7.6`** / **`2.6.3`** / **`2.6.2`**: Prior version branches preserved separately for clarity.
+> * **`2.8.3`** *(Current)*: `v2.8.3` (`versionCode 39`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.8.3)
+> * **`2.8.2`** / **`2.8.1`** / **`2.8.0`** / **`2.7.9`** / **`2.7.7`** / **`2.7.6`** / **`2.6.3`** / **`2.6.2`**: Prior version branches preserved separately for clarity.
 
 ---
 
 ## Core Capabilities
 
-* **One-Glance Dock, Slide Panel & Quick Search**: Matching `+ Note`, `+ Article`, `+ Folder`, `+ File`, `+ Import` dock and slide-panel action tiles, plus **live Quick Search & Dropdowns** for Subsections, Categories, and Tags.
-* **Universal Copy, Move & Batch Editing**: Copy or move Notes, Articles, Folders (with nested items), and Files across any section or subsection via full-width searchable pickers, plus **Bulk Edit** (Name, Description, Category, Tags, Cover Image, Pin, Space, Type) across multi-selected items.
-* **Unified `Files`, Editable Text Sync & Separated Backup**: Unified `Files` hub with origin badges, Notepad editing & exact-name **Open With** write-back sync, plus separated Settings (`.json` preferences + locks), Workspace (ZIP/7z), and Counts (`.txt`) backup blocks.
+* **One-Glance Dock, Slide Panel & Active Clarity**: High-contrast selected states across all themes, matching `+ Note`, `+ Article`, `+ Folder`, `+ File`, `+ Import` tiles, non-truncating action labels, and search hoisted above the keyboard.
+* **Unified Subsection Search & Drag-and-Drop Reorder**: Consistent subsection quick-search (`Root`-free filtering) and **touch/mouse Drag-and-Drop (`⋮⋮`)** + arrow reordering across `Notes`, `Articles`, `Pinned`, `Folders`, `Files`, and Subsections.
+* **Universal Copy, Move & Batch Editing**: Copy or move items across any section or subsection via searchable split pickers, plus **Bulk Edit** (Name, Description, Category, Tags, Cover, Pin, Space, Type) across multi-selected items.
 * **Standard & Private Spaces + Item Locks**: Isolated PIN, Password, or Biometric locks per Space, Section, Notepad (`Write & Read` or `Read-Only`), and exclusive **per-Note & per-Folder** locks.
-* **Strict `#` Ordering, Clear Reorder, Timers & Search**: Unique `#` counts with swap-on-assign, highlighted clickable Reorder controls, exact H:M:S expiry timers (including **Delete Permanently**), scoped/global search, and sticky Android Notification pinning.
-* **Themes, Opacity, Editor & Offline Privacy**: `Dark`, `Ice Blue Frost`, `Liquid Glass`, `Black & White`, and `Light` themes w/ HEX accent & transparency sliders, per-note/global Image/GIF/Video/Song ambience, `Compose` ↔ `<> HTML` & Rich Paste, `.pdf`/`.md`/`.txt`, and zero `INTERNET` permission.
+* **Unified `Files`, Synced External Edit & Separated Backup**: Unified `Files` hub with origin badges, exact-name **Open With** write-back sync, and separated Settings (`.json`), Workspace (`ZIP`/`7z`), and Counts (`.txt`) backup blocks.
+* **Strict `#` Ordering, Timers, Themes & Offline Privacy**: Unique `#` swap numbering, exact H:M:S expiry timers, `Dark` / `Ice Blue Frost` / `Liquid Glass` / `Black & White` / `Light` themes w/ HEX accent & opacity sliders, per-note/global ambience, `Compose` ↔ `<> HTML`, and zero `INTERNET` permission.
 
 ---
 
@@ -31,18 +31,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v2.8.2` (`versionCode 38`) |
+| **Current Release** | `v2.8.3` (`versionCode 39`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private Encrypted Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v2.8.2.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.8.2) |
+| **Download APK** | [`Unique-Select-Notes-v2.8.3.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.8.3) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`2.8.2`)
+## Build From Source (`2.8.3`)
 
 ```bash
-git clone -b 2.8.2 https://github.com/uniqueselect/Notes.git
+git clone -b 2.8.3 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
