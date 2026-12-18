@@ -5,24 +5,23 @@
 [![Offline](https://img.shields.io/badge/Privacy-100%25%20Offline-0F52BA?style=flat-square)](#specifications)
 [![License](https://img.shields.io/badge/License-Proprietary%20All%20Rights%20Reserved-red?style=flat-square)](#license)
 
-Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — single-glance speed, Standard & Private Spaces, edge-to-edge fullscreen UI, and universal Android **4.4–17 (API 19–37)** support.
+Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — single-glance speed, Standard & Private Spaces, Stealth Calculator Disguise, 3 Home Widgets, and universal Android **4.4–17 (API 19–37)** support.
 
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`2.8.3`** *(Current)*: `v2.8.3` (`versionCode 39`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.8.3)
-> * **`2.8.2`** / **`2.8.1`** / **`2.8.0`** / **`2.7.9`** / **`2.7.7`** / **`2.7.6`** / **`2.6.3`** / **`2.6.2`**: Prior version branches preserved separately for clarity.
+> * **`2.8.4`** *(Current)*: `v2.8.4` (`versionCode 40`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.8.4)
+> * **`2.8.3`** / **`2.8.2`** / **`2.8.1`** / **`2.8.0`** / **`2.7.9`** / **`2.7.7`** / **`2.7.6`** / **`2.6.3`** / **`2.6.2`**: Prior version branches preserved separately for clarity.
 
 ---
 
 ## Core Capabilities
 
-* **One-Glance Dock, Slide Panel & Active Clarity**: High-contrast selected states across all themes, matching `+ Note`, `+ Article`, `+ Folder`, `+ File`, `+ Import` tiles, non-truncating action labels, and search hoisted above the keyboard.
-* **Unified Subsection Search & Drag-and-Drop Reorder**: Consistent subsection quick-search (`Root`-free filtering) and **touch/mouse Drag-and-Drop (`⋮⋮`)** + arrow reordering across `Notes`, `Articles`, `Pinned`, `Folders`, `Files`, and Subsections.
-* **Universal Copy, Move & Batch Editing**: Copy or move items across any section or subsection via searchable split pickers, plus **Bulk Edit** (Name, Description, Category, Tags, Cover, Pin, Space, Type) across multi-selected items.
-* **Standard & Private Spaces + Item Locks**: Isolated PIN, Password, or Biometric locks per Space, Section, Notepad (`Write & Read` or `Read-Only`), and exclusive **per-Note & per-Folder** locks.
-* **Unified `Files`, Synced External Edit & Separated Backup**: Unified `Files` hub with origin badges, exact-name **Open With** write-back sync, and separated Settings (`.json`), Workspace (`ZIP`/`7z`), and Counts (`.txt`) backup blocks.
-* **Strict `#` Ordering, Timers, Themes & Offline Privacy**: Unique `#` swap numbering, exact H:M:S expiry timers, `Dark` / `Ice Blue Frost` / `Liquid Glass` / `Black & White` / `Light` themes w/ HEX accent & opacity sliders, per-note/global ambience, `Compose` ↔ `<> HTML`, and zero `INTERNET` permission.
+* **One-Glance Dock, Selection Bar & Pinned Subsection Bar**: Balanced `+ Note`, `+ Article`, `+ Folder`, `+ File`, `+ Import` controls, high-contrast selected states across item actions & multi-select bar, fixed `+` & `⇅` subsection controls across all 7 sections, direct Category/Tag creation, and compact one-glance file creation.
+* **Unlimited Floating Drag-and-Drop & Reorder Hub**: Continuous auto-scrolling drag-and-drop with floating rows and sibling displacement, `#`/title search, `Asc #`/`Desc #` sorting, and inline `#` position inputs across Sections, Pinned, Subsections, Categories/Tags & Themes.
+* **Theme Studio, UI Sounds & Official AI Map**: Organize, categorize, tag, search & reorder saved themes; customize per-element WebAudio/custom-audio sounds; export `usn-theme-v2.8.4-map.usntheme.json` for custom or AI-crafted themes & import `.usntheme.json`/JSON packs in one tap.
+* **Stealth Disguise, Icon Switcher & Home Widgets**: Switch launcher icons (`Calculator`, `Utilities`, `Pad`, or `Hide Icon` w/ `*#*#<code>#*#*` dialer unlock), mask Notes as a working **Calculator** (suppressing all Notes widgets & notifications), and access the workspace via 3 Home Widgets (**Quick Dock**, **Workspace Hub**, **Sticky Pin**).
+* **Spaces, Locks, Unified `Files` & Separated Backups**: Per-space/section/notepad/item PIN, Password & Biometric locks, exact-name **Open With** external write-back sync, `Compose` ↔ `<> HTML`, H:M:S expiry timers, Settings/Workspace/Counts backups, and zero `INTERNET` permission.
 
 ---
 
@@ -31,18 +30,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v2.8.3` (`versionCode 39`) |
+| **Current Release** | `v2.8.4` (`versionCode 40`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private Encrypted Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v2.8.3.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.8.3) |
+| **Download APK** | [`Unique-Select-Notes-v2.8.4.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.8.4) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`2.8.3`)
+## Build From Source (`2.8.4`)
 
 ```bash
-git clone -b 2.8.3 https://github.com/uniqueselect/Notes.git
+git clone -b 2.8.4 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
