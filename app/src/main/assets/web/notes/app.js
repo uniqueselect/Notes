@@ -701,6 +701,9 @@
       '.brand-mark span,.live-pill i{background:' + hex + ' !important;}' +
       '.more-icon,.more-card .value,.crypto-coin-badge,.swap-rank{color:' + hex + ' !important;}' +
       '.overview-card,.note-card,.folder-card,.more-card,.theme-studio-card:not(.active),.tax-select,.tax-act-btn:not(.danger):not(.active):not(.reorder-pill-btn),.subtab-btn:not(.active):not(.reorder-pill-btn),.home-drawer,.lock-tile,.lock-tabs,.mini-pill-row button:not(.on),.mini-pill-row select,.action-list button:not(.primary):not(.danger):not(.active-opt),.action-hub-btn:not(.primary):not(.danger):not(.active-opt),.toggle-row,.about-hero-box,.crypto-address-card,.faq-item,.sec-row,.secondary-action,.act5-btn:not(.primary),.sel-btn:not(.active):not(.danger),.reorder-sort-btn:not(.active),.filter-chip:not(.active),.segment:not(.active),.strip-icon-btn:not(.active){' + tintSurface + '}' +
+      '.home-drawer.is-open{border:2px solid ' + hex + ' !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.30),0 -4px 16px rgba(' + r + ',' + g + ',' + b + ',0.24) !important;}' +
+      '.edge-handle.selected{background:rgba(' + r + ',' + g + ',' + b + ',0.26) !important;}' +
+      '.edge-handle.tap-flash,.edge-handle:active{background:' + hex + ' !important;}' +
       '.reorder-pill-btn,.subsec-chip.reorder-chip,.subsec-chip.add-chip{background:rgba(' + r + ',' + g + ',' + b + ',0.24) !important;border:1.5px solid ' + hex + ' !important;color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;}' +
       '.primary-action,.act5-btn.primary,.save-button,.dialog-actions button.primary,.action-hub-btn.primary,.action-list button.primary,.card-selected .sel-check{' + glassPrimary + '}' +
       '.sel-btn.accent-fill{' + subSurface + 'border-color:' + hex + ' !important;}' +
@@ -710,7 +713,7 @@
       'input,select,textarea{' + inputRules + '}' +
       '.badge.num-btn{border-color:' + hex + ' !important;box-shadow:0 2px 8px rgba(' + r + ',' + g + ',' + b + ',0.32),inset 0 1px 0 rgba(255,255,255,0.28) !important;}' +
       '.tax-act-btn.danger,.action-hub-btn.danger,.action-list button.danger,.lock-rst-pill{background:rgba(190,40,62,0.24) !important;border-color:rgba(248,113,113,0.48) !important;color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;-webkit-text-fill-color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;}' +
-      '.cat-top-strip,.pinned-group-head{background:linear-gradient(90deg,rgba(' + r + ',' + g + ',' + b + ',0.24),rgba(' + r + ',' + g + ',' + b + ',0.09)) !important;border-bottom-color:rgba(' + r + ',' + g + ',' + b + ',0.30) !important;}' +
+      '.pinned-group-head{background:linear-gradient(90deg,rgba(' + r + ',' + g + ',' + b + ',0.24),rgba(' + r + ',' + g + ',' + b + ',0.09)) !important;border-bottom-color:rgba(' + r + ',' + g + ',' + b + ',0.30) !important;}' +
       '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.sel-btn.active,.reorder-sort-btn.active,.action-list button.active-opt,.action-hub-btn.active-opt,.action-hub-btn.primary,.swap-row.swap-picked,.card-selected,.theme-studio-card.active{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50),inset 0 -3px 0 ' + (isLight ? 'rgba(255,255,255,0.65)' : 'rgba(0,0,0,0.45)') + ' !important;}' +
       '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.subtab-btn.active svg,.sel-btn.active svg,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.action-hub-btn.active-opt svg,.action-hub-btn.primary svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title,.theme-studio-card.active .swap-title,.theme-studio-card.active .dialog-copy{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.16) !important;}' +
@@ -1203,10 +1206,80 @@
         var arr = JSON.parse(window.NativeNotes.drainPendingQuickNotes());
         for (var i = 0; i < arr.length; i++) {
           var qn = arr[i], ts = qn.createdAt || now(), qPriv = !!qn.isPrivate;
+          var qOp = qn.op || 'commit', qDraftId = qn.draftId || '';
+
+          if (qOp === 'discard_draft' && qDraftId) {
+            for (var di = state.notes.length - 1; di >= 0; di--) {
+              if (state.notes[di].id === qDraftId && state.notes[di].isDraft) {
+                var rmObj = state.notes[di];
+                var rmBkt = getItemBucket(rmObj, 'note'), rmNum = rmObj.assignedNumber;
+                state.notes.splice(di, 1);
+                shiftBucketAfterRemove(rmBkt, rmNum);
+                changed = true;
+              }
+            }
+            continue;
+          }
+
           var qKind = (qn.kind === 'article' || qn.kind === 'file') ? qn.kind : 'note';
           var secKey = qKind === 'article' ? 'articles' : (qKind === 'file' ? 'files' : 'notes');
 
-          // Resolve Folder by ID, #assignedNumber, or exact name (create if newly named from Notification/Widget)
+          if (qOp === 'upsert_draft' && qDraftId) {
+            var existIdx = -1;
+            for (var edI = 0; edI < state.notes.length; edI++) {
+              if (state.notes[edI].id === qDraftId) { existIdx = edI; break; }
+            }
+            var draftTitle = qn.title || (qn.folderName ? ('Draft (' + qn.folderName + ')') : (qn.category ? ('Draft (' + qn.category + ')') : 'Untitled Draft'));
+            var draftBodyHtml = qn.body ? ('<p>' + esc(qn.body).replace(/\n/g, '</p><p>') + '</p>') : '';
+            if (existIdx >= 0) {
+              var oldD = state.notes[existIdx], oldDBkt = getItemBucket(oldD, 'note'), oldDNum = oldD.assignedNumber;
+              oldD.title = draftTitle;
+              oldD.content = draftBodyHtml;
+              oldD.kind = (qKind === 'article') ? 'article' : 'note';
+              oldD.isDraft = true;
+              oldD.originSection = 'drafts';
+              oldD.isPrivate = qPriv;
+              oldD.category = qn.category || '';
+              oldD.tags = qn.tags || '';
+              oldD.updatedAt = qn.updatedAt || now();
+              oldD.featureImage = null;
+              oldD.noAutoCover = true;
+              var newDBkt = getItemBucket(oldD, 'note');
+              if (oldDBkt !== newDBkt) {
+                shiftBucketAfterRemove(oldDBkt, oldDNum);
+                insertIntoBucketAt(oldD, newDBkt, nextFreeNumberInBucket(newDBkt));
+              }
+            } else {
+              var dObj = {
+                id: qDraftId, title: draftTitle, content: draftBodyHtml,
+                createdAt: ts, updatedAt: qn.updatedAt || ts, folderId: qn.folderId || null,
+                originSection: 'drafts', subSectionId: qn.subSectionId || null,
+                kind: (qKind === 'article') ? 'article' : 'note', isDraft: true,
+                pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+                assignedNumber: null, category: qn.category || '', tags: qn.tags || '',
+                featureImage: null, featureAuto: false, noAutoCover: true,
+                archived: false, hidden: false, isPrivate: qPriv, trashedAt: null,
+                expiresAt: null, expireAction: 'archive', assets: []
+              };
+              insertIntoBucketAt(dObj, getItemBucket(dObj, 'note'), nextFreeNumberInBucket(getItemBucket(dObj, 'note')));
+              state.notes.unshift(dObj);
+            }
+            changed = true;
+            continue;
+          }
+
+          if (qDraftId) {
+            for (var pdi = state.notes.length - 1; pdi >= 0; pdi--) {
+              if (state.notes[pdi].id === qDraftId && state.notes[pdi].isDraft) {
+                var pdObj = state.notes[pdi];
+                var pdBkt = getItemBucket(pdObj, 'note'), pdNum = pdObj.assignedNumber;
+                state.notes.splice(pdi, 1);
+                shiftBucketAfterRemove(pdBkt, pdNum);
+              }
+            }
+          }
+
+          // Resolve Folder by ID, #assignedNumber, or exact name (create if newly named on Done)
           var resolvedFldId = qn.folderId || null;
           if (!resolvedFldId && qn.folderName) {
             var fnTrim = String(qn.folderName).trim(), fnNumMatch = /^#?(\d+)$/.exec(fnTrim);
@@ -1218,7 +1291,7 @@
             }
             if (!resolvedFldId && fnTrim) {
               var newNFld = {
-                id: 'fld_' + uid(), name: fnTrim, description: 'Created via Notification/Widget Session',
+                id: 'fld_' + uid(), name: fnTrim, description: 'Created via Notification / Widget',
                 parentId: null, originSection: secKey, subSectionId: null,
                 createdAt: ts, updatedAt: ts, assignedNumber: null,
                 pinned: false, pinnedNotif: false, archived: false, hidden: false, isPrivate: qPriv, trashedAt: null,
@@ -1254,7 +1327,7 @@
           }
 
           if (qKind === 'file' && window.NativeNotes.createLocalFile) {
-            var qFname = qn.title || 'session-note.txt';
+            var qFname = qn.title || 'quick-file.txt';
             if (qFname.indexOf('.') < 0) qFname += '.txt';
             try {
               var qSv = JSON.parse(window.NativeNotes.createLocalFile(qFname, qn.body || '', inferMimeFromName(qFname)) || '{}');
@@ -1276,14 +1349,14 @@
           } else {
             var finalKind = (qKind === 'article') ? 'article' : 'note';
             var newNote = {
-              id: uid(), title: qn.title || (finalKind === 'article' ? 'Session Article' : 'Session Note'),
+              id: uid(), title: qn.title || (finalKind === 'article' ? 'Untitled Article' : 'Untitled Note'),
               content: '<p>' + esc(qn.body || '').replace(/\n/g, '</p><p>') + '</p>',
               createdAt: ts, updatedAt: ts, folderId: resolvedFldId,
               originSection: finalKind === 'article' ? 'articles' : 'notes',
               subSectionId: resolvedSubId,
               kind: finalKind, isDraft: false,
               pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
-              assignedNumber: null, category: qn.category || '', tags: qn.tags || '', featureImage: null,
+              assignedNumber: null, category: qn.category || '', tags: qn.tags || '', featureImage: null, featureAuto: false, noAutoCover: true,
               archived: false, hidden: false, isPrivate: qPriv, trashedAt: null,
               expiresAt: null, expireAction: 'archive', assets: []
             };
@@ -2851,9 +2924,22 @@
   }
 
   function syncHomeDrawerState() {
-    var bodyEl = $('#homeDrawerBody'), handleEl = $('#homeHandleBtn');
+    var bodyEl = $('#homeDrawerBody'), handleEl = $('#homeHandleBtn'), drawerEl = $('#homeDrawer');
     if (bodyEl) bodyEl.classList.toggle('hidden', !homeDrawerOpen);
-    if (handleEl) handleEl.setAttribute('aria-expanded', homeDrawerOpen ? 'true' : 'false');
+    if (drawerEl) drawerEl.classList.toggle('is-open', !!homeDrawerOpen);
+    if (handleEl) {
+      handleEl.classList.toggle('selected', !!homeDrawerOpen);
+      handleEl.setAttribute('aria-expanded', homeDrawerOpen ? 'true' : 'false');
+    }
+  }
+
+  function pulseHomeHandle() {
+    var handleEl = $('#homeHandleBtn');
+    if (!handleEl) return;
+    handleEl.classList.remove('tap-flash');
+    void handleEl.offsetWidth;
+    handleEl.classList.add('tap-flash');
+    setTimeout(function () { if ($('#homeHandleBtn')) $('#homeHandleBtn').classList.remove('tap-flash'); }, 180);
   }
 
   function wireHomeDrawer() {
@@ -2864,14 +2950,15 @@
     drawerEl.addEventListener('touchmove', function (e) {
       if (!e.touches || !e.touches.length) return;
       var dy = e.touches[0].clientY - sy;
-      if (dy < -18) { swiped = true; homeDrawerOpen = true; syncHomeDrawerState(); }
-      else if (dy > 18) { swiped = true; homeDrawerOpen = false; syncHomeDrawerState(); }
+      if (dy < -18) { swiped = true; homeDrawerOpen = true; syncHomeDrawerState(); pulseHomeHandle(); }
+      else if (dy > 18) { swiped = true; homeDrawerOpen = false; syncHomeDrawerState(); pulseHomeHandle(); }
     });
     handleBtn.onclick = function (e) {
       e.preventDefault();
       if (swiped) { swiped = false; return; }
       homeDrawerOpen = !homeDrawerOpen;
       syncHomeDrawerState();
+      pulseHomeHandle();
     };
   }
 
@@ -3659,7 +3746,6 @@
 
   function renderNoteCard(note, priv) {
     var key = 'note:' + note.id, selected = !!selectedKeys[key], f = currentFolder(note.folderId);
-    var catTop = note.category ? '<div class="cat-top-strip">' + SVG_CAT + ' ' + esc(note.category) + '</div>' : '';
     var numLabel = (typeof note.assignedNumber === 'number' && note.assignedNumber > 0) ? ('#' + note.assignedNumber) : '#';
     var badges = '<button class="badge num-btn" type="button" data-assign-key="' + esc(key) + '" title="Tap to change or swap # Count">' + SVG_EDIT_SM + esc(numLabel) + '</button>';
     if (note.isDraft) badges += '<span class="badge draft">Draft</span>';
@@ -3668,10 +3754,10 @@
     if (priv) badges += '<span class="badge priv">Private</span>';
     if (note.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
     if (note.pinnedNotif) badges += '<span class="badge notif icon-only-badge" title="Pinned to Notification Bar">' + SVG_BELL + '</span>';
+    if (note.category) badges += '<span class="badge">' + esc(note.category) + '</span>';
     if (f && !folderId) badges += '<span class="badge">' + esc(f.name) + '</span>';
 
-    var img = (note.featureImage && note.featureImage.path) ? note.featureImage : null, assets = note.assets || [];
-    if (!img) for (var i = 0; i < assets.length; i++) if (assets[i].kind === 'image' && assets[i].path) { img = assets[i]; break; }
+    var img = (note.featureImage && note.featureImage.path && !note.featureAuto) ? note.featureImage : null, assets = note.assets || [];
     var preview = plainText(note.content) || (note.tags ? ('Tags: ' + note.tags) : (assets.length ? (assets.length + ' media/file(s)') : 'Tap to edit...'));
     var descHtml = note.description ? '<div class="folder-desc">' + esc(note.description) + '</div>' : '';
     var imgHtml = img ? '<img class="card-image" src="' + esc(attachmentUrl(img)) + '" alt="">' : '';
@@ -3679,7 +3765,7 @@
     if (note.reminderAt && note.reminderAt > now()) badges += '<span class="badge notif" title="Reminder: ' + esc(formatDateTimeSec(note.reminderAt)) + '">' + SVG_BELL + esc(formatDateTimeSec(note.reminderAt)) + '</span>';
 
     return '<article class="note-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-note-id="' + esc(note.id) + '">' +
-      catTop + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
+      '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
       (selectMode ? '<span class="sel-check">' + (selected ? '&#10003;' : '') + '</span>' : '<button class="card-menu" data-note-menu="' + esc(note.id) + '" aria-label="Note actions">&#8942;</button>') +
       '</div><h3>' + esc(note.title || 'Untitled') + '</h3>' + descHtml + imgHtml +
       '<div class="note-preview">' + esc(preview) + '</div>' +
@@ -3691,8 +3777,7 @@
     for (var ni = 0; ni < state.notes.length; ni++) if (state.notes[ni].folderId === fld.id && !state.notes[ni].trashedAt && !!state.notes[ni].isPrivate === priv) noteCount++;
     var atts = fld.attachments || [];
     for (var ai = 0; ai < atts.length; ai++) if (!!atts[ai].isPrivate === priv) fileCount++;
-    var catTop = fld.category ? '<div class="cat-top-strip">' + SVG_CAT + ' ' + esc(fld.category) + '</div>' : '';
-    var cover = (fld.cover && fld.cover.path) ? '<img class="folder-cover" src="' + esc(attachmentUrl(fld.cover)) + '" alt="">' : '<div class="folder-symbol">&#9635;</div>';
+    var cover = (fld.cover && fld.cover.path) ? '<img class="folder-cover" src="' + esc(attachmentUrl(fld.cover)) + '" alt="">' : '';
     var numLabel = (typeof fld.assignedNumber === 'number' && fld.assignedNumber > 0) ? ('#' + fld.assignedNumber) : '#';
     var badges = '<button class="badge num-btn" type="button" data-assign-key="' + esc(key) + '" title="Tap to change or swap # Count">' + SVG_EDIT_SM + esc(numLabel) + '</button>';
     badges += '<span class="badge type-badge">' + SVG_FOLDER + 'Folder</span>';
@@ -3700,10 +3785,11 @@
     if (priv) badges += '<span class="badge priv">Private</span>';
     if (fld.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
     if (fld.pinnedNotif) badges += '<span class="badge notif icon-only-badge" title="Pinned to Notification Bar">' + SVG_BELL + '</span>';
+    if (fld.category) badges += '<span class="badge">' + esc(fld.category) + '</span>';
     if (fld.reminderAt && fld.reminderAt > now()) badges += '<span class="badge notif" title="Reminder: ' + esc(formatDateTimeSec(fld.reminderAt)) + '">' + SVG_BELL + esc(formatDateTimeSec(fld.reminderAt)) + '</span>';
     var descHtml = fld.description ? ('<div class="folder-desc">' + esc(fld.description) + '</div>') : '';
     return '<article class="folder-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-folder-id="' + esc(fld.id) + '">' +
-      catTop + cover + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
+      cover + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
       (selectMode ? '<span class="sel-check">' + (selected ? '&#10003;' : '') + '</span>' : '<button class="card-menu" data-folder-menu="' + esc(fld.id) + '" aria-label="Folder actions">&#8942;</button>') +
       '</div><h3>' + esc(fld.name || 'Untitled folder') + '</h3>' + descHtml +
       '<div class="card-bottom"><span>' + noteCount + ' items · ' + fileCount + ' files</span><span>' + esc(formatDateTimeSec(fld.createdAt || fld.updatedAt)) + '</span></div></article>';
@@ -3712,7 +3798,6 @@
   function renderFileCard(folder, file, priv, originLabel) {
     var key = 'file:' + folder.id + ':' + file.id, selected = !!selectedKeys[key];
     var name = file.name || 'File', dot = name.lastIndexOf('.'), ext = dot > 0 ? name.slice(dot + 1).toUpperCase().slice(0, 6) : 'FILE';
-    var catTop = file.category ? '<div class="cat-top-strip">' + SVG_CAT + ' ' + esc(file.category) + '</div>' : '';
     var numLabel = (typeof file.assignedNumber === 'number' && file.assignedNumber > 0) ? ('#' + file.assignedNumber) : '#';
     var badges = '<button class="badge num-btn" type="button" data-assign-key="' + esc(key) + '" title="Tap to change or swap # Count">' + SVG_EDIT_SM + esc(numLabel) + '</button>';
     if (priv) badges += '<span class="badge priv">Private</span>';
@@ -3720,11 +3805,12 @@
     if (file.pinnedNotif) badges += '<span class="badge notif icon-only-badge" title="Pinned to Notification Bar">' + SVG_BELL + '</span>';
     if (file.reminderAt && file.reminderAt > now()) badges += '<span class="badge notif" title="Reminder: ' + esc(formatDateTimeSec(file.reminderAt)) + '">' + SVG_BELL + esc(formatDateTimeSec(file.reminderAt)) + '</span>';
     badges += '<span class="badge file">' + SVG_FILE + esc(ext) + '</span>';
+    if (file.category) badges += '<span class="badge">' + esc(file.category) + '</span>';
     var origTxt = originLabel || ('Folder: ' + folder.name);
     badges += '<span class="badge origin-badge" title="' + esc(origTxt) + '">' + esc(origTxt) + '</span>';
     var descHtml = file.description ? ('<div class="folder-desc">' + esc(file.description) + '</div>') : '';
     return '<article class="note-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-file-id="' + esc(file.id) + '" data-file-folder="' + esc(folder.id) + '">' +
-      catTop + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
+      '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
       (selectMode ? '<span class="sel-check">' + (selected ? '&#10003;' : '') + '</span>' : '<button class="card-menu" data-file-menu="' + esc(file.id) + '" data-file-folder="' + esc(folder.id) + '" aria-label="File actions">&#8942;</button>') +
       '</div><h3>' + esc(name) + '</h3>' + descHtml +
       '<div class="note-preview">' + esc(origTxt + ' · ' + (file.mimeType || 'File')) + '</div>' +
@@ -3734,7 +3820,6 @@
   function renderStandaloneFileCard(sfile, priv, originLabel) {
     var key = 'sfile:' + sfile.id, selected = !!selectedKeys[key];
     var name = sfile.name || 'File', dot = name.lastIndexOf('.'), ext = dot > 0 ? name.slice(dot + 1).toUpperCase().slice(0, 6) : 'FILE';
-    var catTop = sfile.category ? '<div class="cat-top-strip">' + SVG_CAT + ' ' + esc(sfile.category) + '</div>' : '';
     var numLabel = (typeof sfile.assignedNumber === 'number' && sfile.assignedNumber > 0) ? ('#' + sfile.assignedNumber) : '#';
     var badges = '<button class="badge num-btn" type="button" data-assign-key="' + esc(key) + '" title="Tap to change or swap # Count">' + SVG_EDIT_SM + esc(numLabel) + '</button>';
     if (priv) badges += '<span class="badge priv">Private</span>';
@@ -3742,11 +3827,12 @@
     if (sfile.pinnedNotif) badges += '<span class="badge notif icon-only-badge" title="Pinned to Notification Bar">' + SVG_BELL + '</span>';
     if (sfile.reminderAt && sfile.reminderAt > now()) badges += '<span class="badge notif" title="Reminder: ' + esc(formatDateTimeSec(sfile.reminderAt)) + '">' + SVG_BELL + esc(formatDateTimeSec(sfile.reminderAt)) + '</span>';
     badges += '<span class="badge file">' + SVG_FILE + esc(ext) + '</span>';
+    if (sfile.category) badges += '<span class="badge">' + esc(sfile.category) + '</span>';
     var origTxt = originLabel || sectionOriginName(sfile.originSection || 'files');
     badges += '<span class="badge origin-badge" title="' + esc(origTxt) + '">' + esc(origTxt) + '</span>';
     var descHtml = sfile.description ? ('<div class="folder-desc">' + esc(sfile.description) + '</div>') : '';
     return '<article class="note-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-sfile-id="' + esc(sfile.id) + '">' +
-      catTop + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
+      '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
       (selectMode ? '<span class="sel-check">' + (selected ? '&#10003;' : '') + '</span>' : '<button class="card-menu" data-sfile-menu="' + esc(sfile.id) + '" aria-label="File actions">&#8942;</button>') +
       '</div><h3>' + esc(name) + '</h3>' + descHtml +
       '<div class="note-preview">' + esc('From ' + origTxt + ' · ' + (sfile.mimeType || 'File')) + '</div>' +
@@ -3757,17 +3843,16 @@
     var aid = asset.id || 'cov';
     var name = asset.name || (asset.kind === 'image' ? 'Image' : (asset.kind === 'video' ? 'Video' : 'Attachment'));
     var dot = name.lastIndexOf('.'), ext = dot > 0 ? name.slice(dot + 1).toUpperCase().slice(0, 6) : (asset.kind ? asset.kind.toUpperCase() : 'FILE');
-    var catTop = note.category ? '<div class="cat-top-strip">' + SVG_CAT + ' ' + esc(note.category) + '</div>' : '';
     var origTxt = originLabel || noteOriginLabel(note);
     var badges = '<span class="badge num-btn" style="pointer-events:none">' + esc('#' + (note.assignedNumber || '-')) + '</span>';
     if (priv) badges += '<span class="badge priv">Private</span>';
     badges += '<span class="badge file">' + SVG_FILE + esc(ext) + '</span>';
+    if (note.category) badges += '<span class="badge">' + esc(note.category) + '</span>';
     badges += '<span class="badge origin-badge" title="' + esc(origTxt) + '">' + esc(origTxt) + '</span>';
-    var imgHtml = asset.kind === 'image' && asset.path ? ('<img class="card-image" src="' + esc(attachmentUrl(asset)) + '" alt="">') : '';
     return '<article class="note-card" data-nasset-note="' + esc(note.id) + '" data-nasset-path="' + esc(asset.path || '') + '" data-nasset-mime="' + esc(asset.mimeType || 'application/octet-stream') + '" data-nasset-name="' + esc(name) + '">' +
-      catTop + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
+      '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
       '<button class="card-menu" data-nasset-menu="' + esc(note.id) + ':' + esc(aid) + '" aria-label="Attachment actions">&#8942;</button>' +
-      '</div><h3>' + esc(name) + '</h3>' + imgHtml +
+      '</div><h3>' + esc(name) + '</h3>' +
       '<div class="note-preview">' + esc('Origin: ' + origTxt) + '</div>' +
       '<div class="card-bottom"><span>' + esc(formatDateTimeSec(note.updatedAt || note.createdAt)) + '</span><span>Tap to open</span></div></article>';
   }
@@ -3786,12 +3871,12 @@
       ['theme', '&#9681;', 'Theme Studio', 'Themes, Categories, Tags, Reorder & AI Map', (state.prefs.theme || 'DARK') + ' · ' + opLabel + (themeCount ? (' · ' + themeCount) : '')],
       ['stealth', '&#9737;', 'Icon & Disguise', 'KitKat Calculator, Import Storage Icon & Title', (stState.mode || 'default').toUpperCase()],
       ['ambience', '&#9835;', 'Sounds & Ambience', 'Element SFX, Image, GIF, Video & Song', sndOn ? 'SFX ON · ' + ((state.prefs.ambience && state.prefs.ambience.enabled) ? 'BG ON' : 'BG Off') : 'SFX Off'],
-      ['notif', '&#128276;', t('notifBar'), 'Progressive Tile Capture, Copy/Share, Pin & Reminders', quickOn ? 'Quick Bar: ON' : 'Widget Ready'],
+      ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.9.0']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.9.1']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.9.0</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.9.1</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -4410,13 +4495,13 @@
     }
     if (showFolder) {
       html += '<div class="split-org-block">' +
-        '<div class="split-org-head"><span>FOLDER &amp; SUBFOLDER (SEARCHABLE)</span><span id="orgFldCountLbl">0</span></div>' +
+        '<div class="split-org-head"><span class="org-ico-lbl">' + SVG_FOLDER + '<span>Folder &amp; Subfolder</span></span><span id="orgFldCountLbl">0</span></div>' +
         '<div class="row-2">' +
           '<div><label class="dialog-label" style="margin-top:0">Parent Folder</label>' +
-          '<input class="dialog-input split-search-inp" id="orgParentQ" placeholder="Search parent...">' +
+          '<input class="dialog-input split-search-inp" id="orgParentQ" placeholder="Search parent">' +
           '<select class="dialog-select" id="orgParentSel" style="margin-bottom:0"></select></div>' +
           '<div><label class="dialog-label" style="margin-top:0">Subfolder</label>' +
-          '<input class="dialog-input split-search-inp" id="orgSubFldQ" placeholder="Search subfolder...">' +
+          '<input class="dialog-input split-search-inp" id="orgSubFldQ" placeholder="Search subfolder">' +
           '<select class="dialog-select" id="orgSubFldSel" style="margin-bottom:0"></select></div>' +
         '</div>' +
         '<div class="split-path-pill" id="orgFldPathPill">Destination: Root</div>' +
@@ -4430,15 +4515,15 @@
         '<option value="tags">Tags</option>' +
         (cfg.allowStatusSections ? '<option value="drafts">Drafts</option><option value="hidden">Hidden</option><option value="archived">Archive</option>' : '');
       html += '<div class="split-org-block">' +
-        '<div class="split-org-head"><span>ANY SECTION &amp; SUBSECTION</span><button type="button" class="subsec-chip add-chip" id="orgAddSubBtn" title="New Subsection" style="height:24px;min-width:28px;font-size:14px">+</button></div>' +
+        '<div class="split-org-head"><span class="org-ico-lbl">' + SVG_CAT + '<span>Section &amp; Subsection</span></span><button type="button" class="subsec-chip add-chip" id="orgAddSubBtn" title="New Subsection" style="height:24px;min-width:28px;font-size:14px">+</button></div>' +
         '<div class="row-2">' +
-          '<div><label class="dialog-label" style="margin-top:0">Target Section</label>' +
+          '<div><label class="dialog-label" style="margin-top:0">Section</label>' +
           '<select class="dialog-select" id="orgSecSel" style="margin-bottom:0">' + secOpts + '</select></div>' +
           '<div><label class="dialog-label" style="margin-top:0">Subsection</label>' +
           '<select class="dialog-select" id="orgSubSecSel" style="margin-bottom:0"></select></div>' +
         '</div>' +
         '<div class="split-org-span">' +
-          '<input class="dialog-input split-search-inp" id="orgSubSecQ" placeholder="Quick search subsection across sections..." style="margin-bottom:0 !important">' +
+          '<input class="dialog-input split-search-inp" id="orgSubSecQ" placeholder="Search subsections" style="margin-bottom:0 !important">' +
         '</div>' +
       '</div>';
     }
@@ -4465,7 +4550,7 @@
         else subs.push(f);
       }
       parents.sort(function (a, b) { return (a.assignedNumber || 999999) - (b.assignedNumber || 999999); });
-      var pHtml = '<option value="__root__">Root (No Folder)</option>';
+      var pHtml = '<option value="__root__">Root</option>';
       var shownP = 0;
       for (var pi = 0; pi < parents.length; pi++) {
         var pf = parents[pi];
@@ -4488,7 +4573,7 @@
         subList.push({ f: sf, label: fullLbl });
       }
       subList.sort(function (a, b) { return (a.f.assignedNumber || 999999) - (b.f.assignedNumber || 999999); });
-      var sHtml = '<option value="__none__">' + (selParent === '__root__' ? '(Top-Level / Pick Subfolder)' : '(Directly Inside Parent)') + '</option>';
+      var sHtml = '<option value="__none__">' + (selParent === '__root__' ? 'None' : 'Inside Parent') + '</option>';
       for (var sj = 0; sj < subList.length; sj++) {
         sHtml += '<option value="' + esc(subList[sj].f.id) + '">' + esc(subList[sj].label) + '</option>';
       }
@@ -4497,7 +4582,7 @@
       selSubFld = $('#orgSubFldSel').value;
 
       var finalFid = (selSubFld !== '__none__') ? selSubFld : (selParent !== '__root__' ? selParent : null);
-      if ($('#orgFldCountLbl')) $('#orgFldCountLbl').textContent = shownP + ' parent · ' + subList.length + ' sub';
+      if ($('#orgFldCountLbl')) $('#orgFldCountLbl').textContent = shownP + ' · ' + subList.length;
       if ($('#orgFldPathPill')) {
         var fldObj = currentFolder(finalFid);
         $('#orgFldPathPill').textContent = 'Folder: ' + (fldObj ? ('#' + (fldObj.assignedNumber || '-') + ' ' + folderPathName(fldObj.id)) : (priv ? 'Root (Private)' : 'Root (Standard)'));
@@ -4523,7 +4608,7 @@
           if (!sq || lb2.toLowerCase().indexOf(sq) >= 0) subs.push({ id: secSubs[j].id, label: lb2 });
         }
       }
-      var optsHtml = sq ? '' : '<option value="__root__">Keep at Root (No Subsection)</option>';
+      var optsHtml = sq ? '' : '<option value="__root__">None (Root)</option>';
       for (var k = 0; k < subs.length; k++) optsHtml += '<option value="' + esc(subs[k].id) + '">' + esc(subs[k].label) + '</option>';
       if (sq && !subs.length) optsHtml = '<option value="__root__">No matching subsection</option>';
       $('#orgSubSecSel').innerHTML = optsHtml;
@@ -4705,35 +4790,27 @@
     var defTag = (view === 'tags' && activeTagFilter) ? activeTagFilter : '';
     var body =
       '<div class="compact-form">' +
-      '<div class="stealth-block"><div class="split-org-head"><span>FILE NAME &amp; EXTENSION</span><span>ANY FORMAT</span></div>' +
-        '<input class="dialog-input" id="cfNameInp" maxlength="120" placeholder="File name & extension (e.g. notes.txt, script.py, data.json)">' +
-        '<div class="folder-subtabs">' +
-          '<button type="button" class="subtab-btn" data-cf-ext=".txt">.txt</button>' +
-          '<button type="button" class="subtab-btn" data-cf-ext=".md">.md</button>' +
-          '<button type="button" class="subtab-btn" data-cf-ext=".html">.html</button>' +
-          '<button type="button" class="subtab-btn" data-cf-ext=".json">.json</button>' +
-          '<button type="button" class="subtab-btn" data-cf-ext=".csv">.csv</button>' +
-          '<button type="button" class="subtab-btn" data-cf-ext=".log">.log</button>' +
-        '</div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_FILE + '<span>File Name (Any Extension)</span></span><span>ANY</span></div>' +
+        '<input class="dialog-input" id="cfNameInp" maxlength="120" style="margin-bottom:0" placeholder="File name with extension (e.g. notes.txt)">' +
       '</div>' +
       buildSplitOrgHtml(orgCfg) +
-      '<div class="stealth-block"><div class="split-org-head"><span>ATTRIBUTES &amp; CONTENT</span><span>OPTIONAL</span></div>' +
-        '<div class="row-2"><input class="dialog-input" id="cfMimeInp" placeholder="MIME Type (auto)">' +
-        '<input class="dialog-input" id="cfDescInp" maxlength="120" placeholder="Short description"></div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_EDIT + '<span>Details &amp; Content</span></span><span>OPTIONAL</span></div>' +
+        '<div class="row-2"><input class="dialog-input" id="cfMimeInp" placeholder="MIME type (auto)">' +
+        '<input class="dialog-input" id="cfDescInp" maxlength="120" placeholder="Description"></div>' +
         '<div class="row-2"><input class="dialog-input" id="cfCatInp" maxlength="32" placeholder="Category" value="' + esc(defCat) + '">' +
-        '<input class="dialog-input" id="cfTagsInp" maxlength="80" placeholder="Tags (a, b)" value="' + esc(defTag) + '"></div>' +
-        '<textarea class="dialog-input" id="cfBodyInp" rows="2" style="height:auto;min-height:58px;padding:7px 9px;font-family:monospace;margin-bottom:0" placeholder="File content (optional)..."></textarea>' +
+        '<input class="dialog-input" id="cfTagsInp" maxlength="80" placeholder="Tags" value="' + esc(defTag) + '"></div>' +
+        '<textarea class="dialog-input" id="cfBodyInp" rows="2" style="height:auto;min-height:44px;padding:6px 8px;font-family:monospace;margin-bottom:0" placeholder="File content (optional)..."></textarea>' +
       '</div>' +
       '</div>';
     var pickerCtrl = null;
     showDialog({
       dialogId: 'create-file',
       reopen: function () { openCreateFileDialog(opts); },
-      icon: '+', eyebrow: 'NEW FILE (ANY FORMAT)', title: 'Create File',
+      icon: '+', eyebrow: 'NEW FILE (ANY FORMAT)', title: '+ File',
       wide: true, body: body,
       actions: [
         { label: 'Cancel', onClick: closeDialog },
-        { label: 'Create File', primary: true, onClick: function () {
+        { label: 'Done', primary: true, onClick: function () {
           var fname = ($('#cfNameInp').value || '').trim();
           if (!fname) { showToast('Enter a file name with extension.'); return; }
           if (fname.indexOf('.') < 0) fname += '.txt';
@@ -4775,13 +4852,6 @@
       ]
     });
     pickerCtrl = wireSplitOrgPicker(orgCfg);
-    var extBtns = $$('[data-cf-ext]');
-    for (var b = 0; b < extBtns.length; b++) extBtns[b].onclick = function () {
-      var ext = this.getAttribute('data-cf-ext'), cur = ($('#cfNameInp').value || '').trim();
-      var base = cur ? cur.replace(/\.[^.]+$/, '') : 'untitled';
-      $('#cfNameInp').value = base + ext;
-      $('#cfMimeInp').value = inferMimeFromName(base + ext);
-    };
   }
 
   function openImportHub() {
@@ -6207,9 +6277,9 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 3,
-      appVersion: '2.9.0',
+      appVersion: '2.9.1',
       _documentation: {
-        guide: 'Universal Unique Select Notes v2.9.0 Super-Theme Package Guide. Use a .usntheme ZIP bundle (manifest.json + theme.css + media/* + sounds/*) for large binary GIFs, MP4/WebM videos & audio effects — OR a .usntheme.json single manifest.',
+        guide: 'Universal Unique Select Notes v2.9.1 Super-Theme Package Guide. Use a .usntheme ZIP bundle (manifest.json + theme.css + media/* + sounds/*) for large binary GIFs, MP4/WebM videos & audio effects — OR a .usntheme.json single manifest.',
         usnthemeZipLayout: {
           'manifest.json': 'Theme spec JSON referencing cssFile, media.archivePath & sounds.map.<event>.archivePath',
           'theme.css': 'Full custom CSS rules & @keyframes applied across Notes UI, cards, dock & animations',
@@ -6222,12 +6292,12 @@
         mediaSchema: { kind: 'gif|image|video|none', archivePath: 'media/bg.gif (inside .usntheme ZIP) or dataUri/path', opacity: 45 },
         soundPresets: ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'],
         soundEvents: ['tap', 'open', 'save', 'delete', 'lock', 'unlock', 'reorder', 'error', 'notify'],
-        stealthAndWidgetsNote: 'Themes harmonize with v2.9.0 Single Notification Capture Tile, Resizable Home Widget, Scheduled Reminders & KitKat Calculator Disguise.'
+        stealthAndWidgetsNote: 'Themes harmonize with v2.9.1 7-Stage Single Notification Capture Tile, Replica Home Widget, Notification Tile Targets & KitKat Calculator Disguise.'
       },
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Theme Blueprint',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 2.9.0',
+      description: base.description || 'Created for Unique Select Notes 2.9.1',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -6317,7 +6387,7 @@
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {},
         sounds: obj.sounds || clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-        appVersion: obj.appVersion || '2.9.0',
+        appVersion: obj.appVersion || '2.9.1',
         assignedNumber: null,
         createdAt: now(),
         updatedAt: now()
@@ -6587,7 +6657,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.9.0', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.9.1', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Sounds', onClick: openThemeSoundsDialog }, { label: 'Done', primary: true, onClick: closeDialog }]
     });
     if ($('#thCatSel')) { $('#thCatSel').value = activeThemeCat; $('#thCatSel').onchange = function () { activeThemeCat = this.value; openThemeStudioDialog(); }; }
@@ -6620,9 +6690,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.9.0-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.9.1-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.9.0-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.9.1-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -6669,7 +6739,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
             media: packMed,
-            sounds: clone(state.prefs.sounds || {}), appVersion: '2.9.0', assignedNumber: (state.themes || []).length + 1,
+            sounds: clone(state.prefs.sounds || {}), appVersion: '2.9.1', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -6984,6 +7054,117 @@
     };
   }
 
+  function openNotifTargetsDialog() {
+    var nt = {};
+    if (hasNative() && window.NativeNotes.getNotifTargetsJson) {
+      try { nt = JSON.parse(window.NativeNotes.getNotifTargetsJson() || '{}'); } catch (e) { }
+    }
+    var curPriv = !!nt.isPrivate;
+    var curKind = (nt.kind === 'article' || nt.kind === 'file') ? nt.kind : 'note';
+    var fOpts = '<option value="">Root (None)</option>';
+    var flds = (state.folders || []).filter(function (f) { return f && !f.trashedAt; }).sort(function (a, b) { return (a.assignedNumber || 9999) - (b.assignedNumber || 9999); });
+    for (var fi = 0; fi < flds.length; fi++) {
+      var fd = flds[fi];
+      fOpts += '<option value="' + esc(fd.id) + '" data-fname="' + esc(fd.name) + '">' + esc((fd.isPrivate ? '[Private] ' : '') + '#' + (fd.assignedNumber || '-') + ' · ' + fd.name) + '</option>';
+    }
+    var sOpts = '<option value="">Root (None)</option>';
+    var subs = state.subsections || [];
+    for (var si = 0; si < subs.length; si++) {
+      var sb = subs[si];
+      sOpts += '<option value="' + esc(sb.id) + '" data-sname="' + esc(sb.name) + '">' + esc((sb.isPrivate ? '[Private] ' : '') + '[' + sectionOriginName(sb.sectionKey) + '] #' + (sb.order || 1) + ' · ' + sb.name) + '</option>';
+    }
+
+    var body =
+      '<div class="compact-form">' +
+      '<div class="stealth-block"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_SPACE + '<span>Space &amp; Default Type</span></span><span>DEFAULTS</span></div>' +
+        '<div class="five-action-dock" style="margin-bottom:4px">' +
+          '<button type="button" class="act5-btn' + (!curPriv ? ' primary' : '') + '" id="ntSpaceStd">' + SVG_SPACE + '<span>Standard</span></button>' +
+          '<button type="button" class="act5-btn' + (curPriv ? ' primary' : '') + '" id="ntSpacePriv">' + SVG_LOCK + '<span>Private</span></button>' +
+          '<button type="button" class="act5-btn' + (curKind === 'note' ? ' primary' : '') + '" data-ntkind="note">' + SVG_NOTE + '<span>Note</span></button>' +
+          '<button type="button" class="act5-btn' + (curKind === 'article' ? ' primary' : '') + '" data-ntkind="article">' + SVG_ART + '<span>Article</span></button>' +
+          '<button type="button" class="act5-btn' + (curKind === 'file' ? ' primary' : '') + '" data-ntkind="file">' + SVG_FILE + '<span>File</span></button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_FOLDER + '<span>Folder &amp; Subsection Targets</span></span><span>DESTINATION</span></div>' +
+        '<div class="row-2">' +
+          '<div><label class="dialog-label" style="margin-top:0">Subsection</label>' +
+          '<select class="dialog-select" id="ntSubSel">' + sOpts + '</select>' +
+          '<input class="dialog-input" id="ntSubInp" style="margin-bottom:0" placeholder="Or type subsection" value="' + esc(nt.subSectionName || '') + '"></div>' +
+          '<div><label class="dialog-label" style="margin-top:0">Folder</label>' +
+          '<select class="dialog-select" id="ntFldSel">' + fOpts + '</select>' +
+          '<input class="dialog-input" id="ntFldInp" style="margin-bottom:0" placeholder="Or type folder" value="' + esc(nt.folderName || '') + '"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="stealth-block" style="margin-bottom:0"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_CAT + '<span>Category &amp; Tags Targets</span></span><span>OPTIONAL</span></div>' +
+        '<div class="row-2">' +
+          '<input class="dialog-input" id="ntCatInp" style="margin-bottom:0" placeholder="Category" value="' + esc(nt.category || '') + '">' +
+          '<input class="dialog-input" id="ntTagInp" style="margin-bottom:0" placeholder="Tags" value="' + esc(nt.tag || '') + '">' +
+        '</div>' +
+      '</div>' +
+      '</div>';
+
+    showDialog({
+      dialogId: 'notif-targets',
+      reopen: openNotifTargetsDialog,
+      icon: '&#127919;', eyebrow: 'SETTINGS · CAPTURE TARGETS', title: 'Notification Tile Targets', wide: true, body: body,
+      actions: [
+        { label: 'Cancel', onClick: openNotificationSettings },
+        { label: 'Clear Targets', danger: true, onClick: function () {
+          if (hasNative() && window.NativeNotes.clearNotifTargets) window.NativeNotes.clearNotifTargets();
+          showToast('Notification Tile Targets cleared.');
+          openNotificationSettings();
+        } },
+        { label: 'Done', primary: true, onClick: function () {
+          var subSel = $('#ntSubSel'), fldSel = $('#ntFldSel');
+          var sId = subSel && subSel.value ? subSel.value : '';
+          var fId = fldSel && fldSel.value ? fldSel.value : '';
+          var sName = ($('#ntSubInp') ? $('#ntSubInp').value : '').trim();
+          var fName = ($('#ntFldInp') ? $('#ntFldInp').value : '').trim();
+          var payload = {
+            isPrivate: curPriv,
+            kind: curKind,
+            subSectionId: sId,
+            subSectionName: sName,
+            folderId: fId,
+            folderName: fName,
+            category: ($('#ntCatInp') ? $('#ntCatInp').value : '').trim(),
+            tag: ($('#ntTagInp') ? $('#ntTagInp').value : '').trim()
+          };
+          if (hasNative() && window.NativeNotes.setNotifTargetsJson) {
+            window.NativeNotes.setNotifTargetsJson(JSON.stringify(payload));
+          }
+          showToast('Notification Tile Targets saved.');
+          openNotificationSettings();
+        } }
+      ]
+    });
+    if ($('#ntSubSel') && nt.subSectionId) $('#ntSubSel').value = nt.subSectionId;
+    if ($('#ntFldSel') && nt.folderId) $('#ntFldSel').value = nt.folderId;
+    if ($('#ntSubSel')) $('#ntSubSel').onchange = function () {
+      var op = this.options[this.selectedIndex];
+      if ($('#ntSubInp')) $('#ntSubInp').value = (op && op.getAttribute('data-sname')) ? op.getAttribute('data-sname') : '';
+    };
+    if ($('#ntFldSel')) $('#ntFldSel').onchange = function () {
+      var op = this.options[this.selectedIndex];
+      if ($('#ntFldInp')) $('#ntFldInp').value = (op && op.getAttribute('data-fname')) ? op.getAttribute('data-fname') : '';
+    };
+    if ($('#ntSpaceStd')) $('#ntSpaceStd').onclick = function () {
+      curPriv = false;
+      this.classList.add('primary');
+      if ($('#ntSpacePriv')) $('#ntSpacePriv').classList.remove('primary');
+    };
+    if ($('#ntSpacePriv')) $('#ntSpacePriv').onclick = function () {
+      curPriv = true;
+      this.classList.add('primary');
+      if ($('#ntSpaceStd')) $('#ntSpaceStd').classList.remove('primary');
+    };
+    var kBtns = $$('[data-ntkind]');
+    for (var kb = 0; kb < kBtns.length; kb++) kBtns[kb].onclick = function () {
+      curKind = this.getAttribute('data-ntkind') || 'note';
+      for (var kj = 0; kj < kBtns.length; kj++) kBtns[kj].classList.toggle('primary', kBtns[kj].getAttribute('data-ntkind') === curKind);
+    };
+  }
+
   function openNotificationSettings() {
     var quickOn = hasNative() && window.NativeNotes.isQuickNotificationEnabled ? window.NativeNotes.isQuickNotificationEnabled() : true;
     var nt = {};
@@ -6991,22 +7172,27 @@
       try { nt = JSON.parse(window.NativeNotes.getNotifTargetsJson() || '{}'); } catch (e) { }
     }
     var tgtParts = [];
-    if (nt.folderName) tgtParts.push('Folder: ' + nt.folderName);
+    if (nt.isPrivate) tgtParts.push('Private Space');
+    if (nt.kind && nt.kind !== 'note') tgtParts.push(nt.kind === 'article' ? 'Article' : 'File');
     if (nt.subSectionName) tgtParts.push('Subsection: ' + nt.subSectionName);
+    if (nt.folderName) tgtParts.push('Folder: ' + nt.folderName);
     if (nt.category) tgtParts.push('Category: ' + nt.category);
-    if (nt.tag) tgtParts.push('Tag: ' + nt.tag);
-    if (nt.title) tgtParts.push('Draft Title: ' + nt.title);
-    var tgtSummary = tgtParts.length ? tgtParts.join(' · ') : 'Default (Notes Root, no filters pinned)';
+    if (nt.tag) tgtParts.push('Tags: ' + nt.tag);
+    var tgtSummary = tgtParts.length ? tgtParts.join(' · ') : 'Default (Standard · Notes Root)';
 
     showDialog({
       dialogId: 'notif-settings',
-      icon: '&#128276;', eyebrow: 'NOTIFICATIONS & TARGETS', title: t('notifBar'),
+      reopen: openNotificationSettings,
+      icon: '&#128276;', eyebrow: 'NOTIFICATIONS & WIDGET', title: t('notifBar'),
       body: '<label class="toggle-row"><span>Notification Quick Capture Bar</span><input type="checkbox" id="notifQuickChk"' + (quickOn ? ' checked' : '') + '></label>' +
-            '<div class="stealth-block" style="margin-top:8px"><div class="split-org-head"><span>ACTIVE NOTIFICATION TARGETS</span><span>' + (tgtParts.length ? 'SET' : 'DEFAULT') + '</span></div>' +
+            '<div class="stealth-block" style="margin-top:8px"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_EDIT_SM + '<span>Notification Tile Targets</span></span><span>' + (tgtParts.length ? 'SET' : 'DEFAULT') + '</span></div>' +
               '<p class="dialog-copy" id="notifTgtSummaryTxt" style="margin:2px 0 8px">' + esc(tgtSummary) + '</p>' +
-              '<div class="action-hub-grid" style="margin-top:0"><button type="button" class="action-hub-btn danger" id="btnClearNotifTargets">' + SVG_DEL + '<span>Clear Notification Targets</span></button></div>' +
+              '<div class="five-action-dock" style="margin-bottom:0">' +
+                '<button type="button" class="act5-btn primary" id="btnOpenNotifTargets">' + SVG_EDIT + '<span>Notification Tile Targets</span></button>' +
+                '<button type="button" class="act5-btn" id="btnClearNotifTargets">' + SVG_DEL + '<span>Clear Targets</span></button>' +
+              '</div>' +
             '</div>' +
-            '<p class="dialog-copy">One Notification Tile advances through Title · Content · Type, Subsection · Folder · Category, and Tags · Set Target · Reset -> Done, mirrored cleanly on the expandable Home Screen Widget.</p>',
+            '<p class="dialog-copy">Steps: Title -> Content -> Type -> Subsection -> Folder -> Category -> Tags, each with Reset &amp; Done. Any input stays in Drafts until Done is tapped (replicated on Home Widget).</p>',
       actions: [
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Apply', primary: true, onClick: function () {
@@ -7017,10 +7203,11 @@
         } }
       ]
     });
+    if ($('#btnOpenNotifTargets')) $('#btnOpenNotifTargets').onclick = openNotifTargetsDialog;
     if ($('#btnClearNotifTargets')) $('#btnClearNotifTargets').onclick = function () {
       if (hasNative() && window.NativeNotes.clearNotifTargets) window.NativeNotes.clearNotifTargets();
-      if ($('#notifTgtSummaryTxt')) $('#notifTgtSummaryTxt').textContent = 'Default (Notes Root, no filters pinned)';
-      showToast('Cleared Notification Bar targets.');
+      if ($('#notifTgtSummaryTxt')) $('#notifTgtSummaryTxt').textContent = 'Default (Standard · Notes Root)';
+      showToast('Cleared Notification Tile Targets.');
     };
   }
 
@@ -7028,17 +7215,17 @@
     var faqs = [
       ['1. 5 Balanced Bottom Action Buttons & + Import', 'Tap + Note, + Article, + Folder, + File, or + Import directly at the bottom from any section (including Categories & Tags). Tapping + Import gives quick Import File or Import Folder with Storage/SD directory support.'],
       ['2. Independent Section # Counts & Cross-Section Move', 'Notes, Articles, Folders, Files, Drafts, Hidden, Archived, Trash, Categories & Tags each maintain their own independent #1, #2, #3... count per space. Moving any item (e.g. Article #1 -> Notes) automatically reassigns the next free # in the destination section and shifts the source cleanly.'],
-      ['3. Step-by-Step Notification Tile & Expandable Widget', 'One Notification Bar tile steps cleanly through Title · Content · Type -> Subsection · Folder · Category -> Tags · Set Target · Reset -> Done (nothing saves until Done). The expandable Home Widget mirrors this exact flow in place without redirecting into the main app.'],
+      ['3. Step-by-Step Notification Tile & Replica Widget', 'Notification Tile and Home Screen Widget both progress through Title -> Content -> Type -> Subsection -> Folder -> Category -> Tags, with Reset and Done at every step. Any unfinished capture stays safely in Drafts; tapping Done saves immediately. Configure defaults under Settings -> Notification Tile Targets.'],
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external File Manager directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Theme Studio, .usntheme Bundles & v2.9.0 Map', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, bundle animated CSS, binary GIF/Image/Video backgrounds & UI sounds into portable .usntheme ZIP packages, or download the v2.9.0 AI Map.'],
+      ['7. Theme Studio, .usntheme Bundles & v2.9.1 Map', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, bundle animated CSS, binary GIF/Image/Video backgrounds & UI sounds into portable .usntheme ZIP packages, or download the v2.9.1 AI Map.'],
       ['8. Notification Bar Copy/Share, Reminders & KitKat Calculator', 'Pinned notifications support direct Copy, Share & Unpin. Schedule exact Date/Time Reminders across all sections, and configure KitKat Calculator Disguise safely with Confirmation & Lockout Protection.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.9.0', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.9.1', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -7054,7 +7241,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.9.0</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.9.1</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -7075,16 +7262,15 @@
   // ---- Note / Article Editor ----
   function syncEditorFeatureBar() {
     if (!editorNote) return;
-    if (!editorNote.featureImage && !editorNote.noAutoCover) {
-      var assets = editorNote.assets || [];
-      for (var i = 0; i < assets.length; i++) {
-        if (assets[i].kind === 'image' && assets[i].path) { editorNote.featureImage = clone(assets[i]); editorNote.featureAuto = true; break; }
-      }
+    if (editorNote.featureAuto) {
+      editorNote.featureImage = null;
+      editorNote.featureAuto = false;
+      editorNote.noAutoCover = true;
     }
     var hasF = !!(editorNote.featureImage && editorNote.featureImage.path);
     $('#editorFeatureBar').classList.toggle('hidden', !hasF);
     $('#editorFeatureBtn').classList.toggle('active', hasF);
-    if (hasF) { $('#editorFeaturePreview').src = attachmentUrl(editorNote.featureImage); $('#editorFeatureBadge').textContent = editorNote.featureAuto ? 'Auto Cover (1st Image)' : 'Custom Cover'; }
+    if (hasF) { $('#editorFeaturePreview').src = attachmentUrl(editorNote.featureImage); $('#editorFeatureBadge').textContent = 'Custom Cover'; }
   }
 
   function updateEditorFolderButton() {
@@ -7568,7 +7754,7 @@
       folderId: folderId || null, subSectionId: initSub, originSection: initSec,
       kind: defaultKind || (view === 'articles' ? 'article' : 'note'),
       isDraft: false, locked: false, pinned: (view === 'pinned'), pinnedNotif: false, notifSticky: true, pinOrder: (view === 'pinned' ? nextPinOrder() : 999),
-      assignedNumber: null, category: initCat, tags: initTag, featureImage: null, featureAuto: false, noAutoCover: false,
+      assignedNumber: null, category: initCat, tags: initTag, featureImage: null, featureAuto: false, noAutoCover: true,
       archived: false, hidden: false, isPrivate: privDefault, trashedAt: null,
       expiresAt: null, expireAction: 'archive', expireFolderId: null, ambience: null, assets: []
     };
@@ -7661,7 +7847,7 @@
     editorNote.isPrivate = newPriv; if (editorNote.isPrivate) editorNote.pinnedNotif = false;
     editorNote.category = $('#editorCategory').value.trim(); editorNote.tags = $('#editorTags').value.trim();
     editorNote.updatedAt = now();
-    if (!editorNote.featureImage && !editorNote.noAutoCover) syncEditorFeatureBar();
+    syncEditorFeatureBar();
 
     var targetBucket = getItemBucket(editorNote, 'note'), idx = -1;
     for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === editorNote.id) { idx = i; break; }
@@ -8079,11 +8265,11 @@
       onReopen: function () { openFolderForm(folder, opts, ref); }
     };
     var coverHtml =
-      '<div class="stealth-block"><div class="split-org-head"><span>FOLDER COVER</span><span>' + (hasCov ? 'SET' : 'NONE') + '</span></div>' +
+      '<div class="stealth-block" style="margin-bottom:0"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_COVER + '<span>Folder Cover</span></span><span>' + (hasCov ? 'SET' : 'NONE') + '</span></div>' +
         (hasCov ? '<img class="dialog-cover-preview" src="' + esc(attachmentUrl(ref.cover)) + '" alt="">' : '') +
-        '<div class="action-hub-grid" style="margin-top:2px">' +
-          '<button class="action-hub-btn' + (hasCov ? '' : ' full-span') + '" id="chooseFolderCover" type="button">' + SVG_COVER + '<span>' + (hasCov ? 'Replace Cover' : 'Add Cover Image') + '</span></button>' +
-          (hasCov ? '<button class="action-hub-btn danger" id="removeFolderCover" type="button">' + SVG_DEL + '<span>Remove Cover</span></button>' : '') +
+        '<div class="five-action-dock" style="margin-bottom:0">' +
+          '<button class="act5-btn" id="chooseFolderCover" type="button">' + SVG_COVER + '<span>' + (hasCov ? 'Replace Cover' : 'Add Cover Image') + '</span></button>' +
+          (hasCov ? '<button class="act5-btn" id="removeFolderCover" type="button">' + SVG_DEL + '<span>Remove Cover</span></button>' : '') +
         '</div>' +
       '</div>';
     var pickerCtrl = null;
@@ -8091,19 +8277,19 @@
       icon: '&#9635;', eyebrow: isEdit ? 'EDIT FOLDER' : (initParent ? 'NEW SUBFOLDER' : 'NEW FOLDER'), title: isEdit ? 'Edit Folder' : (initParent ? 'New Subfolder' : t('newFolder')),
       wide: true,
       body: '<div class="compact-form">' +
-            '<div class="stealth-block"><div class="split-org-head"><span>FOLDER DETAILS</span><span>NAME &amp; INFO</span></div>' +
+            '<div class="stealth-block"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_FOLDER + '<span>Folder Details</span></span><span>INFO</span></div>' +
               '<input class="dialog-input" id="folderNameInput" maxlength="80" placeholder="Folder name" value="' + esc(ref.name || '') + '">' +
-              '<input class="dialog-input" id="folderDescInput" maxlength="120" style="margin-bottom:0" placeholder="Short description (shown on folder card)" value="' + esc(ref.description || '') + '">' +
+              '<input class="dialog-input" id="folderDescInput" maxlength="120" style="margin-bottom:0" placeholder="Short description" value="' + esc(ref.description || '') + '">' +
             '</div>' +
             buildSplitOrgHtml(orgCfg) +
-            '<div class="stealth-block"><div class="split-org-head"><span>CATEGORY, TAGS &amp; ORDER</span><span>OPTIONAL</span></div>' +
+            '<div class="stealth-block"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_TAG + '<span>Category, Tags &amp; Count</span></span><span>OPTIONAL</span></div>' +
               '<div class="row-2"><input class="dialog-input" id="folderCatInput" maxlength="32" placeholder="Category" value="' + esc(ref.category || '') + '">' +
-              '<input class="dialog-input" id="folderTagsInput" maxlength="80" placeholder="Tags (a, b)" value="' + esc(ref.tags || '') + '"></div>' +
-              '<input class="dialog-input" id="folderAssignInput" type="number" min="1" style="margin-bottom:0" placeholder="Assigned # Count (optional)" value="' + esc(ref.assignedNumber ? ref.assignedNumber : '') + '">' +
+              '<input class="dialog-input" id="folderTagsInput" maxlength="80" placeholder="Tags" value="' + esc(ref.tags || '') + '"></div>' +
+              '<input class="dialog-input" id="folderAssignInput" type="number" min="1" style="margin-bottom:0" placeholder="Assigned # Count" value="' + esc(ref.assignedNumber ? ref.assignedNumber : '') + '">' +
             '</div>' +
             (isEdit ? '<p class="dialog-copy">Created: ' + esc(formatDateTimeSec(folder.createdAt)) + '</p>' : '') + coverHtml +
             '</div>',
-      actions: [{ label: 'Cancel', onClick: function () { pendingFolderDraft = null; closeDialog(); } }, { label: isEdit ? 'Save' : 'Create', primary: true, onClick: function () {
+      actions: [{ label: 'Cancel', onClick: function () { pendingFolderDraft = null; closeDialog(); } }, { label: 'Done', primary: true, onClick: function () {
         var name = $('#folderNameInput').value.trim(); if (!name) { showToast('Enter a folder name.'); return; }
         var pRes = pickerCtrl.getResult();
         var ts = now(), numV = parseInt($('#folderAssignInput').value, 10), pinDefault = !!(ref.pinned || (opts && opts.pinned));

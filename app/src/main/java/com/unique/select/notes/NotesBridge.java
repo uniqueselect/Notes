@@ -140,7 +140,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.9.0")
+                    .put("versionName", "2.9.1")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -200,6 +200,13 @@ public final class NotesBridge {
     @JavascriptInterface
     public String getNotifTargetsJson() {
         return NoteNotificationHelper.getNotifTargets(activity).toString();
+    }
+
+    @JavascriptInterface
+    public void setNotifTargetsJson(final String jsonStr) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { NoteNotificationHelper.setNotifTargetsJson(activity, jsonStr); }
+        });
     }
 
     @JavascriptInterface

@@ -18,13 +18,19 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Single-Tile Progressive Notification Capture + Pinned Notes + Exact Reminders (API 19-37).
- * Notification Capture uses ONE notification tile (ID 4101) with 4 stages of <=3 SystemUI actions:
- *   Stage 1: Title | Content | Type (Note / Article / File)
- *   Stage 2: Subsection | Folder | Category
- *   Stage 3: Tags | Set Target | Reset
- *   Stage 4: Done (only 1 button; saves accumulated fields & returns to Stage 1)
- * Zero data is saved until Done is used; Reset discards draft inputs cleanly back to Stage 1.
+ * Single-Tile Step-by-Step Notification Capture + Pinned Notes + Exact Reminders (API 19-37).
+ * Uses ONE notification tile (ID 4101) across 7 progressive stages, each offering strictly:
+ *   Stage 1: Title      | Reset | Done
+ *   Stage 2: Content    | Reset | Done
+ *   Stage 3: Type       | Reset | Done   (Note / Article / File, optional Standard/Private)
+ *   Stage 4: Subsection | Reset | Done
+ *   Stage 5: Folder     | Reset | Done
+ *   Stage 6: Category   | Reset | Done
+ *   Stage 7: Tags       | Reset | Done
+ * Any entered input immediately stays synced in app Drafts until Done is clicked.
+ * Tapping Done at ANY stage saves the item permanently and resets back to Stage 1.
+ * Reset discards the un-saved draft and returns to Stage 1.
+ * Notification Tile Targets are configured separately in Settings -> Notification Tile Targets.
  */
 final class NoteNotificationHelper {
     static final String CHANNEL_QUICK = "usn_quick_capture_v2";
@@ -38,12 +44,9 @@ final class NoteNotificationHelper {
     static final String ACTION_STAGE_FOLDER = "com.unique.select.notes.STAGE_FOLDER";
     static final String ACTION_STAGE_CAT = "com.unique.select.notes.STAGE_CAT";
     static final String ACTION_STAGE_TAGS = "com.unique.select.notes.STAGE_TAGS";
-    static final String ACTION_STAGE_SET_TARGET = "com.unique.select.notes.STAGE_SET_TARGET";
     static final String ACTION_STAGE_RESET = "com.unique.select.notes.STAGE_RESET";
     static final String ACTION_STAGE_DONE = "com.unique.select.notes.STAGE_DONE";
 
-    static final String ACTION_CYCLE_TYPE = "com.unique.select.notes.CYCLE_TYPE";
-    static final String ACTION_TOGGLE_TARGET = "com.unique.select.notes.TOGGLE_TARGET";
     static final String ACTION_REPOST_QUICK = "com.unique.select.notes.REPOST_QUICK";
     static final String ACTION_UNPIN_NOTE = "com.unique.select.notes.UNPIN_NOTE_NOTIF";
     static final String ACTION_COPY_TEXT = "com.unique.select.notes.COPY_NOTIF_TEXT";
@@ -64,23 +67,21 @@ final class NoteNotificationHelper {
     static final String KEY_USER_QUICK_PREF = "user_quick_pref";
     static final String KEY_STEALTH_SUPPRESSED = "stealth_suppressed";
 
-    // Current tile draft keys (never persisted into app items until Done is tapped)
-    static final String KEY_STAGE = "tile_stage"; // 1, 2, 3, 4
-    static final String KEY_MASK_1 = "tile_mask_1"; // 1=Title, 2=Content, 4=Type -> 7 advances to 2
-    static final String KEY_MASK_2 = "tile_mask_2"; // 1=Subsection, 2=Folder, 4=Category -> 7 advances to 3
-    static final String KEY_MASK_3 = "tile_mask_3"; // 1=Tags, 2=SetTarget -> 3 advances to 4
+    static final String KEY_STAGE = "tile_stage"; // 1..7
+    static final String KEY_DRAFT_SESSION_ID = "tile_draft_sid";
+    static final String KEY_DRAFT_SESSION_TS = "tile_draft_ts";
     static final String KEY_DRAFT_TITLE = "tile_title";
     static final String KEY_DRAFT_BODY = "tile_body";
-    static final String KEY_DRAFT_KIND = "tile_kind"; // note | article | file
-    static final String KEY_DRAFT_PRIVATE = "tile_private";
+    static final String KEY_DRAFT_KIND = "tile_kind"; // "" (inherit target) | note | article | file
+    static final String KEY_DRAFT_PRIV_STR = "tile_private_str"; // "" (inherit target) | true | false
     static final String KEY_DRAFT_SUB = "tile_sub";
     static final String KEY_DRAFT_FOLDER = "tile_folder";
     static final String KEY_DRAFT_CAT = "tile_cat";
     static final String KEY_DRAFT_TAGS = "tile_tags";
 
-    // Persistent pinned target keys (retained until cleared)
-    static final String KEY_LAST_SAVED_TITLE = "last_saved_title";
-    static final String KEY_LAST_SAVED_BODY = "last_saved_body";
+    // Persistent Settings -> Notification Tile Targets
+    static final String KEY_TARGET_KIND = "target_kind";
+    static final String KEY_TARGET_PRIVATE = "target_private";
     static final String KEY_TARGET_FOLDER_ID = "target_folder_id";
     static final String KEY_TARGET_FOLDER_NAME = "target_folder_name";
     static final String KEY_TARGET_SUBSEC_ID = "target_subsec_id";
@@ -129,21 +130,29 @@ final class NoteNotificationHelper {
         }
     }
 
-    static void setNotifTargets(Context context, String folderId, String folderName,
-                                String subSecId, String subSecName, String cat, String tag) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY_TARGET_FOLDER_ID, folderId == null ? "" : folderId.trim())
-                .putString(KEY_TARGET_FOLDER_NAME, folderName == null ? "" : folderName.trim())
-                .putString(KEY_TARGET_SUBSEC_ID, subSecId == null ? "" : subSecId.trim())
-                .putString(KEY_TARGET_SUBSEC_NAME, subSecName == null ? "" : subSecName.trim())
-                .putString(KEY_TARGET_CAT, cat == null ? "" : cat.trim())
-                .putString(KEY_TARGET_TAG, tag == null ? "" : tag.trim())
-                .apply();
+    static void setNotifTargetsJson(Context context, String jsonStr) {
+        try {
+            JSONObject obj = new JSONObject(jsonStr == null ? "{}" : jsonStr);
+            String k = obj.optString("kind", "note");
+            if (!"article".equals(k) && !"file".equals(k)) k = "note";
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_TARGET_KIND, k)
+                    .putBoolean(KEY_TARGET_PRIVATE, obj.optBoolean("isPrivate", false))
+                    .putString(KEY_TARGET_FOLDER_ID, obj.optString("folderId", "").trim())
+                    .putString(KEY_TARGET_FOLDER_NAME, obj.optString("folderName", "").trim())
+                    .putString(KEY_TARGET_SUBSEC_ID, obj.optString("subSectionId", "").trim())
+                    .putString(KEY_TARGET_SUBSEC_NAME, obj.optString("subSectionName", "").trim())
+                    .putString(KEY_TARGET_CAT, obj.optString("category", "").trim())
+                    .putString(KEY_TARGET_TAG, obj.optString("tag", "").trim())
+                    .apply();
+        } catch (Exception ignored) { }
         refreshAllCaptureSurfaces(context);
     }
 
     static void clearNotifTargets(Context context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_TARGET_KIND)
+                .remove(KEY_TARGET_PRIVATE)
                 .remove(KEY_TARGET_FOLDER_ID)
                 .remove(KEY_TARGET_FOLDER_NAME)
                 .remove(KEY_TARGET_SUBSEC_ID)
@@ -158,15 +167,14 @@ final class NoteNotificationHelper {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         JSONObject o = new JSONObject();
         try {
-            o.put("title", p.getString(KEY_DRAFT_TITLE, ""));
+            o.put("kind", p.getString(KEY_TARGET_KIND, "note"));
+            o.put("isPrivate", p.getBoolean(KEY_TARGET_PRIVATE, false));
             o.put("folderId", p.getString(KEY_TARGET_FOLDER_ID, ""));
             o.put("folderName", p.getString(KEY_TARGET_FOLDER_NAME, ""));
             o.put("subSectionId", p.getString(KEY_TARGET_SUBSEC_ID, ""));
             o.put("subSectionName", p.getString(KEY_TARGET_SUBSEC_NAME, ""));
             o.put("category", p.getString(KEY_TARGET_CAT, ""));
             o.put("tag", p.getString(KEY_TARGET_TAG, ""));
-            o.put("lastTitle", p.getString(KEY_LAST_SAVED_TITLE, ""));
-            o.put("lastBody", p.getString(KEY_LAST_SAVED_BODY, ""));
         } catch (Exception ignored) { }
         return o;
     }
@@ -176,21 +184,26 @@ final class NoteNotificationHelper {
         JSONObject o = new JSONObject();
         try {
             int stage = p.getInt(KEY_STAGE, 1);
-            if (stage < 1 || stage > 4) stage = 1;
-            String kind = p.getString(KEY_DRAFT_KIND, "note");
-            if (!"article".equals(kind) && !"file".equals(kind)) kind = "note";
+            if (stage < 1 || stage > 7) stage = 1;
+            String dKind = p.getString(KEY_DRAFT_KIND, "");
+            if (dKind.isEmpty()) dKind = p.getString(KEY_TARGET_KIND, "note");
+            if (!"article".equals(dKind) && !"file".equals(dKind)) dKind = "note";
+
+            String dPrivStr = p.getString(KEY_DRAFT_PRIV_STR, "");
+            boolean isPriv = dPrivStr.isEmpty() ? p.getBoolean(KEY_TARGET_PRIVATE, false) : "true".equals(dPrivStr);
+
             o.put("stage", stage);
-            o.put("mask1", p.getInt(KEY_MASK_1, 0));
-            o.put("mask2", p.getInt(KEY_MASK_2, 0));
-            o.put("mask3", p.getInt(KEY_MASK_3, 0));
+            o.put("draftId", p.getString(KEY_DRAFT_SESSION_ID, ""));
             o.put("title", p.getString(KEY_DRAFT_TITLE, ""));
             o.put("body", p.getString(KEY_DRAFT_BODY, ""));
-            o.put("kind", kind);
-            o.put("isPrivate", p.getBoolean(KEY_DRAFT_PRIVATE, false));
+            o.put("kind", dKind);
+            o.put("isPrivate", isPriv);
             o.put("sub", p.getString(KEY_DRAFT_SUB, ""));
             o.put("folder", p.getString(KEY_DRAFT_FOLDER, ""));
             o.put("cat", p.getString(KEY_DRAFT_CAT, ""));
             o.put("tags", p.getString(KEY_DRAFT_TAGS, ""));
+            o.put("targetKind", p.getString(KEY_TARGET_KIND, "note"));
+            o.put("targetPrivate", p.getBoolean(KEY_TARGET_PRIVATE, false));
             o.put("targetFolderId", p.getString(KEY_TARGET_FOLDER_ID, ""));
             o.put("targetFolder", p.getString(KEY_TARGET_FOLDER_NAME, ""));
             o.put("targetSubId", p.getString(KEY_TARGET_SUBSEC_ID, ""));
@@ -201,24 +214,22 @@ final class NoteNotificationHelper {
         return o;
     }
 
-    static boolean hasPinnedTarget(SharedPreferences p) {
-        return !p.getString(KEY_TARGET_FOLDER_NAME, "").isEmpty()
-                || !p.getString(KEY_TARGET_FOLDER_ID, "").isEmpty()
-                || !p.getString(KEY_TARGET_SUBSEC_NAME, "").isEmpty()
-                || !p.getString(KEY_TARGET_SUBSEC_ID, "").isEmpty()
-                || !p.getString(KEY_TARGET_CAT, "").isEmpty()
-                || !p.getString(KEY_TARGET_TAG, "").isEmpty();
-    }
-
     static String formatTargetSummary(SharedPreferences p) {
         StringBuilder sb = new StringBuilder();
+        String tk = p.getString(KEY_TARGET_KIND, "note");
+        boolean tp = p.getBoolean(KEY_TARGET_PRIVATE, false);
         String fn = p.getString(KEY_TARGET_FOLDER_NAME, "");
         String sn = p.getString(KEY_TARGET_SUBSEC_NAME, "");
         String ct = p.getString(KEY_TARGET_CAT, "");
         String tg = p.getString(KEY_TARGET_TAG, "");
-        if (!fn.isEmpty()) sb.append("Folder: ").append(fn);
-        if (!sn.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Subsection: ").append(sn); }
-        if (!ct.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Category: ").append(ct); }
+        if (tp) sb.append("Private");
+        if (!"note".equals(tk)) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append("article".equals(tk) ? "Article" : "File");
+        }
+        if (!sn.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Sub: ").append(sn); }
+        if (!fn.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Folder: ").append(fn); }
+        if (!ct.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Cat: ").append(ct); }
         if (!tg.isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append("Tags: ").append(tg); }
         return sb.toString();
     }
@@ -236,220 +247,119 @@ final class NoteNotificationHelper {
         return fallback;
     }
 
-    // ---- 4-Stage Notification Tile Input Handlers ----
+    // ---- 7-Stage Step-by-Step Handlers ([Field] | Reset | Done) ----
 
-    static void submitTitle(Context context, String val, boolean advanceIfAllDone) {
+    static void submitTitle(Context context, String val) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
         if (!isSkipToken(v)) ed.putString(KEY_DRAFT_TITLE, v);
-        int m1 = p.getInt(KEY_MASK_1, 0) | 1;
-        ed.putInt(KEY_MASK_1, m1);
-        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 1 && (m1 & 7) == 7) ed.putInt(KEY_STAGE, 2);
+        ed.putInt(KEY_STAGE, 2);
         ed.apply();
+        syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
 
-    static void submitContent(Context context, String val, boolean append, boolean advanceIfAllDone) {
+    static void submitContent(Context context, String val) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
         if (!isSkipToken(v)) {
-            if (append) {
-                String prev = p.getString(KEY_DRAFT_BODY, "").trim();
-                v = (!prev.isEmpty() && !v.isEmpty()) ? (prev + "\n\n" + v) : (v.isEmpty() ? prev : v);
-            }
-            ed.putString(KEY_DRAFT_BODY, v);
+            String prev = p.getString(KEY_DRAFT_BODY, "").trim();
+            String next = (!prev.isEmpty() && !v.isEmpty()) ? (prev + "\n\n" + v) : (v.isEmpty() ? prev : v);
+            ed.putString(KEY_DRAFT_BODY, next);
         }
-        int m1 = p.getInt(KEY_MASK_1, 0) | 2;
-        ed.putInt(KEY_MASK_1, m1);
-        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 1 && (m1 & 7) == 7) ed.putInt(KEY_STAGE, 2);
+        ed.putInt(KEY_STAGE, 3);
         ed.apply();
+        syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
 
-    static void submitType(Context context, String rawType, boolean advanceIfAllDone) {
+    static void submitType(Context context, String rawType) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String v = rawType == null ? "" : rawType.trim();
         SharedPreferences.Editor ed = p.edit();
-        String cur = p.getString(KEY_DRAFT_KIND, "note");
-        if (!isSkipToken(v)) {
+        if (!isSkipToken(v) && !v.isEmpty()) {
             String low = v.toLowerCase();
-            if (low.contains("private")) ed.putBoolean(KEY_DRAFT_PRIVATE, true);
-            else if (low.contains("standard")) ed.putBoolean(KEY_DRAFT_PRIVATE, false);
-            ed.putString(KEY_DRAFT_KIND, parseKindToken(v, cur));
+            if (low.contains("private")) ed.putString(KEY_DRAFT_PRIV_STR, "true");
+            else if (low.contains("standard")) ed.putString(KEY_DRAFT_PRIV_STR, "false");
+            String fallback = p.getString(KEY_DRAFT_KIND, "");
+            if (fallback.isEmpty()) fallback = p.getString(KEY_TARGET_KIND, "note");
+            ed.putString(KEY_DRAFT_KIND, parseKindToken(v, fallback));
         }
-        int m1 = p.getInt(KEY_MASK_1, 0) | 4;
-        ed.putInt(KEY_MASK_1, m1);
-        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 1 && (m1 & 7) == 7) ed.putInt(KEY_STAGE, 2);
+        ed.putInt(KEY_STAGE, 4);
         ed.apply();
+        syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
 
-    static void submitSubsection(Context context, String val, boolean advanceIfAllDone) {
+    static void submitSubsection(Context context, String val) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_SUB, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_SUB, v);
-        int m2 = p.getInt(KEY_MASK_2, 0) | 1;
-        ed.putInt(KEY_MASK_2, m2);
-        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 2 && (m2 & 7) == 7) ed.putInt(KEY_STAGE, 3);
+        ed.putInt(KEY_STAGE, 5);
         ed.apply();
+        syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
 
-    static void submitFolder(Context context, String val, boolean advanceIfAllDone) {
+    static void submitFolder(Context context, String val) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_FOLDER, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_FOLDER, v);
-        int m2 = p.getInt(KEY_MASK_2, 0) | 2;
-        ed.putInt(KEY_MASK_2, m2);
-        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 2 && (m2 & 7) == 7) ed.putInt(KEY_STAGE, 3);
+        ed.putInt(KEY_STAGE, 6);
         ed.apply();
+        syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
 
-    static void submitCategory(Context context, String val, boolean advanceIfAllDone) {
+    static void submitCategory(Context context, String val) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_CAT, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_CAT, v);
-        int m2 = p.getInt(KEY_MASK_2, 0) | 4;
-        ed.putInt(KEY_MASK_2, m2);
-        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 2 && (m2 & 7) == 7) ed.putInt(KEY_STAGE, 3);
+        ed.putInt(KEY_STAGE, 7);
         ed.apply();
+        syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
 
-    static void submitTags(Context context, String val, boolean advanceIfAllDone) {
+    static void submitTags(Context context, String val) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_TAGS, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_TAGS, v);
-        int m3 = p.getInt(KEY_MASK_3, 0) | 1;
-        ed.putInt(KEY_MASK_3, m3);
-        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 3 && (m3 & 3) == 3) ed.putInt(KEY_STAGE, 4);
+        ed.putInt(KEY_STAGE, 7);
         ed.apply();
+        syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
 
-    static String submitSetTarget(Context context, String rawCommand, boolean advanceIfAllDone) {
-        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String cmd = rawCommand == null ? "" : rawCommand.trim().toLowerCase();
-        String msg;
-        SharedPreferences.Editor ed = p.edit();
-        if ("clear".equals(cmd)) {
-            ed.remove(KEY_TARGET_FOLDER_ID).remove(KEY_TARGET_FOLDER_NAME)
-                    .remove(KEY_TARGET_SUBSEC_ID).remove(KEY_TARGET_SUBSEC_NAME)
-                    .remove(KEY_TARGET_CAT).remove(KEY_TARGET_TAG);
-            msg = "Cleared persistent target.";
-        } else if ("no".equals(cmd) || isSkipToken(cmd)) {
-            msg = "Keeping current target.";
-        } else {
-            String sFol = p.getString(KEY_DRAFT_FOLDER, "").trim();
-            String sSub = p.getString(KEY_DRAFT_SUB, "").trim();
-            String sCat = p.getString(KEY_DRAFT_CAT, "").trim();
-            String sTag = p.getString(KEY_DRAFT_TAGS, "").trim();
-            if (!sFol.isEmpty() || !sSub.isEmpty() || !sCat.isEmpty() || !sTag.isEmpty()) {
-                ed.putString(KEY_TARGET_FOLDER_ID, "").putString(KEY_TARGET_FOLDER_NAME, sFol)
-                        .putString(KEY_TARGET_SUBSEC_ID, "").putString(KEY_TARGET_SUBSEC_NAME, sSub)
-                        .putString(KEY_TARGET_CAT, sCat).putString(KEY_TARGET_TAG, sTag);
-                msg = "Target saved.";
-            } else {
-                msg = "Current target kept.";
-            }
-        }
-        int m3 = p.getInt(KEY_MASK_3, 0) | 2;
-        ed.putInt(KEY_MASK_3, m3);
-        if (advanceIfAllDone && p.getInt(KEY_STAGE, 1) == 3 && (m3 & 3) == 3) ed.putInt(KEY_STAGE, 4);
-        ed.apply();
-        refreshAllCaptureSurfaces(context);
-        return msg;
+    private static boolean hasAnyDraftContent(SharedPreferences p) {
+        return !p.getString(KEY_DRAFT_TITLE, "").trim().isEmpty()
+                || !p.getString(KEY_DRAFT_BODY, "").trim().isEmpty()
+                || !p.getString(KEY_DRAFT_SUB, "").trim().isEmpty()
+                || !p.getString(KEY_DRAFT_FOLDER, "").trim().isEmpty()
+                || !p.getString(KEY_DRAFT_CAT, "").trim().isEmpty()
+                || !p.getString(KEY_DRAFT_TAGS, "").trim().isEmpty();
     }
 
-    static void updateFullWidgetDraft(Context context, String title, String body, String kind, boolean isPriv,
-                                      String sub, String folder, String cat, String tags) {
-        String k = ("article".equals(kind) || "file".equals(kind)) ? kind : "note";
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY_DRAFT_TITLE, title == null ? "" : title.trim())
-                .putString(KEY_DRAFT_BODY, body == null ? "" : body.trim())
-                .putString(KEY_DRAFT_KIND, k)
-                .putBoolean(KEY_DRAFT_PRIVATE, isPriv)
-                .putString(KEY_DRAFT_SUB, sub == null ? "" : sub.trim())
-                .putString(KEY_DRAFT_FOLDER, folder == null ? "" : folder.trim())
-                .putString(KEY_DRAFT_CAT, cat == null ? "" : cat.trim())
-                .putString(KEY_DRAFT_TAGS, tags == null ? "" : tags.trim())
-                .apply();
-        refreshAllCaptureSurfaces(context);
-    }
-
-    static String cycleDraftKind(Context context) {
-        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String cur = p.getString(KEY_DRAFT_KIND, "note");
-        String next = "note".equals(cur) ? "article" : ("article".equals(cur) ? "file" : "note");
-        int m1 = p.getInt(KEY_MASK_1, 0) | 4;
-        SharedPreferences.Editor ed = p.edit().putString(KEY_DRAFT_KIND, next).putInt(KEY_MASK_1, m1);
-        if (p.getInt(KEY_STAGE, 1) == 1 && (m1 & 7) == 7) ed.putInt(KEY_STAGE, 2);
-        ed.apply();
-        refreshAllCaptureSurfaces(context);
-        return next;
-    }
-
-    static String togglePinOrClearTarget(Context context) {
-        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String sFol = p.getString(KEY_DRAFT_FOLDER, "").trim();
-        String sSub = p.getString(KEY_DRAFT_SUB, "").trim();
-        String sCat = p.getString(KEY_DRAFT_CAT, "").trim();
-        String sTag = p.getString(KEY_DRAFT_TAGS, "").trim();
-        if (!sFol.isEmpty() || !sSub.isEmpty() || !sCat.isEmpty() || !sTag.isEmpty()) {
-            p.edit().putString(KEY_TARGET_FOLDER_ID, "").putString(KEY_TARGET_FOLDER_NAME, sFol)
-                    .putString(KEY_TARGET_SUBSEC_ID, "").putString(KEY_TARGET_SUBSEC_NAME, sSub)
-                    .putString(KEY_TARGET_CAT, sCat).putString(KEY_TARGET_TAG, sTag)
-                    .apply();
-            refreshAllCaptureSurfaces(context);
-            return "Target saved: " + formatTargetSummary(p);
-        }
-        if (hasPinnedTarget(p)) {
-            clearNotifTargets(context);
-            return "Cleared targets.";
-        }
-        return "Enter Folder, Subsection, Category, or Tags first to set target.";
-    }
-
-    static void resetAllCaptureInputs(Context context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putInt(KEY_STAGE, 1)
-                .putInt(KEY_MASK_1, 0)
-                .putInt(KEY_MASK_2, 0)
-                .putInt(KEY_MASK_3, 0)
-                .putString(KEY_DRAFT_TITLE, "")
-                .putString(KEY_DRAFT_BODY, "")
-                .putString(KEY_DRAFT_KIND, "note")
-                .putBoolean(KEY_DRAFT_PRIVATE, false)
-                .putString(KEY_DRAFT_SUB, "")
-                .putString(KEY_DRAFT_FOLDER, "")
-                .putString(KEY_DRAFT_CAT, "")
-                .putString(KEY_DRAFT_TAGS, "")
-                .apply();
-        refreshAllCaptureSurfaces(context);
-    }
-
-    static String commitAndResetToStart(Context context) {
-        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    private static JSONObject buildResolvedPayload(SharedPreferences p, String opName, String draftId, long createdAt) throws Exception {
         String title = p.getString(KEY_DRAFT_TITLE, "").trim();
         String body = p.getString(KEY_DRAFT_BODY, "").trim();
-        if (title.isEmpty() && body.isEmpty()) {
-            resetAllCaptureInputs(context);
-            return null;
-        }
-        String kind = p.getString(KEY_DRAFT_KIND, "note");
+
+        String dKind = p.getString(KEY_DRAFT_KIND, "");
+        String kind = dKind.isEmpty() ? p.getString(KEY_TARGET_KIND, "note") : dKind;
         if (!"article".equals(kind) && !"file".equals(kind)) kind = "note";
-        boolean isPriv = p.getBoolean(KEY_DRAFT_PRIVATE, false);
+
+        String dPrivStr = p.getString(KEY_DRAFT_PRIV_STR, "");
+        boolean isPriv = dPrivStr.isEmpty() ? p.getBoolean(KEY_TARGET_PRIVATE, false) : "true".equals(dPrivStr);
 
         String sFol = p.getString(KEY_DRAFT_FOLDER, "").trim();
         String sSub = p.getString(KEY_DRAFT_SUB, "").trim();
@@ -463,37 +373,120 @@ final class NoteNotificationHelper {
         String cat = sCat.isEmpty() ? p.getString(KEY_TARGET_CAT, "") : sCat;
         String tag = sTag.isEmpty() ? p.getString(KEY_TARGET_TAG, "") : sTag;
 
-        if (title.isEmpty()) {
-            int nl = body.indexOf('\n');
-            title = nl > 0 ? body.substring(0, Math.min(nl, 60)).trim() : (body.length() > 40 ? body.substring(0, 40).trim() : body);
+        if ("commit".equals(opName) && title.isEmpty()) {
+            if (!body.isEmpty()) {
+                int nl = body.indexOf('\n');
+                title = nl > 0 ? body.substring(0, Math.min(nl, 60)).trim() : (body.length() > 40 ? body.substring(0, 40).trim() : body);
+            } else {
+                title = !cat.isEmpty() ? cat : (!folNm.isEmpty() ? folNm : (!subNm.isEmpty() ? subNm : "Untitled"));
+            }
         }
 
+        return new JSONObject()
+                .put("op", opName)
+                .put("draftId", draftId)
+                .put("title", title)
+                .put("body", body)
+                .put("kind", kind)
+                .put("isPrivate", isPriv)
+                .put("folderId", folId)
+                .put("folderName", folNm)
+                .put("subSectionId", subId)
+                .put("subSectionName", subNm)
+                .put("category", cat)
+                .put("tags", tag)
+                .put("createdAt", createdAt)
+                .put("updatedAt", System.currentTimeMillis());
+    }
+
+    private static void upsertPendingQueue(SharedPreferences p, String draftId, JSONObject entry) {
         try {
-            JSONArray arr = new JSONArray(p.getString(KEY_PENDING_NOTES, "[]"));
-            JSONObject obj = new JSONObject()
-                    .put("title", title)
-                    .put("body", body)
-                    .put("kind", kind)
-                    .put("isPrivate", isPriv)
-                    .put("folderId", folId)
-                    .put("folderName", folNm)
-                    .put("subSectionId", subId)
-                    .put("subSectionName", subNm)
-                    .put("category", cat)
-                    .put("tags", tag)
-                    .put("createdAt", System.currentTimeMillis());
-            arr.put(obj);
-            p.edit()
-                    .putString(KEY_PENDING_NOTES, arr.toString())
-                    .putString(KEY_LAST_SAVED_TITLE, title)
-                    .putString(KEY_LAST_SAVED_BODY, body)
-                    .apply();
+            JSONArray prev = new JSONArray(p.getString(KEY_PENDING_NOTES, "[]"));
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < prev.length(); i++) {
+                JSONObject item = prev.optJSONObject(i);
+                if (item == null) continue;
+                if (draftId != null && !draftId.isEmpty() && draftId.equals(item.optString("draftId", ""))) {
+                    continue; // coalesce draft updates/commits cleanly for the same capture draft
+                }
+                next.put(item);
+            }
+            if (entry != null) next.put(entry);
+            p.edit().putString(KEY_PENDING_NOTES, next.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private static void syncInProgressDraftToApp(Context context) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!hasAnyDraftContent(p)) return;
+        String sid = p.getString(KEY_DRAFT_SESSION_ID, "");
+        long ts = p.getLong(KEY_DRAFT_SESSION_TS, 0L);
+        if (sid.isEmpty()) {
+            long nowMs = System.currentTimeMillis();
+            sid = "tile_draft_" + nowMs;
+            ts = nowMs;
+            p.edit().putString(KEY_DRAFT_SESSION_ID, sid).putLong(KEY_DRAFT_SESSION_TS, ts).apply();
+        }
+        try {
+            JSONObject obj = buildResolvedPayload(p, "upsert_draft", sid, ts);
+            upsertPendingQueue(p, sid, obj);
+            MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
+        } catch (Exception ignored) { }
+    }
+
+    static void resetAllCaptureInputs(Context context) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String sid = p.getString(KEY_DRAFT_SESSION_ID, "");
+        if (!sid.isEmpty()) {
+            try {
+                JSONObject del = new JSONObject().put("op", "discard_draft").put("draftId", sid);
+                upsertPendingQueue(p, sid, del);
+                MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
+            } catch (Exception ignored) { }
+        }
+        clearStagedFieldsOnly(p);
+        refreshAllCaptureSurfaces(context);
+    }
+
+    private static void clearStagedFieldsOnly(SharedPreferences p) {
+        p.edit()
+                .putInt(KEY_STAGE, 1)
+                .putString(KEY_DRAFT_SESSION_ID, "")
+                .putLong(KEY_DRAFT_SESSION_TS, 0L)
+                .putString(KEY_DRAFT_TITLE, "")
+                .putString(KEY_DRAFT_BODY, "")
+                .putString(KEY_DRAFT_KIND, "")
+                .putString(KEY_DRAFT_PRIV_STR, "")
+                .putString(KEY_DRAFT_SUB, "")
+                .putString(KEY_DRAFT_FOLDER, "")
+                .putString(KEY_DRAFT_CAT, "")
+                .putString(KEY_DRAFT_TAGS, "")
+                .apply();
+    }
+
+    static String commitAndResetToStart(Context context) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!hasAnyDraftContent(p)) {
+            clearStagedFieldsOnly(p);
+            refreshAllCaptureSurfaces(context);
+            return null;
+        }
+        String sid = p.getString(KEY_DRAFT_SESSION_ID, "");
+        long ts = p.getLong(KEY_DRAFT_SESSION_TS, System.currentTimeMillis());
+        String savedKind = "note";
+        String savedTitle = "";
+        try {
+            JSONObject obj = buildResolvedPayload(p, "commit", sid, ts);
+            savedKind = obj.optString("kind", "note");
+            savedTitle = obj.optString("title", "");
+            upsertPendingQueue(p, sid, obj);
         } catch (Exception ignored) { }
 
-        resetAllCaptureInputs(context);
+        clearStagedFieldsOnly(p);
+        refreshAllCaptureSurfaces(context);
         MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
-        String kindLabel = "article".equals(kind) ? "Article" : ("file".equals(kind) ? "File" : "Note");
-        return "Saved " + kindLabel + ": " + title;
+        String kindLabel = "article".equals(savedKind) ? "Article" : ("file".equals(savedKind) ? "File" : "Note");
+        return "Saved " + kindLabel + ": " + savedTitle;
     }
 
     static void refreshAllCaptureSurfaces(Context context) {
@@ -507,7 +500,7 @@ final class NoteNotificationHelper {
             if (nm == null) return;
 
             NotificationChannel quick = new NotificationChannel(CHANNEL_QUICK, "Quick Capture", NotificationManager.IMPORTANCE_DEFAULT);
-            quick.setDescription("Step-by-step inline capture for Title, Content, Type, Subsection, Folder, Category, Tags, Targets & Done.");
+            quick.setDescription("Step-by-step capture across Title, Content, Type, Subsection, Folder, Category & Tags.");
             quick.setSound(null, null);
             quick.enableVibration(false);
             quick.setShowBadge(false);
@@ -525,6 +518,42 @@ final class NoteNotificationHelper {
         }
     }
 
+    static String stageFieldLabel(int stage) {
+        switch (stage) {
+            case 2: return "Content";
+            case 3: return "Type";
+            case 4: return "Subsection";
+            case 5: return "Folder";
+            case 6: return "Category";
+            case 7: return "Tags";
+            default: return "Title";
+        }
+    }
+
+    static String stageActionName(int stage) {
+        switch (stage) {
+            case 2: return ACTION_STAGE_CONTENT;
+            case 3: return ACTION_STAGE_TYPE;
+            case 4: return ACTION_STAGE_SUB;
+            case 5: return ACTION_STAGE_FOLDER;
+            case 6: return ACTION_STAGE_CAT;
+            case 7: return ACTION_STAGE_TAGS;
+            default: return ACTION_STAGE_TITLE;
+        }
+    }
+
+    static String stageInputHint(int stage) {
+        switch (stage) {
+            case 2: return "Enter Content (or - to skip)...";
+            case 3: return "Type: Note, Article, or File (- to skip)...";
+            case 4: return "Subsection name or # (- to skip)...";
+            case 5: return "Folder name or # (- to skip)...";
+            case 6: return "Category name (- to skip)...";
+            case 7: return "Tags (a, b) or - to skip...";
+            default: return "Enter Title (or - to skip)...";
+        }
+    }
+
     @SuppressWarnings("deprecation")
     static void showQuickCapture(Context context) {
         if (!isQuickEnabled(context) || NotesStealthManager.isWidgetsSuppressed(context)) {
@@ -534,18 +563,16 @@ final class NoteNotificationHelper {
         ensureChannels(context);
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        nm.cancel(ID_LEGACY_CTRL); // Strictly 1 single notification tile!
+        nm.cancel(ID_LEGACY_CTRL);
 
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         int stage = prefs.getInt(KEY_STAGE, 1);
-        if (stage < 1 || stage > 4) stage = 1;
-        int m1 = prefs.getInt(KEY_MASK_1, 0);
-        int m2 = prefs.getInt(KEY_MASK_2, 0);
-        int m3 = prefs.getInt(KEY_MASK_3, 0);
+        if (stage < 1 || stage > 7) stage = 1;
 
         String dTitle = prefs.getString(KEY_DRAFT_TITLE, "");
         String dBody = prefs.getString(KEY_DRAFT_BODY, "");
-        String dKind = prefs.getString(KEY_DRAFT_KIND, "note");
+        String dKindRaw = prefs.getString(KEY_DRAFT_KIND, "");
+        String dKind = dKindRaw.isEmpty() ? prefs.getString(KEY_TARGET_KIND, "note") : dKindRaw;
         String dSub = prefs.getString(KEY_DRAFT_SUB, "");
         String dFol = prefs.getString(KEY_DRAFT_FOLDER, "");
         String dCat = prefs.getString(KEY_DRAFT_CAT, "");
@@ -553,13 +580,13 @@ final class NoteNotificationHelper {
         String targetStr = formatTargetSummary(prefs);
 
         String typeLabel = "article".equals(dKind) ? "Article" : ("file".equals(dKind) ? "File" : "Note");
+        String curStepLbl = stageFieldLabel(stage);
         String titleBar = !dTitle.isEmpty()
-                ? (dTitle + " · " + typeLabel)
-                : (stage == 4 ? "Ready · Tap Done" : ("Notes · Step " + stage + "/4"));
+                ? (dTitle + " · " + typeLabel + " (" + stage + "/7)")
+                : ("Notes · " + curStepLbl + " (" + stage + "/7)");
 
-        // Minimal, crystal-clear snippet of every recorded input so far
         StringBuilder snippet = new StringBuilder();
-        if (!dTitle.isEmpty() || !dBody.isEmpty() || (m1 & 4) != 0) {
+        if (!dTitle.isEmpty() || !dKindRaw.isEmpty()) {
             snippet.append("Title: ").append(dTitle.isEmpty() ? "-" : dTitle)
                     .append(" · Type: ").append(typeLabel);
         }
@@ -581,7 +608,7 @@ final class NoteNotificationHelper {
             snippet.append("Target: ").append(targetStr);
         }
         if (snippet.length() == 0) {
-            snippet.append("Enter Title, Content & Type inline.");
+            snippet.append("Tap Title to start · Drafted automatically until Done");
         }
         String compactText = snippet.toString().replace("\n", " | ");
 
@@ -608,34 +635,13 @@ final class NoteNotificationHelper {
         }
 
         if (Build.VERSION.SDK_INT >= 20) {
-            if (stage == 1) {
-                addRiAction(b, context, 111, ACTION_STAGE_TITLE,
-                        (m1 & 1) != 0 ? "Title ✓" : "Title", "Enter Title (or - to skip)...");
-                addRiAction(b, context, 112, ACTION_STAGE_CONTENT,
-                        (m1 & 2) != 0 ? "Content ✓" : "Content", "Enter Content (or - to skip)...");
-                addRiAction(b, context, 113, ACTION_STAGE_TYPE,
-                        (m1 & 4) != 0 ? "Type ✓" : "Type", "Type Note, Article, or File...");
-            } else if (stage == 2) {
-                addRiAction(b, context, 121, ACTION_STAGE_SUB,
-                        (m2 & 1) != 0 ? "Subsection ✓" : "Subsection", "Subsection name or # (or - to skip)...");
-                addRiAction(b, context, 122, ACTION_STAGE_FOLDER,
-                        (m2 & 2) != 0 ? "Folder ✓" : "Folder", "Folder name or # (or - to skip)...");
-                addRiAction(b, context, 123, ACTION_STAGE_CAT,
-                        (m2 & 4) != 0 ? "Category ✓" : "Category", "Category name (or - to skip)...");
-            } else if (stage == 3) {
-                addRiAction(b, context, 131, ACTION_STAGE_TAGS,
-                        (m3 & 1) != 0 ? "Tags ✓" : "Tags", "Tags (a, b) or - to skip...");
-                addRiAction(b, context, 132, ACTION_STAGE_SET_TARGET,
-                        (m3 & 2) != 0 ? "Set Target ✓" : "Set Target", "Type yes (pin), no (once), or clear");
-                PendingIntent rstPi = PendingIntent.getBroadcast(context, 133,
-                        new Intent(context, NoteActionReceiver.class).setAction(ACTION_STAGE_RESET), immutableFlags());
-                b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_revert, "Reset", rstPi).build());
-            } else {
-                // Stage 4: ONLY ONE option: Done
-                PendingIntent donePi = PendingIntent.getBroadcast(context, 141,
-                        new Intent(context, NoteActionReceiver.class).setAction(ACTION_STAGE_DONE), immutableFlags());
-                b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_save, "Done", donePi).build());
-            }
+            addRiAction(b, context, 110 + stage, stageActionName(stage), curStepLbl, stageInputHint(stage));
+            PendingIntent rstPi = PendingIntent.getBroadcast(context, 133,
+                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_STAGE_RESET), immutableFlags());
+            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_revert, "Reset", rstPi).build());
+            PendingIntent donePi = PendingIntent.getBroadcast(context, 141,
+                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_STAGE_DONE), immutableFlags());
+            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_save, "Done", donePi).build());
         }
 
         try {

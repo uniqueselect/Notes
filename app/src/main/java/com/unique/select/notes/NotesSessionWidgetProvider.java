@@ -14,13 +14,9 @@ import android.widget.RemoteViews;
 import org.json.JSONObject;
 
 /**
- * Resizable Home Screen Capture Widget mirroring the Notification Tile 4-stage flow:
- * - Stage 1: Title | Content | Type
- * - Stage 2: Subsection | Folder | Category
- * - Stage 3: Tags | Set Target | Reset
- * - Stage 4: Done (only 1 button)
- * Tapping Expand or an input tile opens the full-screen translucent in-place Widget Canvas
- * directly over the Home Screen (zero MainActivity app redirect).
+ * Resizable Home Screen Widget replicating the exact 7-stage Notification Tile flow:
+ *   [Title / Content / Type / Subsection / Folder / Category / Tags] | Reset | Done
+ * Zero floating workspace or extra buttons; Reset and Done run directly via Broadcast.
  */
 public final class NotesSessionWidgetProvider extends AppWidgetProvider {
     @Override
@@ -41,9 +37,7 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
         JSONObject d = NoteNotificationHelper.getDraftState(ctx);
         SharedPreferences prefs = ctx.getSharedPreferences(NoteNotificationHelper.PREFS, Context.MODE_PRIVATE);
         int stage = d.optInt("stage", 1);
-        int m1 = d.optInt("mask1", 0);
-        int m2 = d.optInt("mask2", 0);
-        int m3 = d.optInt("mask3", 0);
+        if (stage < 1 || stage > 7) stage = 1;
 
         String dTitle = d.optString("title", "");
         String dBody = d.optString("body", "");
@@ -55,71 +49,47 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
         String targetStr = NoteNotificationHelper.formatTargetSummary(prefs);
 
         String typeLabel = "article".equals(dKind) ? "Article" : ("file".equals(dKind) ? "File" : "Note");
+        String fieldLabel = NoteNotificationHelper.stageFieldLabel(stage);
         String headText = !dTitle.isEmpty()
-                ? (dTitle + " · Step " + stage + "/4")
-                : (stage == 4 ? "Ready · Tap Done" : ("Notes · Step " + stage + "/4"));
+                ? (dTitle + " · " + typeLabel + " (" + stage + "/7)")
+                : ("Notes · " + fieldLabel + " (" + stage + "/7)");
 
         StringBuilder meta = new StringBuilder();
-        meta.append("Subsection: ").append(dSub.isEmpty() ? "Root" : dSub)
-                .append(" · Folder: ").append(dFol.isEmpty() ? "Root" : dFol);
-        if (!dCat.isEmpty()) meta.append(" · Category: ").append(dCat);
+        meta.append("Type: ").append(typeLabel);
+        if (!dSub.isEmpty()) meta.append(" · Sub: ").append(dSub);
+        if (!dFol.isEmpty()) meta.append(" · Folder: ").append(dFol);
+        if (!dCat.isEmpty()) meta.append(" · Cat: ").append(dCat);
         if (!dTags.isEmpty()) meta.append(" · Tags: ").append(dTags);
 
         String bodyPreview = dBody.isEmpty()
-                ? "Tap any tile below or Expand to write, paste & organize right inside the widget."
+                ? ("Tap " + fieldLabel + " to enter · Auto-drafted until Done")
                 : dBody;
 
         for (int id : ids) {
             Bundle opts = awm.getAppWidgetOptions(id);
             int minH = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150) : 150;
-            boolean compact = minH < 145;
             int bodyMaxLines = minH >= 290 ? 22 : (minH >= 220 ? 12 : (minH >= 165 ? 6 : 2));
 
             RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_session_capture);
             rv.setTextViewText(R.id.widgetHeaderStep, headText);
-            rv.setTextViewText(R.id.widgetBtnCycleType, "Type: " + typeLabel);
-            rv.setTextViewText(R.id.widgetTargetLine, targetStr.isEmpty() ? "Target: Default" : ("Target: " + targetStr));
-            rv.setViewVisibility(R.id.widgetTargetLine, (compact && targetStr.isEmpty()) ? View.GONE : View.VISIBLE);
+
+            if (targetStr.isEmpty()) {
+                rv.setViewVisibility(R.id.widgetTargetLine, View.GONE);
+            } else {
+                rv.setViewVisibility(R.id.widgetTargetLine, View.VISIBLE);
+                rv.setTextViewText(R.id.widgetTargetLine, "Target: " + targetStr);
+            }
 
             rv.setTextViewText(R.id.widgetPreviewTitle, dTitle.isEmpty() ? "Title: -" : dTitle);
             rv.setTextViewText(R.id.widgetPreviewMeta, meta.toString());
             rv.setTextViewText(R.id.widgetPreviewBody, bodyPreview);
             rv.setInt(R.id.widgetPreviewBody, "setMaxLines", bodyMaxLines);
 
-            rv.setOnClickPendingIntent(R.id.widgetBtnCycleType, broadcastPi(ctx, 8201, NoteNotificationHelper.ACTION_CYCLE_TYPE));
-            rv.setOnClickPendingIntent(R.id.widgetBtnExpand, expandPi(ctx, 8202, "full_canvas", minH));
-            rv.setOnClickPendingIntent(R.id.widgetSnippetBox, expandPi(ctx, 8203, "full_canvas", minH));
-
-            if (stage == 4) {
-                rv.setViewVisibility(R.id.widgetThreeTileBar, View.GONE);
-                rv.setViewVisibility(R.id.widgetDoneBar, View.VISIBLE);
-                rv.setOnClickPendingIntent(R.id.widgetSlotDone, broadcastPi(ctx, 8240, NoteNotificationHelper.ACTION_STAGE_DONE));
-            } else {
-                rv.setViewVisibility(R.id.widgetThreeTileBar, View.VISIBLE);
-                rv.setViewVisibility(R.id.widgetDoneBar, View.GONE);
-                if (stage == 1) {
-                    rv.setTextViewText(R.id.widgetSlot1, (m1 & 1) != 0 ? "Title ✓" : "Title");
-                    rv.setTextViewText(R.id.widgetSlot2, (m1 & 2) != 0 ? "Content ✓" : "Content");
-                    rv.setTextViewText(R.id.widgetSlot3, (m1 & 4) != 0 ? "Type ✓" : "Type");
-                    rv.setOnClickPendingIntent(R.id.widgetSlot1, expandPi(ctx, 8211, "focus_title", minH));
-                    rv.setOnClickPendingIntent(R.id.widgetSlot2, expandPi(ctx, 8212, "focus_body", minH));
-                    rv.setOnClickPendingIntent(R.id.widgetSlot3, expandPi(ctx, 8213, "focus_type", minH));
-                } else if (stage == 2) {
-                    rv.setTextViewText(R.id.widgetSlot1, (m2 & 1) != 0 ? "Subsection ✓" : "Subsection");
-                    rv.setTextViewText(R.id.widgetSlot2, (m2 & 2) != 0 ? "Folder ✓" : "Folder");
-                    rv.setTextViewText(R.id.widgetSlot3, (m2 & 4) != 0 ? "Category ✓" : "Category");
-                    rv.setOnClickPendingIntent(R.id.widgetSlot1, expandPi(ctx, 8221, "focus_sub", minH));
-                    rv.setOnClickPendingIntent(R.id.widgetSlot2, expandPi(ctx, 8222, "focus_folder", minH));
-                    rv.setOnClickPendingIntent(R.id.widgetSlot3, expandPi(ctx, 8223, "focus_cat", minH));
-                } else {
-                    rv.setTextViewText(R.id.widgetSlot1, (m3 & 1) != 0 ? "Tags ✓" : "Tags");
-                    rv.setTextViewText(R.id.widgetSlot2, (m3 & 2) != 0 ? "Set Target ✓" : "Set Target");
-                    rv.setTextViewText(R.id.widgetSlot3, "Reset");
-                    rv.setOnClickPendingIntent(R.id.widgetSlot1, expandPi(ctx, 8231, "focus_tags", minH));
-                    rv.setOnClickPendingIntent(R.id.widgetSlot2, broadcastPi(ctx, 8232, NoteNotificationHelper.ACTION_TOGGLE_TARGET));
-                    rv.setOnClickPendingIntent(R.id.widgetSlot3, broadcastPi(ctx, 8233, NoteNotificationHelper.ACTION_STAGE_RESET));
-                }
-            }
+            rv.setTextViewText(R.id.widgetSlotField, fieldLabel);
+            rv.setOnClickPendingIntent(R.id.widgetSlotField, fieldPromptPi(ctx, 8210 + stage, stage));
+            rv.setOnClickPendingIntent(R.id.widgetSnippetBox, fieldPromptPi(ctx, 8200 + stage, stage));
+            rv.setOnClickPendingIntent(R.id.widgetSlotReset, broadcastPi(ctx, 8233, NoteNotificationHelper.ACTION_STAGE_RESET));
+            rv.setOnClickPendingIntent(R.id.widgetSlotDone, broadcastPi(ctx, 8240, NoteNotificationHelper.ACTION_STAGE_DONE));
 
             awm.updateAppWidget(id, rv);
         }
@@ -130,10 +100,10 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
         return PendingIntent.getBroadcast(ctx, req, in, immFlags());
     }
 
-    private static PendingIntent expandPi(Context ctx, int req, String focus, int widgetHeightDp) {
+    private static PendingIntent fieldPromptPi(Context ctx, int req, int stage) {
         Intent in = new Intent(ctx, WidgetQuickActivity.class)
-                .putExtra("native_action", focus)
-                .putExtra("widget_height_dp", widgetHeightDp)
+                .putExtra("native_action", "stage_input")
+                .putExtra("stage", stage)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(ctx, req, in, immFlags());
     }

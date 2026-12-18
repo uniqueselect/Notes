@@ -12,11 +12,9 @@ import android.os.Bundle;
 import android.widget.Toast;
 
 /**
- * Handles the 4-stage progressive Notification Bar tile AND Home Screen Widget actions:
- * Stage 1: Title, Content, Type (Note/Article/File)
- * Stage 2: Subsection, Folder, Category
- * Stage 3: Tags, Set Target, Reset
- * Stage 4: Done (saves to app and returns to Stage 1)
+ * Handles the 7-stage progressive Notification Bar tile & Home Screen Widget replica actions:
+ * Each stage provides [Field] | Reset | Done.
+ * Tapping Done at any stage commits to the app; otherwise active progress remains in Drafts.
  */
 public final class NoteActionReceiver extends BroadcastReceiver {
     @Override
@@ -70,23 +68,10 @@ public final class NoteActionReceiver extends BroadcastReceiver {
         if (NoteNotificationHelper.ACTION_STAGE_DONE.equals(action)) {
             String savedMsg = NoteNotificationHelper.commitAndResetToStart(context);
             if (savedMsg == null) {
-                Toast.makeText(context, "Nothing saved; returned to start.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, "Nothing entered; ready at Title.", Toast.LENGTH_SHORT).show();
             } else {
                 Toast.makeText(context, savedMsg, Toast.LENGTH_SHORT).show();
             }
-            return;
-        }
-
-        if (NoteNotificationHelper.ACTION_CYCLE_TYPE.equals(action)) {
-            String next = NoteNotificationHelper.cycleDraftKind(context);
-            String lbl = "article".equals(next) ? "Article" : ("file".equals(next) ? "File" : "Note");
-            Toast.makeText(context, "Type: " + lbl, Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        if (NoteNotificationHelper.ACTION_TOGGLE_TARGET.equals(action)) {
-            String msg = NoteNotificationHelper.togglePinOrClearTarget(context);
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -97,22 +82,19 @@ public final class NoteActionReceiver extends BroadcastReceiver {
         String val = cs == null ? "" : cs.toString();
 
         if (NoteNotificationHelper.ACTION_STAGE_TITLE.equals(action)) {
-            NoteNotificationHelper.submitTitle(context, val, true);
+            NoteNotificationHelper.submitTitle(context, val);
         } else if (NoteNotificationHelper.ACTION_STAGE_CONTENT.equals(action)) {
-            NoteNotificationHelper.submitContent(context, val, true, true);
+            NoteNotificationHelper.submitContent(context, val);
         } else if (NoteNotificationHelper.ACTION_STAGE_TYPE.equals(action)) {
-            NoteNotificationHelper.submitType(context, val, true);
+            NoteNotificationHelper.submitType(context, val);
         } else if (NoteNotificationHelper.ACTION_STAGE_SUB.equals(action)) {
-            NoteNotificationHelper.submitSubsection(context, val, true);
+            NoteNotificationHelper.submitSubsection(context, val);
         } else if (NoteNotificationHelper.ACTION_STAGE_FOLDER.equals(action)) {
-            NoteNotificationHelper.submitFolder(context, val, true);
+            NoteNotificationHelper.submitFolder(context, val);
         } else if (NoteNotificationHelper.ACTION_STAGE_CAT.equals(action)) {
-            NoteNotificationHelper.submitCategory(context, val, true);
+            NoteNotificationHelper.submitCategory(context, val);
         } else if (NoteNotificationHelper.ACTION_STAGE_TAGS.equals(action)) {
-            NoteNotificationHelper.submitTags(context, val, true);
-        } else if (NoteNotificationHelper.ACTION_STAGE_SET_TARGET.equals(action)) {
-            String msg = NoteNotificationHelper.submitSetTarget(context, val, true);
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
+            NoteNotificationHelper.submitTags(context, val);
         }
     }
 }
