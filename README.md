@@ -5,23 +5,22 @@
 [![Offline](https://img.shields.io/badge/Privacy-100%25%20Offline-0F52BA?style=flat-square)](#specifications)
 [![License](https://img.shields.io/badge/License-Proprietary%20All%20Rights%20Reserved-red?style=flat-square)](#license)
 
-Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — one-glance workspace, Standard & Private Spaces, Notification Capture w/ Target Pickers, In-Place Home Widgets, KitKat Calculator Disguise, `.usntheme` Animated Theme Studio, and Android **4.4–17 (API 19–37)** support.
+Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — one-glance workspace, Standard & Private Spaces, Notification Capture & Reminders, Single `+ • Note` Home Widget, KitKat Calculator Disguise, `.usntheme` Theme Studio, and Android **4.4–17 (API 19–37)** support.
 
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`2.8.6`** *(Current)*: `v2.8.6` (`versionCode 42`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.8.6)
-> * **`2.8.5`** / **`2.8.4`** / **`2.8.3`** / **`2.8.2`** / **`2.8.1`** / **`2.8.0`** / **`2.7.9`** / **`2.7.7`** / **`2.7.6`** / **`2.6.3`** / **`2.6.2`**: Prior version branches kept isolated for clarity.
+> * **`2.8.8`** *(Current)*: `v2.8.8` (`versionCode 44`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.8.8)
+> * **Prior Versions**: `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Theme Studio `.usntheme` Bundles & v2.8.6 Map**: Create Categories, Tags & Subsections directly in Theme Studio; export & import portable ZIP `.usntheme` packages (`manifest.json`, `theme.css` `@keyframes`, binary GIF/Image/Video & UI sounds) alongside `.usntheme.json` (`usn-theme-v2.8.6-map.usntheme.json`).
-* **Notification Bar Capture & In-Place Widgets**: Inline `Title`, `+ Note`, and `+ Article` shade capture with persistent `Folder` / `Subsection` / `Category` / `Tag` targeting, plus Quick Dock, Workspace Hub & Sticky Pin widgets running in place with Biometric/PIN/Password auth and explicit Save.
-* **KitKat 4.4 Disguise & Storage Icon Import**: Simplified `Notes`, `KitKat Calculator` (isolated Recents task, strict `pin`/`password`/`biometric`/`bio_pin`/`bio_pass` modes, `Reset PIN`/`Pass`, and instant Recents wipe), and `Hide Icon` modes, plus editable App Title and custom Storage Icon import.
-* **Unified `Files` by Extension & Clean Taxonomy UI**: Auto-sub-organized `Images`, `Videos`, `Docs`, `Audio`, `Archives`, and `Other` by exact extension with search, clean 2-row `Categories` & `Tags` bars, pinned `All` / `+` / `⇅` subsection controls, and zero lock pre-selection.
-* **Spaces, Locks, External Sync & Backups**: Per-space/section/notepad/item locks, exact-name **Open With** write-back sync, `Compose` ↔ `<> HTML`, H:M:S expiry timers, Settings/Workspace/Counts backups, and zero `INTERNET` permission.
+* **Unified `+ • Note` Home Widget**: Single in-place launcher widget with Biometric/PIN/Password unlock, block-separated quick capture (`+ Note`, `+ Article`, `+ Folder`, `+ File`), inline Folder/Subsection/Category/Tag creation, live multi-scope search, and Set/Clear Notification Targets.
+* **Notification Bar & Exact Reminders**: Inline `Title`, `+ Note`, `+ Article` quick capture, `Copy` / `Share` / `Unpin` on pinned notes, active target clearing, and exact Date/Time `AlarmManager` reminders across all sections.
+* **Independent Section `#` Counts & Cross-Section Move**: Independent `#1, #2, #3...` numbering per section & space (`Notes`, `Articles`, `Folders`, `Files`, `Drafts`, `Hidden`, `Archived`, `Trash`, `Categories`, `Tags`) with automatic `#` assignment and swap-on-assign across moves.
+* **KitKat Disguise, Theme Studio & Locks**: Staged `Icon & Disguise` (default auth `None`, safe secret reset, custom title & storage icon), portable `.usntheme` ZIP bundles (`v2.8.8` map), per-section locks, exact-name external file write-back, and zero `INTERNET` permission.
 
 ---
 
@@ -30,18 +29,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v2.8.6` (`versionCode 42`) |
+| **Current Release** | `v2.8.8` (`versionCode 44`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private Encrypted Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v2.8.6.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.8.6) |
+| **Download APK** | [`Unique-Select-Notes-v2.8.8.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.8.8) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`2.8.6`)
+## Build From Source (`2.8.8`)
 
 ```bash
-git clone -b 2.8.6 https://github.com/uniqueselect/Notes.git
+git clone -b 2.8.8 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
