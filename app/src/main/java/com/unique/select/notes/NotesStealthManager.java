@@ -61,7 +61,7 @@ final class NotesStealthManager {
     }
 
     static String getCalcAuthMode(Context ctx) {
-        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CALC_AUTH_MODE, "pin");
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CALC_AUTH_MODE, "none");
     }
 
     static boolean isCalcRequireBoth(Context ctx) {
@@ -107,6 +107,7 @@ final class NotesStealthManager {
 
     static boolean hasCalcCode(Context ctx) {
         String auth = getCalcAuthMode(ctx);
+        if ("none".equals(auth)) return false;
         if ("biometric".equals(auth)) return true;
         if ("password".equals(auth) || "bio_pass".equals(auth)) return hasCalcPassword(ctx);
         return hasCalcPin(ctx);
@@ -140,9 +141,9 @@ final class NotesStealthManager {
 
     static void setCalcAuthConfig(Context ctx, String authMode, String rawPin, String rawPassword,
                                   String hint, boolean requireBoth) throws Exception {
-        String cleanMode = (authMode == null || authMode.trim().isEmpty()) ? "pin" : authMode.trim();
-        if (!"pin".equals(cleanMode) && !"password".equals(cleanMode) && !"biometric".equals(cleanMode)
-                && !"bio_pin".equals(cleanMode) && !"bio_pass".equals(cleanMode)) {
+        String cleanMode = (authMode == null || authMode.trim().isEmpty()) ? "none" : authMode.trim();
+        if (!"none".equals(cleanMode) && !"pin".equals(cleanMode) && !"password".equals(cleanMode)
+                && !"biometric".equals(cleanMode) && !"bio_pin".equals(cleanMode) && !"bio_pass".equals(cleanMode)) {
             throw new IllegalArgumentException("Unsupported disguise auth mode.");
         }
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -180,9 +181,13 @@ final class NotesStealthManager {
             throw new IllegalArgumentException("Enter a Calculator Password before saving this mode.");
         }
         ed.commit();
+        // If set to none while currently disguised as calculator, automatically exit disguise so user isn't locked out
+        if ("none".equals(cleanMode) && isCalculatorDisguised(ctx)) {
+            applyMode(ctx, "default");
+        }
     }
 
-    static void resetCalcSecret(Context ctx, String type) {
+    static boolean resetCalcSecret(Context ctx, String type) {
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         SharedPreferences.Editor ed = p.edit();
         if ("pin".equals(type) || "both".equals(type)) {
@@ -192,6 +197,19 @@ final class NotesStealthManager {
             ed.remove(KEY_CALC_PASS_SALT).remove(KEY_CALC_PASS_HASH);
         }
         ed.commit();
+
+        // Prevent lockout: if Calculator Disguise loses its active unlock credential, revert to default Notes & auth=none
+        String am = getCalcAuthMode(ctx);
+        boolean orphanedPin = ("pin".equals(am) || "bio_pin".equals(am)) && !hasCalcPin(ctx);
+        boolean orphanedPass = ("password".equals(am) || "bio_pass".equals(am)) && !hasCalcPassword(ctx);
+        if (orphanedPin || orphanedPass) {
+            p.edit().putString(KEY_CALC_AUTH_MODE, "none").putBoolean(KEY_CALC_REQUIRE_BOTH, false).commit();
+            if (isCalculatorDisguised(ctx)) {
+                applyMode(ctx, "default");
+                return true; // reverted disguise
+            }
+        }
+        return false;
     }
 
     static boolean verifyCalcCode(Context ctx, String attempt) {
@@ -236,6 +254,9 @@ final class NotesStealthManager {
         }
         if ("calculator".equals(mode)) {
             String am = getCalcAuthMode(ctx);
+            if ("none".equals(am)) {
+                throw new IllegalStateException("Select an Unlock Method (Biometric / PIN / Password) first.");
+            }
             if ("pin".equals(am) && !hasCalcPin(ctx)) {
                 throw new IllegalStateException("PIN Only selected — set a Calculator PIN first.");
             }

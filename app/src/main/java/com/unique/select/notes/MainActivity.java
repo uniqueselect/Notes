@@ -702,6 +702,19 @@ public class MainActivity extends Activity {
             evalJs("window.unlockCalculatorDisguiseFromNative&&window.unlockCalculatorDisguiseFromNative()");
             getIntent().removeExtra("dialer_unlocked");
         }
+        String remId = getIntent().getStringExtra("open_reminder_id");
+        if (remId != null && !remId.isEmpty()) {
+            String remKind = getIntent().getStringExtra("open_reminder_kind");
+            boolean remPriv = getIntent().getBooleanExtra("open_reminder_priv", false);
+            evalJs("window.openReminderTarget&&window.openReminderTarget("
+                    + JSONObject.quote(remId) + ","
+                    + JSONObject.quote(remKind == null ? "note" : remKind) + ","
+                    + remPriv + ")");
+            getIntent().removeExtra("open_reminder_id");
+            getIntent().removeExtra("open_reminder_kind");
+            getIntent().removeExtra("open_reminder_priv");
+            return;
+        }
         String openNoteId = getIntent().getStringExtra("open_note_id");
         if (openNoteId != null && !openNoteId.isEmpty()) {
             evalJs("window.openNoteById&&window.openNoteById(" + JSONObject.quote(openNoteId) + ")");

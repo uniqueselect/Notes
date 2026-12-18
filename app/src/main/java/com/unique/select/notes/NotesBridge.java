@@ -140,7 +140,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.8.6")
+                    .put("versionName", "2.8.7")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1172,10 +1172,36 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
+    public String scheduleItemReminder(final String itemId, final String title, final String body,
+                                       final String kind, final boolean isPrivate, final long triggerAtMs) {
+        try {
+            NoteNotificationHelper.scheduleReminder(activity, itemId, title, body, kind, isPrivate, triggerAtMs);
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String cancelItemReminder(final String itemId) {
+        try {
+            NoteNotificationHelper.cancelReminder(activity, itemId);
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
     public String resetCalcSecret(final String type) {
         try {
-            NotesStealthManager.resetCalcSecret(activity, type);
-            return okJson();
+            boolean reverted = NotesStealthManager.resetCalcSecret(activity, type);
+            if (reverted) {
+                activity.runOnUiThread(new Runnable() {
+                    @Override public void run() { activity.applyStealthPresentation(); }
+                });
+            }
+            return new JSONObject().put("ok", true).put("revertedDisguise", reverted).toString();
         } catch (Exception e) {
             return errorJson(e);
         }

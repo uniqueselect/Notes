@@ -2,6 +2,8 @@ package com.unique.select.notes;
 
 import android.app.Activity;
 import android.app.KeyguardManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -60,6 +62,24 @@ public final class WidgetQuickActivity extends Activity {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (NotesStealthManager.isWidgetsSuppressed(this)) {
+            finish();
+            return;
+        }
+        Intent initIntent = getIntent();
+        if (initIntent != null && "share_direct".equals(initIntent.getStringExtra("native_action"))) {
+            String stTitle = initIntent.getStringExtra("share_title");
+            String stText = initIntent.getStringExtra("share_text");
+            if (stText != null && !stText.isEmpty()) {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(stTitle == null ? "Notes" : stTitle, stText));
+                } catch (Exception ignored) { }
+                Intent send = new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, stTitle == null ? "Notes" : stTitle)
+                        .putExtra(Intent.EXTRA_TEXT, stText);
+                try { startActivity(Intent.createChooser(send, "Share Note")); } catch (Exception ignored) { }
+            }
             finish();
             return;
         }
@@ -510,6 +530,48 @@ public final class WidgetQuickActivity extends Activity {
         });
         btnRow.addView(fullAppBtn, weightLp(1, dp(6)));
         cardRoot.addView(btnRow);
+
+        LinearLayout utilRow = rowLayout(dp(4));
+        Button copyCurBtn = makeActionButton("Copy", false);
+        copyCurBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String ttl = titleInput.getText().toString().trim();
+                String bdy = bodyInput.getText().toString().trim();
+                String txt = ttl.isEmpty() ? bdy : (bdy.isEmpty() ? ttl : (ttl + "\n\n" + bdy));
+                if (txt.isEmpty()) {
+                    JSONObject nc = NoteNotificationHelper.getNotifTargets(WidgetQuickActivity.this);
+                    String lt = nc.optString("lastTitle", ""), lb = nc.optString("lastBody", "");
+                    txt = lt.isEmpty() ? lb : (lb.isEmpty() ? lt : (lt + "\n\n" + lb));
+                }
+                if (txt.isEmpty()) { Toast.makeText(WidgetQuickActivity.this, "Nothing to copy yet.", Toast.LENGTH_SHORT).show(); return; }
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Notes", txt));
+                Toast.makeText(WidgetQuickActivity.this, "Copied to clipboard.", Toast.LENGTH_SHORT).show();
+            }
+        });
+        utilRow.addView(copyCurBtn, weightLp(1, 0));
+
+        Button shareCurBtn = makeActionButton("Share", false);
+        shareCurBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String ttl = titleInput.getText().toString().trim();
+                String bdy = bodyInput.getText().toString().trim();
+                String txt = ttl.isEmpty() ? bdy : (bdy.isEmpty() ? ttl : (ttl + "\n\n" + bdy));
+                if (txt.isEmpty()) {
+                    JSONObject nc = NoteNotificationHelper.getNotifTargets(WidgetQuickActivity.this);
+                    String lt = nc.optString("lastTitle", ""), lb = nc.optString("lastBody", "");
+                    ttl = lt;
+                    txt = lt.isEmpty() ? lb : (lb.isEmpty() ? lt : (lt + "\n\n" + lb));
+                }
+                if (txt.isEmpty()) { Toast.makeText(WidgetQuickActivity.this, "Nothing to share yet.", Toast.LENGTH_SHORT).show(); return; }
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, ttl.isEmpty() ? "Notes" : ttl)
+                        .putExtra(Intent.EXTRA_TEXT, txt);
+                startActivity(Intent.createChooser(send, "Share"));
+            }
+        });
+        utilRow.addView(shareCurBtn, weightLp(1, dp(6)));
+        cardRoot.addView(utilRow);
     }
 
     private Spinner makeSpinner(List<String> labels) {

@@ -538,6 +538,10 @@
 
   function trashItemCleanly(item, kind, permanent) {
     var oldBucket = getItemBucket(item, kind), oldNum = item.assignedNumber;
+    if (permanent && item.reminderAt && hasNative() && window.NativeNotes.cancelItemReminder) {
+      item.reminderAt = null;
+      window.NativeNotes.cancelItemReminder(reminderNativeId(item, kind, null));
+    }
     if (!permanent && oldNum > 0) item.savedOrderBeforeTrash = oldNum;
     if (kind === 'note') {
       if (permanent) state.notes = state.notes.filter(function (x) { return x.id !== item.id; });
@@ -3550,7 +3554,8 @@
     var preview = plainText(note.content) || (note.tags ? ('Tags: ' + note.tags) : (assets.length ? (assets.length + ' media/file(s)') : 'Tap to edit...'));
     var descHtml = note.description ? '<div class="folder-desc">' + esc(note.description) + '</div>' : '';
     var imgHtml = img ? '<img class="card-image" src="' + esc(attachmentUrl(img)) + '" alt="">' : '';
-    var footerRight = note.expiresAt ? ('T ' + timeLeftLabel(note.expiresAt)) : (note.tags ? ('#' + esc(note.tags.split(',')[0].trim())) : (assets.length ? (assets.length + ' file' + (assets.length === 1 ? '' : 's')) : ''));
+    var footerRight = note.reminderAt ? ('R ' + formatDateTimeSec(note.reminderAt)) : (note.expiresAt ? ('T ' + timeLeftLabel(note.expiresAt)) : (note.tags ? ('#' + esc(note.tags.split(',')[0].trim())) : (assets.length ? (assets.length + ' file' + (assets.length === 1 ? '' : 's')) : '')));
+    if (note.reminderAt && note.reminderAt > now()) badges += '<span class="badge notif" title="Reminder: ' + esc(formatDateTimeSec(note.reminderAt)) + '">' + SVG_BELL + esc(formatDateTimeSec(note.reminderAt)) + '</span>';
 
     return '<article class="note-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-note-id="' + esc(note.id) + '">' +
       catTop + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
@@ -3574,6 +3579,7 @@
     if (priv) badges += '<span class="badge priv">Private</span>';
     if (fld.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
     if (fld.pinnedNotif) badges += '<span class="badge notif icon-only-badge" title="Pinned to Notification Bar">' + SVG_BELL + '</span>';
+    if (fld.reminderAt && fld.reminderAt > now()) badges += '<span class="badge notif" title="Reminder: ' + esc(formatDateTimeSec(fld.reminderAt)) + '">' + SVG_BELL + esc(formatDateTimeSec(fld.reminderAt)) + '</span>';
     var descHtml = fld.description ? ('<div class="folder-desc">' + esc(fld.description) + '</div>') : '';
     return '<article class="folder-card' + (selected ? ' card-selected' : '') + '" data-item-key="' + esc(key) + '" data-folder-id="' + esc(fld.id) + '">' +
       catTop + cover + '<div class="card-top"><div class="card-badges">' + badges + '</div>' +
@@ -3591,6 +3597,7 @@
     if (priv) badges += '<span class="badge priv">Private</span>';
     if (file.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
     if (file.pinnedNotif) badges += '<span class="badge notif icon-only-badge" title="Pinned to Notification Bar">' + SVG_BELL + '</span>';
+    if (file.reminderAt && file.reminderAt > now()) badges += '<span class="badge notif" title="Reminder: ' + esc(formatDateTimeSec(file.reminderAt)) + '">' + SVG_BELL + esc(formatDateTimeSec(file.reminderAt)) + '</span>';
     badges += '<span class="badge file">' + SVG_FILE + esc(ext) + '</span>';
     var origTxt = originLabel || ('Folder: ' + folder.name);
     badges += '<span class="badge origin-badge" title="' + esc(origTxt) + '">' + esc(origTxt) + '</span>';
@@ -3612,6 +3619,7 @@
     if (priv) badges += '<span class="badge priv">Private</span>';
     if (sfile.pinned) badges += '<span class="badge pin">' + SVG_PIN + 'PIN</span>';
     if (sfile.pinnedNotif) badges += '<span class="badge notif icon-only-badge" title="Pinned to Notification Bar">' + SVG_BELL + '</span>';
+    if (sfile.reminderAt && sfile.reminderAt > now()) badges += '<span class="badge notif" title="Reminder: ' + esc(formatDateTimeSec(sfile.reminderAt)) + '">' + SVG_BELL + esc(formatDateTimeSec(sfile.reminderAt)) + '</span>';
     badges += '<span class="badge file">' + SVG_FILE + esc(ext) + '</span>';
     var origTxt = originLabel || sectionOriginName(sfile.originSection || 'files');
     badges += '<span class="badge origin-badge" title="' + esc(origTxt) + '">' + esc(origTxt) + '</span>';
@@ -3655,14 +3663,14 @@
     var cards = [
       ['locks', '&#128274;', t('secLocks'), t('secDesc'), lockText],
       ['theme', '&#9681;', 'Theme Studio', 'Themes, Categories, Tags, Reorder & AI Map', (state.prefs.theme || 'DARK') + ' · ' + opLabel + (themeCount ? (' · ' + themeCount) : '')],
-      ['stealth', '&#9737;', 'Icon &amp; Disguise', 'Calculator KitKat, Import Storage Icon &amp; Title', (stState.mode || 'default').toUpperCase()],
+      ['stealth', '&#9737;', 'Icon & Disguise', 'Calculator KitKat, Import Storage Icon & Title', (stState.mode || 'default').toUpperCase()],
       ['ambience', '&#9835;', 'Sounds & Ambience', 'Element SFX, Image, GIF, Video & Song', sndOn ? 'SFX ON · ' + ((state.prefs.ambience && state.prefs.ambience.enabled) ? 'BG ON' : 'BG Off') : 'SFX Off'],
-      ['notif', '&#128276;', t('notifBar'), 'Quick Bar, Pin Notes & 3 Home Widgets', quickOn ? 'Quick Bar: ON' : 'Widgets Ready'],
+      ['notif', '&#128276;', t('notifBar'), 'Quick Bar, Copy/Share, Pin & Reminders', quickOn ? 'Quick Bar: ON' : 'Widgets Ready'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widgets', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.8.6']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.8.7']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.6</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.7</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -4903,6 +4911,7 @@
       ['editbulk', SVG_EDIT_SM, 'Bulk Edit', ''], ['copy', SVG_COPY, 'Copy Items', ''],
       ['move', SVG_MOVE, 'Move Items', ''], ['priv', SVG_SPACE, toPrivate ? 'To Private' : 'To Standard', ''],
       ['pin', SVG_PIN, 'Pin Section', ''], ['unpin', SVG_PIN, 'Unpin', ''],
+      ['remindbulk', SVG_BELL, 'Set Reminder', ''],
       ['notifpin', SVG_BELL, 'Notify Bar', ''], ['notifunpin', SVG_BELL, 'Clear Bar', ''],
       ['mv_hidden', SVG_HIDE, 'Hide', ''], ['mv_arch', SVG_ARCHIVE, 'Archive', ''],
       ['mv_art', SVG_ART, 'To Articles', ''], ['mv_note', SVG_NOTE, 'To Notes', ''],
@@ -4924,6 +4933,7 @@
       if (act === 'copy') { bulkCopySelected(); return; }
       if (act === 'merge') { openMergeDialog(sel); return; }
       if (act === 'move') { bulkMoveSelected(); return; }
+      if (act === 'remindbulk') { openBulkReminderDialog(sel); return; }
       if (act === 'exptxt') { openExportTxtDialog(true); return; }
       if (act === 'expzip') { openExportArchiveDialog(true); return; }
       var k;
@@ -6042,9 +6052,9 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 3,
-      appVersion: '2.8.6',
+      appVersion: '2.8.7',
       _documentation: {
-        guide: 'Universal Unique Select Notes v2.8.6 Super-Theme Package Guide. Use a .usntheme ZIP bundle (manifest.json + theme.css + media/* + sounds/*) for large binary GIFs, MP4/WebM videos & audio effects — OR a .usntheme.json single manifest.',
+        guide: 'Universal Unique Select Notes v2.8.7 Super-Theme Package Guide. Use a .usntheme ZIP bundle (manifest.json + theme.css + media/* + sounds/*) for large binary GIFs, MP4/WebM videos & audio effects — OR a .usntheme.json single manifest.',
         usnthemeZipLayout: {
           'manifest.json': 'Theme spec JSON referencing cssFile, media.archivePath & sounds.map.<event>.archivePath',
           'theme.css': 'Full custom CSS rules & @keyframes applied across Notes UI, cards, dock & animations',
@@ -6057,12 +6067,12 @@
         mediaSchema: { kind: 'gif|image|video|none', archivePath: 'media/bg.gif (inside .usntheme ZIP) or dataUri/path', opacity: 45 },
         soundPresets: ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'],
         soundEvents: ['tap', 'open', 'save', 'delete', 'lock', 'unlock', 'reorder', 'error', 'notify'],
-        stealthAndWidgetsNote: 'Themes harmonize with v2.8.6 KitKat Disguise isolation, In-Place Home Widgets & Files Extension sub-groups.'
+        stealthAndWidgetsNote: 'Themes harmonize with v2.8.7 Scheduled Reminders, Notification Bar Copy/Share, KitKat Disguise & In-Place Home Widgets.'
       },
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Theme Blueprint',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 2.8.6',
+      description: base.description || 'Created for Unique Select Notes 2.8.7',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -6152,7 +6162,7 @@
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {},
         sounds: obj.sounds || clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-        appVersion: obj.appVersion || '2.8.6',
+        appVersion: obj.appVersion || '2.8.7',
         assignedNumber: null,
         createdAt: now(),
         updatedAt: now()
@@ -6418,7 +6428,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.8.6', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.8.7', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Sounds', onClick: openThemeSoundsDialog }, { label: 'Done', primary: true, onClick: closeDialog }]
     });
     if ($('#thCatSel')) { $('#thCatSel').value = activeThemeCat; $('#thCatSel').onchange = function () { activeThemeCat = this.value; openThemeStudioDialog(); }; }
@@ -6451,9 +6461,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.8.6-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.8.7-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.8.6-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.8.7-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -6500,7 +6510,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
             media: packMed,
-            sounds: clone(state.prefs.sounds || {}), appVersion: '2.8.6', assignedNumber: (state.themes || []).length + 1,
+            sounds: clone(state.prefs.sounds || {}), appVersion: '2.8.7', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -6615,11 +6625,31 @@
     $('#defHRange').oninput = function () { var v = parseInt(this.value, 10); $('#defHVal').textContent = v > 0 ? (v + ' px') : 'Auto'; };
   }
 
-  // ---- Stealth Mode: KitKat Calculator Disguise, Hide Icon, Storage App Icon + Title, Auth Reset ----
-  function openStealthSettings() {
-    var st = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default', calcAuthMode: 'pin', customTitle: 'Notes', customIconPath: '' };
-    var mode = (st.mode === 'calculator' || st.mode === 'hidden') ? st.mode : 'default';
-    var authMode = st.calcAuthMode || 'pin';
+  // ---- Stealth Mode: KitKat Calculator Disguise, Staged Confirmation Apply, Storage Icon + Safe Reset ----
+  var pendingStealthDraft = null;
+  function openStealthSettings(draftOverride) {
+    var st = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default', calcAuthMode: 'none', customTitle: 'Notes', customIconPath: '' };
+    var d = draftOverride || pendingStealthDraft || {
+      mode: (st.mode === 'calculator' || st.mode === 'hidden') ? st.mode : 'default',
+      authMode: st.calcAuthMode || 'none',
+      customTitle: st.customTitle || 'Notes',
+      customIconPath: st.customIconPath || '',
+      hint: st.calcHint || '',
+      requireBoth: !!st.calcRequireBoth,
+      pinVal: '',
+      passVal: ''
+    };
+    pendingStealthDraft = d;
+
+    function snapshotStealthUi() {
+      if ($('#customAppTitleInp')) d.customTitle = ($('#customAppTitleInp').value || '').trim() || 'Notes';
+      if ($('#calcAuthModeSel')) d.authMode = $('#calcAuthModeSel').value || 'none';
+      if ($('#calcPinInp')) d.pinVal = ($('#calcPinInp').value || '').trim();
+      if ($('#calcPassInp')) d.passVal = ($('#calcPassInp').value || '').trim();
+      if ($('#calcHintInp')) d.hint = ($('#calcHintInp').value || '').trim();
+      if ($('#calcBothChk')) d.requireBoth = !!$('#calcBothChk').checked;
+    }
+
     var modes = [
       ['default', SVG_NOTE, 'Notes'],
       ['calculator', SVG_LOCK, 'KitKat Calc'],
@@ -6627,110 +6657,165 @@
     ];
     var grid = '<div class="stealth-mode-row">';
     for (var i = 0; i < modes.length; i++) {
-      var m = modes[i], on = mode === m[0];
+      var m = modes[i], on = d.mode === m[0];
       grid += '<button type="button" class="action-hub-btn' + (on ? ' active-opt' : '') + '" data-stmode="' + m[0] + '">' + m[1] + '<span>' + m[2] + (on ? ' &#10003;' : '') + '</span></button>';
     }
     grid += '</div>';
 
+    var needPinBox = d.authMode === 'pin' || d.authMode === 'bio_pin';
+    var needPassBox = d.authMode === 'password' || d.authMode === 'bio_pass';
+
     var body =
-      '<div class="stealth-block"><div class="split-org-head"><span>LAUNCHER MODE &amp; DISGUISE</span><span>' + esc(mode.toUpperCase()) + '</span></div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>LAUNCHER MODE &amp; DISGUISE (TAP SAVE TO APPLY)</span><span>CUR: ' + esc((st.mode || 'default').toUpperCase()) + '</span></div>' +
         grid +
       '</div>' +
-      '<div class="stealth-block"><div class="split-org-head"><span>IMPORT ICON FROM STORAGE &amp; TITLE</span><span>' + (st.customIconPath ? 'CUSTOM ICON' : 'DEFAULT') + '</span></div>' +
-        '<div class="row-2" style="margin-bottom:4px"><input class="dialog-input" id="customAppTitleInp" maxlength="24" placeholder="App Title (Bar / Recents)" value="' + esc(st.customTitle || 'Notes') + '">' +
-        '<button type="button" class="tax-act-btn active" id="btnSaveAppTitle">Save Title</button></div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>IMPORT ICON FROM STORAGE &amp; TITLE</span><span>' + (d.customIconPath ? 'CUSTOM ICON' : 'DEFAULT') + '</span></div>' +
+        '<div class="row-2" style="margin-bottom:4px"><input class="dialog-input" id="customAppTitleInp" maxlength="24" placeholder="App Title (Bar / Recents)" value="' + esc(d.customTitle || 'Notes') + '">' +
+        '<button type="button" class="tax-act-btn" id="btnPickCustomShortcut">+ Home Shortcut</button></div>' +
         '<div class="tax-tools-row">' +
           '<button type="button" class="tax-act-btn" id="btnImportStorageAppIcon">' + SVG_COVER + '<span>Import Icon (Storage)</span></button>' +
-          (st.customIconPath ? '<button type="button" class="tax-act-btn danger" id="btnClearStorageAppIcon">&times; Default Icon</button>' : '') +
-          '<button type="button" class="tax-act-btn" id="btnPickCustomShortcut">+ Home Shortcut</button>' +
+          (d.customIconPath ? '<button type="button" class="tax-act-btn danger" id="btnClearStorageAppIcon">&times; Default Icon</button>' : '') +
         '</div>' +
       '</div>' +
-      '<div class="stealth-block"><div class="split-org-head"><span>CALCULATOR DISGUISE AUTH</span><span>' + esc(authMode.toUpperCase()) + '</span></div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>CALCULATOR DISGUISE AUTH</span><span>' + esc((d.authMode || 'none').toUpperCase()) + '</span></div>' +
         '<select class="tax-select" id="calcAuthModeSel" style="margin-bottom:5px;width:100%">' +
+          '<option value="none">None (Disguise Auth Disabled)</option>' +
+          '<option value="biometric">Biometric Only</option>' +
           '<option value="pin">PIN Only (code + = on Calculator)</option>' +
           '<option value="password">Password Only (Key icon / long-press =)</option>' +
-          '<option value="biometric">Biometric Only</option>' +
           '<option value="bio_pin">Biometric + PIN</option>' +
           '<option value="bio_pass">Biometric + Password</option>' +
         '</select>' +
-        '<div class="row-2"><input class="dialog-input" id="calcPinInp" type="password" inputmode="numeric" placeholder="' + (st.hasCalcPin ? 'PIN set (change)' : 'Calculator PIN') + '">' +
-        '<input class="dialog-input" id="calcPassInp" type="password" placeholder="' + (st.hasCalcPassword ? 'Pass set (change)' : 'Calculator Password') + '"></div>' +
-        '<div class="row-2"><input class="dialog-input" id="calcHintInp" placeholder="Hint (optional)" value="' + esc(st.calcHint || '') + '">' +
-        '<button type="button" class="tax-act-btn active" id="btnSaveCalcCode">Save Auth</button></div>' +
+        '<div class="row-2' + ((needPinBox || needPassBox) ? '' : ' hidden') + '" id="calcCredRow">' +
+          '<input class="dialog-input' + (needPinBox ? '' : ' hidden') + '" id="calcPinInp" type="password" inputmode="numeric" value="' + esc(d.pinVal || '') + '" placeholder="' + (st.hasCalcPin ? 'PIN set (change)' : 'Enter PIN') + '">' +
+          '<input class="dialog-input' + (needPassBox ? '' : ' hidden') + '" id="calcPassInp" type="password" value="' + esc(d.passVal || '') + '" placeholder="' + (st.hasCalcPassword ? 'Pass set (change)' : 'Enter Password') + '">' +
+        '</div>' +
+        '<div class="row-2' + (d.authMode === 'none' ? ' hidden' : '') + '" id="calcHintRow"><input class="dialog-input" id="calcHintInp" placeholder="Hint (optional)" value="' + esc(d.hint || '') + '">' +
+        '<label id="calcBothWrap" class="' + ((d.authMode === 'bio_pin' || d.authMode === 'bio_pass') ? '' : 'hidden') + '" style="font-size:10px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="calcBothChk"' + (d.requireBoth ? ' checked' : '') + '><span>Require Both</span></label></div>' +
         '<div class="tax-tools-row">' +
-          '<button type="button" class="tax-act-btn danger" id="btnResetCalcPin">Reset PIN</button>' +
-          '<button type="button" class="tax-act-btn danger" id="btnResetCalcPass">Reset Pass</button>' +
-          '<label id="calcBothWrap" style="font-size:10px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="calcBothChk"' + (st.calcRequireBoth ? ' checked' : '') + '><span>Both</span></label>' +
+          (st.hasCalcPin ? '<button type="button" class="tax-act-btn danger" id="btnResetCalcPin">Reset PIN</button>' : '') +
+          (st.hasCalcPassword ? '<button type="button" class="tax-act-btn danger" id="btnResetCalcPass">Reset Pass</button>' : '') +
         '</div>' +
       '</div>';
 
+    function commitStealthChanges(needRelaunchConfirm) {
+      snapshotStealthUi();
+      if (d.mode === 'calculator' && d.authMode === 'none') {
+        showToast('Select an Unlock Method (Biometric / PIN / Password) first.');
+        return;
+      }
+      if (hasNative() && window.NativeNotes.setCalcAuthConfig) {
+        var ar = JSON.parse(window.NativeNotes.setCalcAuthConfig(d.authMode, d.pinVal, d.passVal, d.hint, !!d.requireBoth) || '{}');
+        if (!ar.ok) { showToast(ar.error || 'Could not save disguise auth.'); return; }
+      }
+      if (hasNative() && window.NativeNotes.setCustomAppTitle) window.NativeNotes.setCustomAppTitle(d.customTitle);
+      if (hasNative() && window.NativeNotes.setCustomAppIcon) window.NativeNotes.setCustomAppIcon(d.customIconPath || '');
+      if (hasNative() && window.NativeNotes.setStealthMode) {
+        var sr = JSON.parse(window.NativeNotes.setStealthMode(d.mode) || '{}');
+        if (!sr.ok) { showToast(sr.error || 'Could not update launcher mode.'); return; }
+      }
+      pendingStealthDraft = null;
+      calcUnlockedSession = true;
+      applyStaticTranslations();
+      closeDialog();
+      showToast(d.mode === 'calculator' ? 'KitKat Calculator Disguise enabled!' : (d.mode === 'hidden' ? 'Drawer icon hidden. Dial *#*#<code>#*#*.' : 'Icon & Disguise saved.'));
+      if (needRelaunchConfirm && d.mode === 'calculator' && window.NativeNotes.relaunchStealthTask) {
+        setTimeout(function () { window.NativeNotes.relaunchStealthTask(); }, 220);
+      }
+    }
+
     showDialog({
       dialogId: 'stealth-settings',
-      reopen: openStealthSettings,
-      icon: '&#9737;', eyebrow: 'ONE-GLANCE STEALTH & DISGUISE', title: 'App Icon, Title & Disguise', wide: true, body: body,
-      actions: [{ label: 'Recents Sync', onClick: function () { if (hasNative() && window.NativeNotes.relaunchStealthTask) window.NativeNotes.relaunchStealthTask(); } }, { label: 'Done', primary: true, onClick: closeDialog }]
+      reopen: function () { openStealthSettings(d); },
+      icon: '&#9737;', eyebrow: 'ONE-GLANCE STEALTH & DISGUISE', title: 'Icon & Disguise', wide: true, body: body,
+      actions: [
+        { label: 'Cancel', onClick: function () { pendingStealthDraft = null; closeDialog(); } },
+        { label: 'Apply & Save', primary: true, onClick: function () {
+          snapshotStealthUi();
+          if (d.mode === 'calculator' && d.authMode === 'none') {
+            showToast('Select Biometric, PIN, or Password before applying Calculator Disguise.');
+            return;
+          }
+          var modeChanged = d.mode !== (st.mode || 'default');
+          if (modeChanged || d.mode === 'calculator' || d.mode === 'hidden') {
+            var descMsg = d.mode === 'calculator'
+              ? 'Switch drawer/app to KitKat Calculator Disguise? Notes widgets & notifications will hide.'
+              : (d.mode === 'hidden'
+                  ? 'Hide app icon from drawer? Use *#*#<code>#*#* on dialer to reopen Notes.'
+                  : 'Restore Notes app icon, widgets, and notification bar?');
+            showDialog({
+              icon: '&#9737;', eyebrow: 'CONFIRM CHANGES', title: 'Apply ' + d.mode.toUpperCase() + '?',
+              body: '<p class="dialog-copy">' + descMsg + '</p>',
+              actions: [
+                { label: 'Back', onClick: function () { openStealthSettings(d); } },
+                { label: 'Confirm & Apply', primary: true, onClick: function () { commitStealthChanges(modeChanged); } }
+              ]
+            });
+          } else {
+            commitStealthChanges(false);
+          }
+        } }
+      ]
     });
 
     if ($('#calcAuthModeSel')) {
-      $('#calcAuthModeSel').value = authMode;
+      $('#calcAuthModeSel').value = d.authMode || 'none';
       $('#calcAuthModeSel').onchange = function () {
-        var v = this.value;
-        $('#calcBothWrap').classList.toggle('hidden', v !== 'bio_pin' && v !== 'bio_pass');
+        snapshotStealthUi();
+        d.authMode = this.value || 'none';
+        openStealthSettings(d);
       };
-      $('#calcBothWrap').classList.toggle('hidden', authMode !== 'bio_pin' && authMode !== 'bio_pass');
     }
-    if ($('#btnSaveAppTitle')) $('#btnSaveAppTitle').onclick = function () {
-      var ttl = ($('#customAppTitleInp').value || '').trim() || 'Notes';
-      if (hasNative() && window.NativeNotes.setCustomAppTitle) window.NativeNotes.setCustomAppTitle(ttl);
-      applyStaticTranslations();
-      showToast('App title set to "' + ttl + '".');
-    };
     if ($('#btnImportStorageAppIcon')) $('#btnImportStorageAppIcon').onclick = function () {
+      snapshotStealthUi();
       pendingAttachmentKind = 'custom-app-icon';
       if (hasNative()) window.NativeNotes.chooseAttachment('custom-app-icon');
     };
     if ($('#btnClearStorageAppIcon')) $('#btnClearStorageAppIcon').onclick = function () {
-      if (hasNative() && window.NativeNotes.setCustomAppIcon) window.NativeNotes.setCustomAppIcon('');
-      applyStaticTranslations();
-      showToast('Restored default icon.');
-      openStealthSettings();
+      snapshotStealthUi();
+      d.customIconPath = '';
+      openStealthSettings(d);
     };
-    if ($('#btnSaveCalcCode')) $('#btnSaveCalcCode').onclick = function () {
-      var aMode = $('#calcAuthModeSel') ? $('#calcAuthModeSel').value : 'pin';
-      var pinV = ($('#calcPinInp').value || '').trim(), passV = ($('#calcPassInp').value || '').trim();
-      var hint = ($('#calcHintInp').value || '').trim(), both = !!($('#calcBothChk') && $('#calcBothChk').checked);
-      if (hasNative() && window.NativeNotes.setCalcAuthConfig) {
-        var r = JSON.parse(window.NativeNotes.setCalcAuthConfig(aMode, pinV, passV, hint, both) || '{}');
-        if (r.ok) { showToast('Disguise auth (' + aMode + ') saved.'); openStealthSettings(); }
-        else showToast(r.error || 'Could not save disguise auth.');
+    function handleResetCalcKey(keyType) {
+      var label = keyType === 'pin' ? 'PIN' : 'Password';
+      var needsWarning = (st.mode === 'calculator') && (
+        (keyType === 'pin' && (st.calcAuthMode === 'pin' || st.calcAuthMode === 'bio_pin')) ||
+        (keyType === 'password' && (st.calcAuthMode === 'password' || st.calcAuthMode === 'bio_pass'))
+      );
+      var execReset = function () {
+        var r = (hasNative() && window.NativeNotes.resetCalcSecret) ? JSON.parse(window.NativeNotes.resetCalcSecret(keyType) || '{}') : {};
+        if (keyType === 'pin') d.pinVal = ''; else d.passVal = '';
+        if (r.revertedDisguise) {
+          d.mode = 'default'; d.authMode = 'none';
+          showToast(label + ' reset. Calculator Disguise disabled to prevent lockout.');
+        } else {
+          showToast('Calculator ' + label + ' reset.');
+        }
+        openStealthSettings(d);
+      };
+      if (needsWarning) {
+        showDialog({
+          icon: '&#9888;', eyebrow: 'LOCKOUT PROTECTION', title: 'Reset Calculator ' + label + '?',
+          body: '<p class="dialog-copy">Calculator Disguise currently requires this ' + label + ' to open Notes. Resetting it will clear Disguise and restore the Notes icon so you are never locked out.</p>',
+          actions: [{ label: 'Cancel', onClick: function () { openStealthSettings(d); } }, { label: 'Reset & Exit Disguise', danger: true, onClick: execReset }]
+        });
+      } else {
+        execReset();
       }
-    };
-    if ($('#btnResetCalcPin')) $('#btnResetCalcPin').onclick = function () {
-      if (hasNative() && window.NativeNotes.resetCalcSecret) window.NativeNotes.resetCalcSecret('pin');
-      showToast('Calculator PIN reset.'); openStealthSettings();
-    };
-    if ($('#btnResetCalcPass')) $('#btnResetCalcPass').onclick = function () {
-      if (hasNative() && window.NativeNotes.resetCalcSecret) window.NativeNotes.resetCalcSecret('password');
-      showToast('Calculator Password reset.'); openStealthSettings();
-    };
+    }
+    if ($('#btnResetCalcPin')) $('#btnResetCalcPin').onclick = function () { handleResetCalcKey('pin'); };
+    if ($('#btnResetCalcPass')) $('#btnResetCalcPass').onclick = function () { handleResetCalcKey('password'); };
     if ($('#btnPickCustomShortcut')) $('#btnPickCustomShortcut').onclick = function () {
-      pendingShortcutLabel = ($('#customAppTitleInp') && $('#customAppTitleInp').value.trim()) || 'Notes';
+      snapshotStealthUi();
+      pendingShortcutLabel = d.customTitle || 'Notes';
       pendingAttachmentKind = 'shortcut-icon';
       if (hasNative()) window.NativeNotes.chooseAttachment('shortcut-icon');
     };
     var mBtns = $$('[data-stmode]');
     for (var mb = 0; mb < mBtns.length; mb++) mBtns[mb].onclick = function () {
-      var target = this.getAttribute('data-stmode');
-      if (!hasNative() || !window.NativeNotes.setStealthMode) return;
-      var res = JSON.parse(window.NativeNotes.setStealthMode(target) || '{}');
-      if (!res.ok) { showToast(res.error || 'Configure Disguise Auth first.'); return; }
-      calcUnlockedSession = true;
-      showToast(target === 'calculator' ? 'KitKat Calculator Disguise enabled!' : (target === 'hidden' ? 'Icon hidden. Dial *#*#<code>#*#*.' : 'Launcher restored to Notes.'));
-      if (target === 'calculator' && window.NativeNotes.relaunchStealthTask) {
-        setTimeout(function () { window.NativeNotes.relaunchStealthTask(); }, 220);
-        return;
-      }
-      openStealthSettings();
+      snapshotStealthUi();
+      d.mode = this.getAttribute('data-stmode') || 'default';
+      openStealthSettings(d);
     };
   }
 
@@ -6769,13 +6854,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external File Manager directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Theme Studio, .usntheme Bundles & v2.8.6 Map', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, bundle animated CSS, binary GIF/Image/Video backgrounds & UI sounds into portable .usntheme ZIP packages, or download the v2.8.6 AI Map.'],
-      ['8. KitKat Calculator Disguise, Notification Targets & Widgets', 'In Settings -> Icon & Disguise, switch Notes / KitKat Calculator / Hide Icon, import a custom icon from storage, configure PIN/Password/Biometric unlock & Reset PIN/Pass. Notification bar supports inline Title, + Note, + Article + Folder/Sub/Cat/Tag targeting!']
+      ['7. Theme Studio, .usntheme Bundles & v2.8.7 Map', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, bundle animated CSS, binary GIF/Image/Video backgrounds & UI sounds into portable .usntheme ZIP packages, or download the v2.8.7 AI Map.'],
+      ['8. Notification Bar Copy/Share, Reminders & KitKat Disguise', 'Notification Bar provides inline Title, + Note, + Article, Folder/Sub/Cat/Tag targeting, and direct Copy/Share/Unpin on pinned notes. Set exact Date & Time Reminders on any Note, Article, Folder, or File. Icon & Disguise defaults auth to None and confirms before applying changes!']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.6', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.7', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -6791,7 +6876,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.6</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.7</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -7580,6 +7665,160 @@
     $('#timerAction').onchange = syncTimerFolder;
   }
 
+  function reminderNativeId(item, kind, parentFolder) {
+    if (!item) return '';
+    if (kind === 'folder') return 'folder:' + item.id;
+    if (kind === 'file') return 'file:' + (parentFolder ? parentFolder.id : '') + ':' + item.id;
+    if (kind === 'sfile') return 'sfile:' + item.id;
+    return String(item.id || '');
+  }
+
+  function applyReminderToItem(item, kind, ts, remMsg, parentFolder) {
+    if (!item) return;
+    var isPriv = !!(item.isPrivate || (parentFolder && parentFolder.isPrivate));
+    var nid = reminderNativeId(item, kind, parentFolder);
+    item.reminderAt = ts || null;
+    item.reminderText = ts ? (remMsg || '') : '';
+    item.updatedAt = now();
+    if (parentFolder) parentFolder.updatedAt = now();
+    if (hasNative()) {
+      if (ts && window.NativeNotes.scheduleItemReminder) {
+        var title = item.title || item.name || 'Reminder';
+        var body = remMsg || (kind === 'folder' ? 'Scheduled folder reminder' : (kind === 'note' ? previewText(item.content || '', 110) : 'Scheduled file reminder'));
+        window.NativeNotes.scheduleItemReminder(nid, title, body || 'Scheduled reminder', kind || 'note', isPriv, ts);
+      } else if (!ts && window.NativeNotes.cancelItemReminder) {
+        window.NativeNotes.cancelItemReminder(nid);
+      }
+    }
+  }
+
+  function openReminderFormModal(opts) {
+    var curTs = opts.initialAt || null;
+    var curMsg = opts.initialMsg || '';
+    var localVal = curTs ? new Date(curTs - new Date(curTs).getTimezoneOffset() * 60000).toISOString().slice(0, 19) : '';
+    showDialog({
+      icon: '&#128276;', eyebrow: opts.eyebrow || 'SCHEDULE REMINDER', title: opts.title || 'Set Reminder',
+      body: '<label class="dialog-label">Reminder Mode</label><select class="dialog-select" id="remMode">' +
+            '<option value="datetime">Exact Date &amp; Time</option>' +
+            '<option value="duration">After Delay (H : M : S)</option>' +
+            '<option value="none">Clear Reminder</option></select>' +
+            '<div id="remDtBox"><label class="dialog-label">Date &amp; Time (with Seconds)</label><input class="dialog-input" id="remExactDt" type="datetime-local" step="1" value="' + esc(localVal) + '"></div>' +
+            '<div id="remDurBox" class="hidden row-3"><div><label class="dialog-label">Hours</label><input class="dialog-input" id="rHours" type="number" min="0" value="0"></div><div><label class="dialog-label">Minutes</label><input class="dialog-input" id="rMins" type="number" min="0" value="5"></div><div><label class="dialog-label">Seconds</label><input class="dialog-input" id="rSecs" type="number" min="0" value="0"></div></div>' +
+            '<div id="remMsgBox"><label class="dialog-label">Reminder Message (Optional)</label><input class="dialog-input" id="remMsgInp" maxlength="120" placeholder="Custom reminder text..." value="' + esc(curMsg) + '"></div>',
+      actions: [
+        { label: 'Cancel', onClick: closeDialog },
+        { label: 'Save Reminder', primary: true, onClick: function () {
+          var mode = $('#remMode').value, ts = null;
+          if (mode === 'datetime') {
+            var parsed = new Date($('#remExactDt').value).getTime();
+            if (!isFinite(parsed) || parsed <= now()) { showToast('Choose a future date & time.'); return; }
+            ts = parsed;
+          } else if (mode === 'duration') {
+            var h = parseInt($('#rHours').value || '0', 10) || 0, m = parseInt($('#rMins').value || '0', 10) || 0, s = parseInt($('#rSecs').value || '0', 10) || 0;
+            var ms = (h * 3600 + m * 60 + s) * 1000;
+            if (ms <= 0) { showToast('Enter at least 1 second.'); return; }
+            ts = now() + ms;
+          }
+          var remMsg = ($('#remMsgInp') ? $('#remMsgInp').value.trim() : '');
+          opts.onApply(ts, remMsg);
+        } }
+      ]
+    });
+    $('#remMode').value = curTs ? 'datetime' : 'datetime';
+    function syncRemMode() {
+      var m = $('#remMode').value;
+      $('#remDtBox').classList.toggle('hidden', m !== 'datetime');
+      $('#remDurBox').classList.toggle('hidden', m !== 'duration');
+      $('#remMsgBox').classList.toggle('hidden', m === 'none');
+    }
+    syncRemMode();
+    $('#remMode').onchange = syncRemMode;
+  }
+
+  function openReminderDialog(item, kind, parentFolder) {
+    if (!item) return;
+    if (hasNative() && window.NativeNotes.requestNotificationPermission) window.NativeNotes.requestNotificationPermission();
+    openReminderFormModal({
+      eyebrow: 'EXACT REMINDER',
+      title: 'Remind · ' + (item.title || item.name || 'Item'),
+      initialAt: item.reminderAt || null,
+      initialMsg: item.reminderText || '',
+      onApply: function (ts, msg) {
+        applyReminderToItem(item, kind, ts, msg, parentFolder);
+        closeDialog();
+        persist(ts ? ('Reminder set for ' + formatDateTimeSec(ts) + '.') : 'Reminder cleared.');
+      }
+    });
+  }
+
+  function openBulkReminderDialog(sel) {
+    if (!sel) return;
+    if (hasNative() && window.NativeNotes.requestNotificationPermission) window.NativeNotes.requestNotificationPermission();
+    var total = sel.notes.length + sel.folders.length + sel.files.length + sel.sfiles.length;
+    if (!total) return;
+    openReminderFormModal({
+      eyebrow: 'BULK REMINDER',
+      title: 'Remind ' + total + ' Selected Item(s)',
+      initialAt: null,
+      initialMsg: '',
+      onApply: function (ts, msg) {
+        var i;
+        for (i = 0; i < sel.notes.length; i++) applyReminderToItem(sel.notes[i], 'note', ts, msg, null);
+        for (i = 0; i < sel.folders.length; i++) applyReminderToItem(sel.folders[i], 'folder', ts, msg, null);
+        for (i = 0; i < sel.files.length; i++) applyReminderToItem(sel.files[i].file, 'file', ts, msg, sel.files[i].folder);
+        for (i = 0; i < sel.sfiles.length; i++) applyReminderToItem(sel.sfiles[i], 'sfile', ts, msg, null);
+        clearSelection(); closeDialog();
+        persist(ts ? ('Reminder scheduled for ' + total + ' item(s).') : ('Cleared reminders on ' + total + ' item(s).'));
+      }
+    });
+  }
+
+  window.openReminderTarget = function (remId, remKind, remPriv) {
+    var s = String(remId || '');
+    function locateAndOpen() {
+      if (remKind === 'folder' || s.indexOf('folder:') === 0) {
+        var fid = s.indexOf('folder:') === 0 ? s.slice(7) : s;
+        var fld = currentFolder(fid);
+        if (fld) {
+          view = 'folders'; filter = fld.archived ? 'archived' : (fld.hidden ? 'hidden' : (fld.trashedAt ? 'trash' : 'all'));
+          folderId = null; render(); openFolderSafely(fld);
+        }
+        return;
+      }
+      if (remKind === 'file' || s.indexOf('file:') === 0) {
+        var ps = s.split(':'), pf = currentFolder(ps[1]);
+        if (pf) {
+          view = 'folders'; filter = 'all'; folderId = pf.id; render();
+          openFileActions(pf.id, ps[2]);
+        }
+        return;
+      }
+      if (remKind === 'sfile' || s.indexOf('sfile:') === 0) {
+        var sfid = s.indexOf('sfile:') === 0 ? s.slice(6) : s;
+        view = 'files'; filter = 'all'; folderId = null; render();
+        openStandaloneFileActions(sfid);
+        return;
+      }
+      for (var i = 0; i < state.notes.length; i++) {
+        if (state.notes[i].id === s) {
+          var n = state.notes[i];
+          view = n.kind === 'article' ? 'articles' : 'notes';
+          folderId = null; render(); openEditor(n);
+          return;
+        }
+      }
+      showToast('Reminded item is no longer present.');
+    }
+    if (remPriv) {
+      enterPrivateScope('whole', 'Private Space Reminder', function () {
+        wholePrivate = true; resetAllSectionPrivate(); locateAndOpen();
+      });
+    } else {
+      wholePrivate = false; resetAllSectionPrivate();
+      checkSectionAccess('notes', 'all', locateAndOpen);
+    }
+  };
+
   function openAssignCountDialog(targetObj, label, bucketKind, parentFolder) {
     showDialog({
       dialogId: 'assign-count',
@@ -7756,13 +7995,14 @@
               ['priv', SVG_SPACE, note.isPrivate ? 'To Standard' : 'To Private', ''],
               ['kind', SVG_ART, note.kind === 'article' ? 'To Note' : 'To Article', ''],
               ['timer', SVG_TIMER, 'Exact Timer', note.expiresAt ? 'active-opt' : ''],
+              ['remind', SVG_BELL, 'Remind', note.reminderAt ? 'active-opt' : ''],
               ['archive', SVG_ARCHIVE, note.archived ? 'Unarchive' : 'Archive', note.archived ? 'active-opt' : ''],
-              ['notelock', SVG_LOCK, note.locked ? 'Locked Key' : 'Lock & Key', (note.locked ? 'active-opt ' : '') + 'full-span'],
               ['hide', SVG_HIDE, note.hidden ? 'Unhide' : 'Hide', note.hidden ? 'active-opt' : ''],
+              ['notelock', SVG_LOCK, note.locked ? 'Locked Key' : 'Lock & Key', (note.locked ? 'active-opt ' : '') + 'full-span'],
               ['delete', SVG_DEL, 'Trash', 'danger'],
               ['discard', SVG_RESET, 'Discard', 'danger'],
               ['delete_perm', SVG_DEL, 'Delete Note', 'danger'],
-              ['share', SVG_SHARE, 'Share', 'full-span']
+              ['share', SVG_SHARE, 'Share', '']
             ]
           : [
               ['edit', SVG_EDIT_SM, 'Open / Edit', ''],
@@ -7776,6 +8016,7 @@
               ['priv', SVG_SPACE, note.isPrivate ? 'To Standard' : 'To Private', ''],
               ['kind', SVG_ART, note.kind === 'article' ? 'To Notes' : 'To Articles', ''],
               ['timer', SVG_TIMER, 'Exact Timer', note.expiresAt ? 'active-opt' : ''],
+              ['remind', SVG_BELL, 'Remind', note.reminderAt ? 'active-opt' : ''],
               ['notelock', SVG_LOCK, note.locked ? 'Locked Key' : 'Lock & Key', note.locked ? 'active-opt' : ''],
               ['archive', SVG_ARCHIVE, note.archived ? 'Unarchive' : 'Archive', note.archived ? 'active-opt' : ''],
               ['hide', SVG_HIDE, note.hidden ? 'Unhide' : 'Hide', note.hidden ? 'active-opt' : ''],
@@ -7804,6 +8045,7 @@
       if (act === 'exportdoc') { openExportNoteDocDialog(note); return; }
       if (act === 'assign') { openAssignCountDialog(note, note.title || 'Note', 'note'); return; }
       if (act === 'timer') { openTimerDialog(note, 'note'); return; }
+      if (act === 'remind') { openReminderDialog(note, 'note'); return; }
       if (act === 'notelock') { openItemLockDialog(note, 'note', fromEditor); return; }
       if (act === 'move') { selectedKeys = {}; selectedKeys['note:' + note.id] = true; bulkMoveSelected(); return; }
       if (act === 'copy') { selectedKeys = {}; selectedKeys['note:' + note.id] = true; bulkCopySelected(); return; }
@@ -7865,6 +8107,7 @@
           ['priv', SVG_SPACE, folder.isPrivate ? 'To Standard' : 'To Private', ''],
           ['fldlock', SVG_LOCK, folder.locked ? 'Locked Key' : 'Lock & Key', folder.locked ? 'active-opt' : ''],
           ['timer', SVG_TIMER, 'Exact Timer', folder.expiresAt ? 'active-opt' : ''],
+          ['remind', SVG_BELL, 'Remind', folder.reminderAt ? 'active-opt' : ''],
           ['archive', SVG_ARCHIVE, folder.archived ? 'Unarchive' : 'Archive', folder.archived ? 'active-opt' : ''],
           ['hide', SVG_HIDE, folder.hidden ? 'Unhide' : 'Hide', folder.hidden ? 'active-opt' : ''],
           ['delete', SVG_DEL, 'Trash', 'danger'], ['delsec', SVG_DEL, 'Delete All', 'danger']
@@ -7925,6 +8168,7 @@
       if (act === 'assign') { openAssignCountDialog(folder, folder.name, 'folder'); return; }
       if (act === 'pinopt') { openPinOptionsDialog(folder, 'folder'); return; }
       if (act === 'timer') { openTimerDialog(folder, 'folder'); return; }
+      if (act === 'remind') { openReminderDialog(folder, 'folder'); return; }
       if (act === 'delsec') { selectedKeys = {}; selectedKeys['folder:' + folder.id] = true; openContextualDeleteDialog(); return; }
       if (act === 'priv') { moveFolderPrivacy(folder, !folder.isPrivate); closeDialog(); persist('Folder space updated.'); return; }
       if (act === 'restore') { restoreItemCleanly(folder, 'folder'); closeDialog(); persist('Folder restored.'); return; }
@@ -7949,6 +8193,7 @@
       ['save', SVG_EXP, 'Save Device', ''],
       ['assign', SVG_EDIT_SM, 'Assign # (' + (file.assignedNumber || '-') + ')', ''],
       ['pinopt', SVG_PIN, 'Pin Options', (file.pinned || file.pinnedNotif) ? 'active-opt' : ''],
+      ['remind', SVG_BELL, 'Remind', file.reminderAt ? 'active-opt' : ''],
       ['priv', SVG_SPACE, file.isPrivate ? 'To Standard' : 'To Private', ''],
       ['move', SVG_MOVE, 'Move', ''], ['copy', SVG_COPY, 'Copy', ''], ['meta', SVG_CAT, 'Edit Info', ''],
       ['delete', SVG_DEL, 'Remove File', 'danger'],
@@ -7972,6 +8217,7 @@
       if (act === 'save') { closeDialog(); if (hasNative() && window.NativeNotes.saveAttachmentToDevice) window.NativeNotes.saveAttachmentToDevice(file.path, file.name || 'file', file.mimeType || 'application/octet-stream'); return; }
       if (act === 'assign') { openAssignCountDialog(file, file.name || 'File', 'file', folder); return; }
       if (act === 'pinopt') { openPinOptionsDialog(file, 'file'); return; }
+      if (act === 'remind') { openReminderDialog(file, 'file', folder); return; }
       if (act === 'move') { selectedKeys = {}; selectionOrder = ['file:' + folder.id + ':' + file.id]; selectedKeys['file:' + folder.id + ':' + file.id] = true; bulkMoveSelected(); return; }
       if (act === 'copy') { selectedKeys = {}; selectionOrder = ['file:' + folder.id + ':' + file.id]; selectedKeys['file:' + folder.id + ':' + file.id] = true; bulkCopySelected(); return; }
       if (act === 'meta') {
@@ -7991,6 +8237,10 @@
       }
       if (act === 'priv') { file.isPrivate = !file.isPrivate; if (file.isPrivate) file.pinnedNotif = false; folder.updatedAt = now(); closeDialog(); persist('File space updated.'); return; }
       if (act === 'delete') {
+        if (file.reminderAt && hasNative() && window.NativeNotes.cancelItemReminder) {
+          file.reminderAt = null;
+          window.NativeNotes.cancelItemReminder(reminderNativeId(file, 'file', folder));
+        }
         var bkt = getItemBucket(file, 'file', folder), oldN = file.assignedNumber;
         folder.attachments = folder.attachments.filter(function (x) { return x.id !== file.id; });
         shiftBucketAfterRemove(bkt, oldN); folder.updatedAt = now(); closeDialog(); persist('File removed.');
@@ -8014,6 +8264,7 @@
       ['copy', SVG_COPY, 'Copy', ''],
       ['subsec', SVG_CAT, 'Subsection', ''],
       ['timer', SVG_TIMER, 'Exact Timer', sf.expiresAt ? 'active-opt' : ''],
+      ['remind', SVG_BELL, 'Remind', sf.reminderAt ? 'active-opt' : ''],
       ['priv', SVG_SPACE, sf.isPrivate ? 'To Standard' : 'To Private', ''],
       ['meta', SVG_EDIT_SM, 'Edit Info', ''],
       ['origin', SVG_FOLDER, 'Open ' + sectionOriginName(origSec), ''],
@@ -8036,6 +8287,7 @@
       if (act === 'opennp') { closeDialog(); openFileInNotepad({ kind: 'sfile', item: sf, folder: null }); return; }
       if (act === 'open') { closeDialog(); openExternalWithExactName(sf); return; }
       if (act === 'timer') { openTimerDialog(sf, 'sfile'); return; }
+      if (act === 'remind') { openReminderDialog(sf, 'sfile'); return; }
       if (act === 'share') { closeDialog(); if (hasNative()) window.NativeNotes.shareAttachment(sf.path, sf.mimeType || 'application/octet-stream', sf.name || 'file'); return; }
       if (act === 'save') { closeDialog(); if (hasNative() && window.NativeNotes.saveAttachmentToDevice) window.NativeNotes.saveAttachmentToDevice(sf.path, sf.name || 'file', sf.mimeType || 'application/octet-stream'); return; }
       if (act === 'assign') { openAssignCountDialog(sf, sf.name || 'File', 'sfile'); return; }
@@ -8264,7 +8516,11 @@
         return;
       }
       if (pendingAttachmentKind === 'custom-app-icon' && items[0]) {
-        if (hasNative() && window.NativeNotes.setCustomAppIcon) {
+        if (pendingStealthDraft) {
+          pendingStealthDraft.customIconPath = items[0].path;
+          showToast('Icon staged. Tap Apply & Save to confirm.');
+          openStealthSettings(pendingStealthDraft);
+        } else if (hasNative() && window.NativeNotes.setCustomAppIcon) {
           window.NativeNotes.setCustomAppIcon(items[0].path);
           applyStaticTranslations();
           showToast('Imported custom app icon from storage.');

@@ -3,6 +3,8 @@ package com.unique.select.notes;
 import android.app.NotificationManager;
 import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -10,7 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.widget.Toast;
 
-/** Handles inline RemoteInput actions (Title, + Note, + Article) and Unpin taps from the Android notification bar. */
+/** Handles inline RemoteInput actions (Title, + Note, + Article), Copy, Dismiss, and Unpin from notification bar. */
 public final class NoteActionReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -19,6 +21,27 @@ public final class NoteActionReceiver extends BroadcastReceiver {
 
         if (NoteNotificationHelper.ACTION_REPOST_QUICK.equals(action)) {
             NoteNotificationHelper.showQuickCapture(context);
+            return;
+        }
+
+        if (NoteNotificationHelper.ACTION_DISMISS_NOTIF.equals(action)) {
+            int nid = intent.getIntExtra(NoteNotificationHelper.EXTRA_NOTIF_ID, -1);
+            if (nid >= 0) {
+                NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(nid);
+            }
+            return;
+        }
+
+        if (NoteNotificationHelper.ACTION_COPY_TEXT.equals(action)) {
+            String txt = intent.getStringExtra(NoteNotificationHelper.EXTRA_COPY_TEXT);
+            if (txt != null && !txt.isEmpty()) {
+                try {
+                    ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Notes", txt));
+                    Toast.makeText(context, "Copied to clipboard.", Toast.LENGTH_SHORT).show();
+                } catch (Exception ignored) { }
+            }
             return;
         }
 
