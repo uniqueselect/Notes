@@ -8,7 +8,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.widget.RemoteViews;
 
-/** One-glance Quick Dock Widget (+ Note, + Article, + Folder, + File, Search, Open). */
+/** Single Home Screen AppWidget (+ • Note): + Note, + Article, + Folder, + File, Organize, Search, Open App. */
 public final class NotesQuickWidgetProvider extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -24,6 +24,7 @@ public final class NotesQuickWidgetProvider extends AppWidgetProvider {
             rv.setOnClickPendingIntent(R.id.widgetBtnArticle, actionPi(ctx, 8102, "new_article"));
             rv.setOnClickPendingIntent(R.id.widgetBtnFolder, actionPi(ctx, 8103, "new_folder"));
             rv.setOnClickPendingIntent(R.id.widgetBtnFile, actionPi(ctx, 8104, "new_file"));
+            rv.setOnClickPendingIntent(R.id.widgetBtnOrganize, actionPi(ctx, 8106, "organize"));
             rv.setOnClickPendingIntent(R.id.widgetBtnSearch, actionPi(ctx, 8105, "focus_search"));
             awm.updateAppWidget(id, rv);
         }

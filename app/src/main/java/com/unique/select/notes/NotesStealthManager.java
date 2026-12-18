@@ -47,9 +47,7 @@ final class NotesStealthManager {
     };
 
     static final String[] WIDGET_PROVIDERS = new String[]{
-            "com.unique.select.notes.NotesQuickWidgetProvider",
-            "com.unique.select.notes.NotesFeedWidgetProvider",
-            "com.unique.select.notes.NotesStickyWidgetProvider"
+            "com.unique.select.notes.NotesQuickWidgetProvider"
     };
 
     private NotesStealthManager() { }

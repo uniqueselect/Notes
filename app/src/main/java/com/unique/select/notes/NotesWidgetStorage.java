@@ -80,23 +80,54 @@ final class NotesWidgetStorage {
     }
 
     static JSONArray searchItems(Context ctx, String query) {
+        return searchItems(ctx, query, "all");
+    }
+
+    static JSONArray searchItems(Context ctx, String query, String scope) {
         JSONArray out = new JSONArray();
         String q = query == null ? "" : query.trim().toLowerCase();
+        String sc = (scope == null || scope.isEmpty()) ? "all" : scope;
         JSONObject snap = getSnapshot(ctx);
-        String[] keys = new String[]{"pinned", "notes", "articles", "folders", "files"};
+        String[] keys = "all".equals(sc)
+                ? new String[]{"pinned", "notes", "articles", "folders", "files", "categories", "tags", "subsections"}
+                : new String[]{sc};
         java.util.HashSet<String> seen = new java.util.HashSet<>();
         for (String k : keys) {
             JSONArray arr = optArr(snap, k);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject item = arr.optJSONObject(i);
                 if (item == null) continue;
-                String id = item.optString("id", k + "_" + i);
-                if (seen.contains(id)) continue;
-                String hay = (item.optString("title", "") + " " + item.optString("sub", "")
-                        + " " + item.optString("body", "") + " #" + item.optInt("num", 0)).toLowerCase();
+                String title = item.optString("title", item.optString("name", ""));
+                String id = item.optString("id", k + "_" + i + "_" + title);
+                String dedupKey = k + ":" + id;
+                if ("all".equals(sc) && !"pinned".equals(k)) {
+                    // Avoid duplicate card when pinned already showed the note/folder/file
+                    dedupKey = id;
+                }
+                if (seen.contains(dedupKey)) continue;
+                int numVal = item.optInt("num", item.optInt("order", 0));
+                String hay = (title + " " + item.optString("sub", "")
+                        + " " + item.optString("description", "")
+                        + " " + item.optString("body", "")
+                        + " " + item.optString("category", "")
+                        + " " + item.optString("tags", "")
+                        + " #" + numVal).toLowerCase();
                 if (q.isEmpty() || hay.contains(q)) {
-                    seen.add(id);
-                    out.put(item);
+                    seen.add(dedupKey);
+                    try {
+                        JSONObject copy = new JSONObject(item.toString());
+                        if (!copy.has("title")) copy.put("title", title);
+                        if (!copy.has("kind")) {
+                            String inferred = "categories".equals(k) ? "category"
+                                    : ("tags".equals(k) ? "tag"
+                                    : ("subsections".equals(k) ? "subsection" : k));
+                            copy.put("kind", inferred);
+                        }
+                        if (!copy.has("num") && numVal > 0) copy.put("num", numVal);
+                        out.put(copy);
+                    } catch (Exception ignored) {
+                        out.put(item);
+                    }
                 }
             }
         }
@@ -152,24 +183,54 @@ final class NotesWidgetStorage {
                     snap.put(k, arr);
                 }
             } else {
-                String arrKey = "notes";
-                String kind = "note";
-                if ("create_article".equals(type)) { arrKey = "articles"; kind = "article"; }
-                else if ("create_folder".equals(type)) { arrKey = "folders"; kind = "folder"; }
-                else if ("create_file".equals(type)) { arrKey = "files"; kind = "sfile"; }
-                JSONArray arr = optArr(snap, arrKey);
-                JSONObject entry = new JSONObject()
-                        .put("id", id)
-                        .put("num", arr.length() + 1)
-                        .put("title", title)
-                        .put("description", desc)
-                        .put("body", body)
-                        .put("sub", preview.isEmpty() ? ("Saved via widget") : preview)
-                        .put("kind", kind);
-                JSONArray next = new JSONArray();
-                next.put(entry);
-                for (int i = 0; i < arr.length(); i++) next.put(arr.opt(i));
-                snap.put(arrKey, next);
+                if ("create_subsection".equals(type)) {
+                    JSONArray subs = optArr(snap, "subsections");
+                    JSONObject sub = new JSONObject()
+                            .put("id", id)
+                            .put("name", title)
+                            .put("sectionKey", op.optString("sectionKey", "notes"))
+                            .put("order", subs.length() + 1)
+                            .put("isPrivate", op.optBoolean("isPrivate", false));
+                    subs.put(sub);
+                    snap.put("subsections", subs);
+                } else if ("create_category".equals(type) || "create_tag".equals(type)) {
+                    String taxKey = "create_category".equals(type) ? "categories" : "tags";
+                    JSONArray taxArr = optArr(snap, taxKey);
+                    JSONObject entry = new JSONObject()
+                            .put("id", title.toLowerCase())
+                            .put("title", title)
+                            .put("name", title)
+                            .put("num", taxArr.length() + 1)
+                            .put("sub", "create_category".equals(type) ? "Category" : "Tag")
+                            .put("kind", "create_category".equals(type) ? "category" : "tag")
+                            .put("isPrivate", op.optBoolean("isPrivate", false));
+                    taxArr.put(entry);
+                    snap.put(taxKey, taxArr);
+                } else {
+                    String arrKey = "notes";
+                    String kind = "note";
+                    if ("create_article".equals(type)) { arrKey = "articles"; kind = "article"; }
+                    else if ("create_folder".equals(type)) { arrKey = "folders"; kind = "folder"; }
+                    else if ("create_file".equals(type)) { arrKey = "files"; kind = "sfile"; }
+                    JSONArray arr = optArr(snap, arrKey);
+                    JSONObject entry = new JSONObject()
+                            .put("id", id)
+                            .put("num", arr.length() + 1)
+                            .put("title", title)
+                            .put("description", desc)
+                            .put("body", body)
+                            .put("sub", preview.isEmpty() ? ("Saved via + • Note") : preview)
+                            .put("category", op.optString("category", ""))
+                            .put("tags", op.optString("tags", ""))
+                            .put("folderId", op.optString("folderId", ""))
+                            .put("subSectionId", op.optString("subSectionId", ""))
+                            .put("isPrivate", op.optBoolean("isPrivate", false))
+                            .put("kind", kind);
+                    JSONArray next = new JSONArray();
+                    next.put(entry);
+                    for (int i = 0; i < arr.length(); i++) next.put(arr.opt(i));
+                    snap.put(arrKey, next);
+                }
             }
             p.edit().putString(KEY_SNAPSHOT, snap.toString()).commit();
         } catch (Exception ignored) { }
@@ -185,12 +246,6 @@ final class NotesWidgetStorage {
             AppWidgetManager awm = AppWidgetManager.getInstance(ctx);
             if (awm == null) return;
             NotesQuickWidgetProvider.updateAll(ctx, awm, awm.getAppWidgetIds(new ComponentName(ctx, NotesQuickWidgetProvider.class)));
-            int[] feedIds = awm.getAppWidgetIds(new ComponentName(ctx, NotesFeedWidgetProvider.class));
-            NotesFeedWidgetProvider.updateAll(ctx, awm, feedIds);
-            if (feedIds != null && feedIds.length > 0) {
-                awm.notifyAppWidgetViewDataChanged(feedIds, R.id.widgetFeedList);
-            }
-            NotesStickyWidgetProvider.updateAll(ctx, awm, awm.getAppWidgetIds(new ComponentName(ctx, NotesStickyWidgetProvider.class)));
         } catch (Throwable ignored) { }
     }
 }

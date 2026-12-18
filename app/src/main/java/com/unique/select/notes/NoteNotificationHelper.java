@@ -107,6 +107,19 @@ final class NoteNotificationHelper {
         showQuickCapture(context);
     }
 
+    static void clearNotifTargets(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_DRAFT_TITLE)
+                .remove(KEY_TARGET_FOLDER_ID)
+                .remove(KEY_TARGET_FOLDER_NAME)
+                .remove(KEY_TARGET_SUBSEC_ID)
+                .remove(KEY_TARGET_SUBSEC_NAME)
+                .remove(KEY_TARGET_CAT)
+                .remove(KEY_TARGET_TAG)
+                .apply();
+        showQuickCapture(context);
+    }
+
     static JSONObject getNotifTargets(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         JSONObject o = new JSONObject();

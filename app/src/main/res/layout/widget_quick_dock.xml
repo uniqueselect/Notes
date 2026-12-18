@@ -3,7 +3,7 @@
     android:id="@+id/widgetQuickRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#E60C1829"
+    android:background="#EE0B1728"
     android:orientation="vertical"
     android:padding="10dp">
 
@@ -12,30 +12,84 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingBottom="6dp">
+        android:paddingBottom="7dp">
 
         <TextView
             android:id="@+id/widgetQuickTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="NOTES · QUICK DOCK"
+            android:text="+ • Note"
             android:textColor="#38BDF8"
-            android:textSize="11sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widgetQuickOpenBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="#3338BDF8"
-            android:paddingLeft="8dp"
-            android:paddingTop="3dp"
-            android:paddingRight="8dp"
-            android:paddingBottom="3dp"
-            android:text="Open"
+            android:background="#2B38BDF8"
+            android:paddingLeft="10dp"
+            android:paddingTop="4dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="4dp"
+            android:text="Open App"
             android:textColor="#E0F2FE"
             android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginBottom="5dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widgetBtnNote"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_marginRight="5dp"
+            android:layout_weight="1"
+            android:background="#3338BDF8"
+            android:gravity="center"
+            android:maxLines="2"
+            android:padding="4dp"
+            android:text="+ Note"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widgetBtnArticle"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_marginRight="5dp"
+            android:layout_weight="1"
+            android:background="#2638BDF8"
+            android:gravity="center"
+            android:maxLines="2"
+            android:padding="4dp"
+            android:text="+ Article"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widgetBtnFolder"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="#2638BDF8"
+            android:gravity="center"
+            android:maxLines="2"
+            android:padding="4dp"
+            android:text="+ Folder"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -46,59 +100,35 @@
         android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/widgetBtnNote"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:layout_marginRight="4dp"
-            android:layout_weight="1"
-            android:background="#2638BDF8"
-            android:gravity="center"
-            android:text="+ Note"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widgetBtnArticle"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:layout_marginRight="4dp"
-            android:layout_weight="1"
-            android:background="#2638BDF8"
-            android:gravity="center"
-            android:text="+ Article"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widgetBtnFolder"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:layout_marginRight="4dp"
-            android:layout_weight="1"
-            android:background="#2638BDF8"
-            android:gravity="center"
-            android:text="+ Folder"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
             android:id="@+id/widgetBtnFile"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:layout_marginRight="4dp"
+            android:layout_marginEnd="5dp"
+            android:layout_marginRight="5dp"
             android:layout_weight="1"
             android:background="#2638BDF8"
             android:gravity="center"
+            android:maxLines="2"
+            android:padding="4dp"
             android:text="+ File"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widgetBtnOrganize"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_marginRight="5dp"
+            android:layout_weight="1"
+            android:background="#2638BDF8"
+            android:gravity="center"
+            android:maxLines="2"
+            android:padding="4dp"
+            android:text="Organize"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -106,11 +136,13 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="#3D38BDF8"
+            android:background="#4438BDF8"
             android:gravity="center"
+            android:maxLines="2"
+            android:padding="4dp"
             android:text="Search"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

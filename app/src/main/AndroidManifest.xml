@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.unique.select.notes"
-    android:versionCode="43"
-    android:versionName="2.8.7">
+    android:versionCode="44"
+    android:versionName="2.8.8">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="37" />
 
@@ -125,43 +125,15 @@
             </intent-filter>
         </receiver>
 
-        <!-- Home Screen AppWidgets (Automatically disabled when disguised as Calculator or Hidden) -->
+        <!-- Single Home Screen AppWidget (+ • Note, auto-disabled when disguised or hidden) -->
         <receiver
             android:name=".NotesQuickWidgetProvider"
-            android:label="Notes · Quick Dock"
+            android:label="+ • Note"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_info" />
-        </receiver>
-
-        <receiver
-            android:name=".NotesFeedWidgetProvider"
-            android:label="Notes · Workspace Hub"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.unique.select.notes.WIDGET_FEED_TAB" />
-                <action android:name="com.unique.select.notes.WIDGET_FEED_REFRESH" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_feed_info" />
-        </receiver>
-
-        <service
-            android:name=".NotesFeedWidgetService"
-            android:permission="android.permission.BIND_REMOTEVIEWS"
-            android:exported="false" />
-
-        <receiver
-            android:name=".NotesStickyWidgetProvider"
-            android:label="Notes · Sticky Pin"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.unique.select.notes.WIDGET_STICKY_NEXT" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_sticky_info" />
         </receiver>
     </application>
 </manifest>

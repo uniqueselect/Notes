@@ -660,10 +660,9 @@ body.is-fullscreen .editor-panel {
 }
 
 .badge {
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-word;
   padding: 3px 7px;
   border-radius: 7px;
   background: rgba(56, 189, 248, 0.14);
@@ -1008,17 +1007,19 @@ body.is-fullscreen .editor-panel {
   -webkit-flex: 1 1 0;
   flex: 1 1 0;
   min-width: 0;
-  height: 46px;
+  min-height: 46px;
+  height: auto;
   margin: 0;
-  padding: 4px 2px;
+  padding: 5px 2px;
   border-radius: 12px;
   background: rgba(16, 35, 60, 0.90);
   border: 1px solid rgba(125, 211, 252, 0.34);
   color: #d8eeff;
   font-size: 9px;
   font-weight: 800;
-  line-height: 1.08;
-  white-space: nowrap;
+  line-height: 1.1;
+  white-space: normal;
+  text-align: center;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -1035,12 +1036,16 @@ body.is-fullscreen .editor-panel {
 .filter-chip .chip-lbl {
   display: -webkit-inline-flex;
   display: inline-flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
   -webkit-align-items: center;
   align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
   gap: 2px;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  text-align: center;
 }
 .filter-chip b { margin-left: 1px; color: #7dd3fc; font-size: 8.5px; font-weight: 800; }
 .filter-chip:active { -webkit-transform: scale(0.95); transform: scale(0.95); }
@@ -1128,16 +1133,18 @@ body.is-fullscreen .editor-panel {
 .segment {
   width: calc(33.333% - 5px);
   margin: 2.5px;
-  height: 46px;
-  padding: 4px 4px;
+  min-height: 46px;
+  height: auto;
+  padding: 5px 4px;
   border-radius: 12px;
   background: rgba(16, 35, 60, 0.90);
   border: 1px solid rgba(125, 211, 252, 0.34);
   color: #d8eeff;
   font-size: 9.5px;
   font-weight: 800;
-  line-height: 1.08;
-  white-space: nowrap;
+  line-height: 1.12;
+  white-space: normal;
+  text-align: center;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -1244,9 +1251,9 @@ body.is-fullscreen .editor-panel {
   flex: 0 0 auto;
 }
 .sel-btn span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.12;
   max-width: 100%;
 }
 .sel-btn:active { -webkit-transform: scale(0.95); transform: scale(0.95); }
@@ -3164,8 +3171,9 @@ body[data-theme="glass"] .subtab-btn {
   outline: 0;
 }
 .tax-act-btn {
-  height: 34px;
-  padding: 0 11px;
+  min-height: 34px;
+  height: auto;
+  padding: 5px 10px;
   margin-left: 0;
   border-radius: 10px;
   border: 1px solid rgba(125, 211, 252, 0.34);
@@ -3174,13 +3182,19 @@ body[data-theme="glass"] .subtab-btn {
   font-size: 10.5px;
   font-weight: 700;
   gap: 5px;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
   display: -webkit-inline-flex;
   display: inline-flex;
   -webkit-align-items: center;
   align-items: center;
   -webkit-justify-content: center;
   justify-content: center;
+}
+.tax-tools-row .tax-act-btn:only-child {
+  -webkit-flex: 1 1 100%;
+  flex: 1 1 100%;
 }
 .tax-act-btn svg {
   width: 13px;
@@ -4017,19 +4031,31 @@ body[data-theme="bw"] .strip-icon-btn.active {
   font-size: 10px !important;
 }
 .stealth-mode-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  margin-bottom: 4px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  margin: 0 -4px;
 }
 .stealth-mode-row .action-hub-btn {
-  width: 100%;
-  margin: 0;
-  min-height: 36px;
-  padding: 5px 6px;
+  width: calc(50% - 8px);
+  margin: 4px;
+  min-height: 44px;
+  padding: 6px 8px;
   -webkit-justify-content: center;
   justify-content: center;
-  font-size: 10px;
+  text-align: center;
+  font-size: 10.5px;
+  white-space: normal;
+  overflow: visible;
+}
+.stealth-mode-row .action-hub-btn.full-span {
+  width: calc(100% - 8px);
+}
+.stealth-block .tax-tools-row .tax-act-btn {
+  -webkit-flex: 1 1 42%;
+  flex: 1 1 42%;
+  min-height: 38px;
 }
 .stealth-block {
   border: 1.5px solid rgba(125, 211, 252, 0.30);

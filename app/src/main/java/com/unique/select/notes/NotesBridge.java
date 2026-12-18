@@ -140,7 +140,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.8.7")
+                    .put("versionName", "2.8.8")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -195,6 +195,18 @@ public final class NotesBridge {
     @JavascriptInterface
     public String drainPendingQuickNotes() {
         return NoteNotificationHelper.drainPendingQuickNotes(activity);
+    }
+
+    @JavascriptInterface
+    public String getNotifTargetsJson() {
+        return NoteNotificationHelper.getNotifTargets(activity).toString();
+    }
+
+    @JavascriptInterface
+    public void clearNotifTargets() {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { NoteNotificationHelper.clearNotifTargets(activity); }
+        });
     }
 
     @JavascriptInterface
