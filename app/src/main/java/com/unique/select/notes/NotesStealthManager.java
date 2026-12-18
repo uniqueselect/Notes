@@ -23,13 +23,14 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 
 /**
- * Manages launcher icon + title presets, App Drawer Hide, KitKat Calculator Disguise mode
- * with flexible auth modes (PIN, Password, Biometric, Bio+PIN, Bio+Password), custom task title,
- * custom icon shortcuts, and automatic Home Widget suppression when disguised.
+ * Manages Notes / KitKat Calculator Disguise / Hide Drawer Icon modes,
+ * imported storage icon (for Recents, top bar & Home shortcut), custom task title,
+ * strict per-mode Calculator authentication (PIN, Password, Biometric, Bio+PIN, Bio+Password),
+ * PIN/Password reset, and automatic Home Widget & Notification suppression when disguised.
  */
 final class NotesStealthManager {
     private static final String PREFS = "usn_stealth_prefs";
-    private static final String KEY_MODE = "icon_mode";          // default | calculator | clock | files | vault | noir | hidden
+    private static final String KEY_MODE = "icon_mode";                // default | calculator | hidden
     private static final String KEY_CALC_AUTH_MODE = "calc_auth_mode"; // pin | password | biometric | bio_pin | bio_pass
     private static final String KEY_CALC_REQUIRE_BOTH = "calc_req_both";
     private static final String KEY_CALC_PIN_SALT = "calc_salt";
@@ -38,14 +39,11 @@ final class NotesStealthManager {
     private static final String KEY_CALC_PASS_HASH = "calc_pass_hash";
     private static final String KEY_CALC_HINT = "calc_hint";
     private static final String KEY_CUSTOM_TITLE = "custom_title";
+    private static final String KEY_CUSTOM_ICON_PATH = "custom_icon_path";
 
     static final String[] LAUNCHER_ALIASES = new String[]{
             "com.unique.select.notes.NotesAlias",
-            "com.unique.select.notes.CalcAlias",
-            "com.unique.select.notes.ClockAlias",
-            "com.unique.select.notes.FilesAlias",
-            "com.unique.select.notes.VaultAlias",
-            "com.unique.select.notes.NoirAlias"
+            "com.unique.select.notes.CalcAlias"
     };
 
     static final String[] WIDGET_PROVIDERS = new String[]{
@@ -57,7 +55,9 @@ final class NotesStealthManager {
     private NotesStealthManager() { }
 
     static String getMode(Context ctx) {
-        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODE, "default");
+        String raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODE, "default");
+        if (!"default".equals(raw) && !"calculator".equals(raw) && !"hidden".equals(raw)) return "default";
+        return raw;
     }
 
     static String getCalcAuthMode(Context ctx) {
@@ -76,6 +76,16 @@ final class NotesStealthManager {
         String clean = title == null ? "" : title.trim();
         if (clean.isEmpty()) clean = "Notes";
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CUSTOM_TITLE, clean).commit();
+    }
+
+    static String getCustomIconPath(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CUSTOM_ICON_PATH, "");
+    }
+
+    static void setCustomIconPath(Context ctx, String path) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_CUSTOM_ICON_PATH, path == null ? "" : path.trim())
+                .commit();
     }
 
     static boolean isCalculatorDisguised(Context ctx) {
@@ -98,8 +108,8 @@ final class NotesStealthManager {
     static boolean hasCalcCode(Context ctx) {
         String auth = getCalcAuthMode(ctx);
         if ("biometric".equals(auth)) return true;
-        if ("password".equals(auth) || "bio_pass".equals(auth)) return hasCalcPassword(ctx) || hasCalcPin(ctx);
-        return hasCalcPin(ctx) || hasCalcPassword(ctx);
+        if ("password".equals(auth) || "bio_pass".equals(auth)) return hasCalcPassword(ctx);
+        return hasCalcPin(ctx);
     }
 
     static String getStateJson(Context ctx) {
@@ -114,6 +124,7 @@ final class NotesStealthManager {
                     .put("hasCalcPassword", hasCalcPassword(ctx))
                     .put("calcHint", p.getString(KEY_CALC_HINT, ""))
                     .put("customTitle", getCustomTitle(ctx))
+                    .put("customIconPath", getCustomIconPath(ctx))
                     .put("widgetsSuppressed", isWidgetsSuppressed(ctx))
                     .put("packageName", ctx.getPackageName())
                     .put("canHideCompletelyBelowQ", Build.VERSION.SDK_INT < 29)
@@ -160,21 +171,34 @@ final class NotesStealthManager {
             ed.putString(KEY_CALC_PASS_HASH, Base64.encodeToString(digest, Base64.NO_WRAP));
         }
 
-        // Validate credentials exist for selected mode
         boolean willHavePin = !cleanPin.isEmpty() || hasCalcPin(ctx);
         boolean willHavePass = !cleanPass.isEmpty() || hasCalcPassword(ctx);
         if (("pin".equals(cleanMode) || "bio_pin".equals(cleanMode)) && !willHavePin) {
-            throw new IllegalArgumentException("Please enter a numeric Calculator PIN.");
+            throw new IllegalArgumentException("Enter a numeric Calculator PIN before saving this mode.");
         }
         if (("password".equals(cleanMode) || "bio_pass".equals(cleanMode)) && !willHavePass) {
-            throw new IllegalArgumentException("Please enter a Calculator Password.");
+            throw new IllegalArgumentException("Enter a Calculator Password before saving this mode.");
+        }
+        ed.commit();
+    }
+
+    static void resetCalcSecret(Context ctx, String type) {
+        SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = p.edit();
+        if ("pin".equals(type) || "both".equals(type)) {
+            ed.remove(KEY_CALC_PIN_SALT).remove(KEY_CALC_PIN_HASH);
+        }
+        if ("password".equals(type) || "both".equals(type)) {
+            ed.remove(KEY_CALC_PASS_SALT).remove(KEY_CALC_PASS_HASH);
         }
         ed.commit();
     }
 
     static boolean verifyCalcCode(Context ctx, String attempt) {
-        if (verifyCalcAuth(ctx, "pin", attempt)) return true;
-        return verifyCalcAuth(ctx, "password", attempt);
+        String auth = getCalcAuthMode(ctx);
+        if ("password".equals(auth) || "bio_pass".equals(auth)) return verifyCalcAuth(ctx, "password", attempt);
+        if ("pin".equals(auth) || "bio_pin".equals(auth)) return verifyCalcAuth(ctx, "pin", attempt);
+        return false;
     }
 
     static boolean verifyCalcAuth(Context ctx, String type, String attempt) {
@@ -196,28 +220,34 @@ final class NotesStealthManager {
 
     static boolean verifyDialerSecret(Context ctx, String host) {
         if (host == null) return false;
-        if (verifyCalcCode(ctx, host)) return true;
+        if (verifyCalcAuth(ctx, "pin", host) || verifyCalcAuth(ctx, "password", host)) return true;
         return !hasCalcPin(ctx) && !hasCalcPassword(ctx) && "8824".equals(host.trim());
     }
 
     static String aliasForMode(String mode) {
-        if ("default".equals(mode)) return "com.unique.select.notes.NotesAlias";
         if ("calculator".equals(mode)) return "com.unique.select.notes.CalcAlias";
-        if ("clock".equals(mode)) return "com.unique.select.notes.ClockAlias";
-        if ("files".equals(mode)) return "com.unique.select.notes.FilesAlias";
-        if ("vault".equals(mode)) return "com.unique.select.notes.VaultAlias";
-        if ("noir".equals(mode)) return "com.unique.select.notes.NoirAlias";
+        if ("default".equals(mode)) return "com.unique.select.notes.NotesAlias";
         return null;
     }
 
     static void applyMode(Context ctx, String mode) {
-        if (!"default".equals(mode) && !"calculator".equals(mode) && !"clock".equals(mode)
-                && !"files".equals(mode) && !"vault".equals(mode)
-                && !"noir".equals(mode) && !"hidden".equals(mode)) {
+        if (!"default".equals(mode) && !"calculator".equals(mode) && !"hidden".equals(mode)) {
             throw new IllegalArgumentException("Unsupported launcher mode: " + mode);
         }
-        if ("calculator".equals(mode) && !hasCalcCode(ctx)) {
-            throw new IllegalStateException("Configure Disguise Auth (Biometric / PIN / Password) before enabling Calculator Disguise.");
+        if ("calculator".equals(mode)) {
+            String am = getCalcAuthMode(ctx);
+            if ("pin".equals(am) && !hasCalcPin(ctx)) {
+                throw new IllegalStateException("PIN Only selected — set a Calculator PIN first.");
+            }
+            if ("password".equals(am) && !hasCalcPassword(ctx)) {
+                throw new IllegalStateException("Password Only selected — set a Calculator Password first.");
+            }
+            if ("bio_pin".equals(am) && !hasCalcPin(ctx)) {
+                throw new IllegalStateException("Biometric + PIN selected — set a Calculator PIN first.");
+            }
+            if ("bio_pass".equals(am) && !hasCalcPassword(ctx)) {
+                throw new IllegalStateException("Biometric + Password selected — set a Calculator Password first.");
+            }
         }
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, mode).commit();
 
@@ -244,16 +274,13 @@ final class NotesStealthManager {
 
         if (suppressWidgets) {
             NoteNotificationHelper.syncPinnedNotifications(ctx, "[]");
-            NoteNotificationHelper.setQuickEnabled(ctx, false);
+            NoteNotificationHelper.setStealthSuppressed(ctx, true);
         } else {
+            NoteNotificationHelper.setStealthSuppressed(ctx, false);
             NotesWidgetStorage.updateAllWidgets(ctx);
         }
     }
 
-    /**
-     * Switches cleanly into the newly enabled launcher alias task (e.g., CalcActivity for Calculator
-     * or MainActivity for Notes/Clock/Files/Utilities/Pad) and removes the stale Recents entry.
-     */
     static void relaunchForCurrentMode(Activity activity) {
         if (activity == null) return;
         String alias = aliasForMode(getMode(activity));
@@ -273,7 +300,7 @@ final class NotesStealthManager {
     @SuppressWarnings("deprecation")
     static String pinCustomIconShortcut(Context ctx, String label, String imagePath) {
         try {
-            String safeLabel = (label == null || label.trim().isEmpty()) ? "My Space" : label.trim();
+            String safeLabel = (label == null || label.trim().isEmpty()) ? getCustomTitle(ctx) : label.trim();
             Bitmap bmp = null;
             if (imagePath != null && !imagePath.trim().isEmpty()) {
                 try (InputStream in = WebAttachmentStorage.openPlainStream(ctx, imagePath)) {

@@ -106,6 +106,8 @@ button:active {
 }
 
 .brand-mark {
+  position: relative;
+  overflow: hidden;
   width: 30px;
   height: 30px;
   margin-right: 10px;
@@ -119,6 +121,13 @@ button:active {
   -webkit-justify-content: center;
   justify-content: center;
   padding: 7px 6px;
+}
+.brand-custom-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .brand-mark span {
@@ -3113,15 +3122,38 @@ body[data-theme="glass"] .subtab-btn {
 .tax-bar {
   display: -webkit-flex;
   display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0 0 9px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  background: rgba(14, 30, 52, 0.56);
+}
+.tax-search-row {
+  display: -webkit-flex;
+  display: flex;
   -webkit-align-items: center;
   align-items: center;
-  margin: 0 0 7px;
+  gap: 7px;
+  width: 100%;
+}
+.tax-tools-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
 }
 .tax-select {
-  -webkit-flex: 1 1 auto;
-  flex: 1 1 auto;
+  -webkit-flex: 1.25 1 0;
+  flex: 1.25 1 0;
   min-width: 0;
-  height: 34px;
+  height: 35px;
   padding: 0 10px;
   border-radius: 10px;
   border: 1px solid rgba(125, 211, 252, 0.30);
@@ -3133,14 +3165,15 @@ body[data-theme="glass"] .subtab-btn {
 }
 .tax-act-btn {
   height: 34px;
-  padding: 0 10px;
-  margin-left: 6px;
+  padding: 0 11px;
+  margin-left: 0;
   border-radius: 10px;
-  border: 1px solid rgba(125, 211, 252, 0.30);
-  background: rgba(16, 36, 62, 0.84);
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  background: rgba(16, 36, 62, 0.88);
   color: #d6eafd;
   font-size: 10.5px;
   font-weight: 700;
+  gap: 5px;
   white-space: nowrap;
   display: -webkit-inline-flex;
   display: inline-flex;
@@ -3148,6 +3181,13 @@ body[data-theme="glass"] .subtab-btn {
   align-items: center;
   -webkit-justify-content: center;
   justify-content: center;
+}
+.tax-act-btn svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
 }
 .tax-act-btn.danger {
   background: rgba(190, 40, 62, 0.22);
@@ -3951,4 +3991,69 @@ body[data-theme="bw"] .strip-icon-btn.active {
   background: rgba(56, 189, 248, 0.16);
   border: 1px solid rgba(125, 211, 252, 0.35);
   color: #bae6fd;
+}
+.file-ext-bar {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 7px;
+  padding: 6px 7px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  background: rgba(12, 27, 48, 0.50);
+}
+.file-ext-search {
+  width: 118px !important;
+  -webkit-flex: 0 0 auto !important;
+  flex: 0 0 auto !important;
+  height: 27px !important;
+  min-height: 27px !important;
+  margin-bottom: 0 !important;
+  padding: 0 8px !important;
+  font-size: 10px !important;
+}
+.stealth-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.stealth-mode-row .action-hub-btn {
+  width: 100%;
+  margin: 0;
+  min-height: 36px;
+  padding: 5px 6px;
+  -webkit-justify-content: center;
+  justify-content: center;
+  font-size: 10px;
+}
+.stealth-block {
+  border: 1.5px solid rgba(125, 211, 252, 0.30);
+  border-radius: 11px;
+  background: rgba(12, 27, 48, 0.58);
+  padding: 7px 8px;
+  margin-bottom: 7px;
+}
+.stealth-block .dialog-input,
+.stealth-block .tax-select {
+  height: 31px !important;
+  min-height: 31px !important;
+  margin-bottom: 5px !important;
+  font-size: 10.5px !important;
+}
+body[data-theme="light"] .tax-bar,
+body[data-theme="light"] .file-ext-bar,
+body[data-theme="light"] .stealth-block {
+  background: #f0f7fe;
+  border-color: #bae6fd;
+}
+body[data-theme="bw"] .tax-bar,
+body[data-theme="bw"] .file-ext-bar,
+body[data-theme="bw"] .stealth-block {
+  background: #121212;
+  border-color: rgba(255, 255, 255, 0.30);
 }

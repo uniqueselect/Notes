@@ -18,25 +18,34 @@ import java.util.Set;
 
 /**
  * Platform Notification manager (API 19-37, zero AndroidX dependencies).
- * Supports Quick Capture (Title + Note inline RemoteInput on API 20+ and Activity capture fallback)
- * and individual pinned note notifications with Unpin actions.
+ * Supports inline RemoteInput Title, + Note, + Article capture on API 20+
+ * with persistent Folder / Subsection / Category / Tag targeting via WidgetQuickActivity.
  */
 final class NoteNotificationHelper {
     static final String CHANNEL_QUICK = "usn_quick_capture";
     static final String CHANNEL_PINNED = "usn_pinned_notes";
     static final String ACTION_QUICK_TITLE = "com.unique.select.notes.QUICK_TITLE";
     static final String ACTION_QUICK_SAVE = "com.unique.select.notes.QUICK_SAVE";
+    static final String ACTION_QUICK_ARTICLE = "com.unique.select.notes.QUICK_ARTICLE";
     static final String ACTION_REPOST_QUICK = "com.unique.select.notes.REPOST_QUICK";
     static final String ACTION_UNPIN_NOTE = "com.unique.select.notes.UNPIN_NOTE_NOTIF";
 
     static final String EXTRA_TITLE = "note_title";
     static final String EXTRA_BODY = "note_body";
+    static final String EXTRA_ARTICLE_BODY = "article_body";
     static final String EXTRA_NOTE_ID = "note_id";
 
     static final int ID_QUICK = 4101;
     static final String PREFS = "usn_notif_state";
     static final String KEY_QUICK_ENABLED = "quick_enabled";
+    static final String KEY_USER_QUICK_PREF = "user_quick_pref";
     static final String KEY_DRAFT_TITLE = "draft_title";
+    static final String KEY_TARGET_FOLDER_ID = "target_folder_id";
+    static final String KEY_TARGET_FOLDER_NAME = "target_folder_name";
+    static final String KEY_TARGET_SUBSEC_ID = "target_subsec_id";
+    static final String KEY_TARGET_SUBSEC_NAME = "target_subsec_name";
+    static final String KEY_TARGET_CAT = "target_cat";
+    static final String KEY_TARGET_TAG = "target_tag";
     static final String KEY_ACTIVE_PIN_IDS = "active_pin_ids";
     static final String KEY_PENDING_NOTES = "pending_quick_notes";
     static final String KEY_PENDING_UNPINS = "pending_notif_unpins";
@@ -44,16 +53,57 @@ final class NoteNotificationHelper {
     private NoteNotificationHelper() { }
 
     static boolean isQuickEnabled(Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_QUICK_ENABLED, true);
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_USER_QUICK_PREF,
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_QUICK_ENABLED, true));
     }
 
     static void setQuickEnabled(Context context, boolean enabled) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_QUICK_ENABLED, enabled).apply();
-        if (enabled) showQuickCapture(context);
-        else {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_QUICK_ENABLED, enabled)
+                .putBoolean(KEY_USER_QUICK_PREF, enabled)
+                .apply();
+        applyVisibility(context, enabled);
+    }
+
+    static void setStealthSuppressed(Context context, boolean suppressed) {
+        applyVisibility(context, !suppressed && isQuickEnabled(context));
+    }
+
+    private static void applyVisibility(Context context, boolean visible) {
+        if (visible) {
+            showQuickCapture(context);
+        } else {
             NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(ID_QUICK);
         }
+    }
+
+    static void setNotifTargets(Context context, String folderId, String folderName,
+                                String subSecId, String subSecName, String cat, String tag) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_TARGET_FOLDER_ID, folderId == null ? "" : folderId)
+                .putString(KEY_TARGET_FOLDER_NAME, folderName == null ? "" : folderName)
+                .putString(KEY_TARGET_SUBSEC_ID, subSecId == null ? "" : subSecId)
+                .putString(KEY_TARGET_SUBSEC_NAME, subSecName == null ? "" : subSecName)
+                .putString(KEY_TARGET_CAT, cat == null ? "" : cat.trim())
+                .putString(KEY_TARGET_TAG, tag == null ? "" : tag.trim())
+                .apply();
+        showQuickCapture(context);
+    }
+
+    static JSONObject getNotifTargets(Context context) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        JSONObject o = new JSONObject();
+        try {
+            o.put("title", p.getString(KEY_DRAFT_TITLE, ""));
+            o.put("folderId", p.getString(KEY_TARGET_FOLDER_ID, ""));
+            o.put("folderName", p.getString(KEY_TARGET_FOLDER_NAME, ""));
+            o.put("subSectionId", p.getString(KEY_TARGET_SUBSEC_ID, ""));
+            o.put("subSectionName", p.getString(KEY_TARGET_SUBSEC_NAME, ""));
+            o.put("category", p.getString(KEY_TARGET_CAT, ""));
+            o.put("tag", p.getString(KEY_TARGET_TAG, ""));
+        } catch (Exception ignored) { }
+        return o;
     }
 
     static void ensureChannels(Context context) {
@@ -61,7 +111,7 @@ final class NoteNotificationHelper {
             NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
             NotificationChannel quick = new NotificationChannel(CHANNEL_QUICK, "Quick Capture", NotificationManager.IMPORTANCE_LOW);
-            quick.setDescription("Create notes with title directly from the notification bar.");
+            quick.setDescription("Create notes & articles with Title, Folder, Subsection, Category & Tag from notification bar.");
             quick.setShowBadge(false);
             nm.createNotificationChannel(quick);
 
@@ -73,17 +123,30 @@ final class NoteNotificationHelper {
     }
 
     static void showQuickCapture(Context context) {
-        if (!isQuickEnabled(context)) return;
+        if (!isQuickEnabled(context) || NotesStealthManager.isWidgetsSuppressed(context)) return;
         ensureChannels(context);
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
 
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String draftTitle = prefs.getString(KEY_DRAFT_TITLE, "");
+        String fName = prefs.getString(KEY_TARGET_FOLDER_NAME, "");
+        String sName = prefs.getString(KEY_TARGET_SUBSEC_NAME, "");
+        String cat = prefs.getString(KEY_TARGET_CAT, "");
+        String tag = prefs.getString(KEY_TARGET_TAG, "");
 
-        Intent openIntent = new Intent(context, MainActivity.class)
-                .putExtra("native_action", "quick_capture")
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        StringBuilder targetSummary = new StringBuilder();
+        if (!fName.isEmpty()) targetSummary.append("Fol:").append(fName);
+        if (!sName.isEmpty()) { if (targetSummary.length() > 0) targetSummary.append(" · "); targetSummary.append("Sub:").append(sName); }
+        if (!cat.isEmpty()) { if (targetSummary.length() > 0) targetSummary.append(" · "); targetSummary.append(cat); }
+        if (!tag.isEmpty()) { if (targetSummary.length() > 0) targetSummary.append(" · "); targetSummary.append("#").append(tag); }
+        String subLine = targetSummary.length() > 0
+                ? (targetSummary.toString() + " · Tap for options")
+                : "Tap to pick Folder/Sub/Cat/Tag or type inline below";
+
+        Intent openIntent = new Intent(context, WidgetQuickActivity.class)
+                .putExtra("native_action", "notif_capture")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPi = PendingIntent.getActivity(context, 101, openIntent, immutableFlags());
 
         Intent repostIntent = new Intent(context, NoteActionReceiver.class).setAction(ACTION_REPOST_QUICK);
@@ -92,9 +155,8 @@ final class NoteNotificationHelper {
         Notification.Builder b = builderFor(context, CHANNEL_QUICK)
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
                 .setContentTitle(draftTitle.isEmpty() ? "Notes · Quick Capture" : ("Title: " + draftTitle))
-                .setContentText(draftTitle.isEmpty()
-                        ? "Set Title or Save Note right from the notification bar."
-                        : "Now tap Save Note to write and save with this title.")
+                .setContentText(subLine)
+                .setStyle(new Notification.BigTextStyle().bigText(subLine))
                 .setContentIntent(openPi)
                 .setDeleteIntent(repostPi)
                 .setOngoing(true)
@@ -109,18 +171,24 @@ final class NoteNotificationHelper {
         if (Build.VERSION.SDK_INT >= 20) {
             Intent titleIntent = new Intent(context, NoteActionReceiver.class).setAction(ACTION_QUICK_TITLE);
             PendingIntent titlePi = PendingIntent.getBroadcast(context, 103, titleIntent, mutableFlags());
-            RemoteInput titleRi = new RemoteInput.Builder(EXTRA_TITLE).setLabel("Note title").build();
+            RemoteInput titleRi = new RemoteInput.Builder(EXTRA_TITLE).setLabel("Set Title...").build();
             b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_edit,
-                    draftTitle.isEmpty() ? "Set Title" : "Edit Title", titlePi)
+                    draftTitle.isEmpty() ? "Title" : "Edit Title", titlePi)
                     .addRemoteInput(titleRi).build());
 
-            Intent saveIntent = new Intent(context, NoteActionReceiver.class).setAction(ACTION_QUICK_SAVE);
-            PendingIntent savePi = PendingIntent.getBroadcast(context, 104, saveIntent, mutableFlags());
-            RemoteInput bodyRi = new RemoteInput.Builder(EXTRA_BODY).setLabel("Write note & save").build();
-            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_save, "Save Note", savePi)
-                    .addRemoteInput(bodyRi).build());
+            Intent saveNoteIntent = new Intent(context, NoteActionReceiver.class).setAction(ACTION_QUICK_SAVE);
+            PendingIntent saveNotePi = PendingIntent.getBroadcast(context, 104, saveNoteIntent, mutableFlags());
+            RemoteInput noteRi = new RemoteInput.Builder(EXTRA_BODY).setLabel("Write Note & Save...").build();
+            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_save, "+ Note", saveNotePi)
+                    .addRemoteInput(noteRi).build());
+
+            Intent saveArtIntent = new Intent(context, NoteActionReceiver.class).setAction(ACTION_QUICK_ARTICLE);
+            PendingIntent saveArtPi = PendingIntent.getBroadcast(context, 105, saveArtIntent, mutableFlags());
+            RemoteInput artRi = new RemoteInput.Builder(EXTRA_ARTICLE_BODY).setLabel("Write Article & Save...").build();
+            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_agenda, "+ Article", saveArtPi)
+                    .addRemoteInput(artRi).build());
         } else {
-            b.addAction(android.R.drawable.ic_menu_edit, "New Note", openPi);
+            b.addAction(android.R.drawable.ic_menu_edit, "Capture / Targets", openPi);
         }
 
         try {
@@ -199,13 +267,18 @@ final class NoteNotificationHelper {
         return 50000 + Math.abs(noteId.hashCode() % 40000);
     }
 
-    static void enqueueQuickNote(Context context, String title, String body) {
+    static void enqueueQuickNote(Context context, String title, String body, String kind) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         try {
             JSONArray arr = new JSONArray(prefs.getString(KEY_PENDING_NOTES, "[]"));
             JSONObject obj = new JSONObject()
                     .put("title", title == null ? "" : title)
                     .put("body", body == null ? "" : body)
+                    .put("kind", "article".equals(kind) ? "article" : "note")
+                    .put("folderId", prefs.getString(KEY_TARGET_FOLDER_ID, ""))
+                    .put("subSectionId", prefs.getString(KEY_TARGET_SUBSEC_ID, ""))
+                    .put("category", prefs.getString(KEY_TARGET_CAT, ""))
+                    .put("tags", prefs.getString(KEY_TARGET_TAG, ""))
                     .put("createdAt", System.currentTimeMillis());
             arr.put(obj);
             prefs.edit().putString(KEY_PENDING_NOTES, arr.toString()).putString(KEY_DRAFT_TITLE, "").apply();

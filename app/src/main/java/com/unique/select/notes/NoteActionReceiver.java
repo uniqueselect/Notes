@@ -10,7 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.widget.Toast;
 
-/** Handles inline RemoteInput actions and Unpin taps from the Android notification bar. */
+/** Handles inline RemoteInput actions (Title, + Note, + Article) and Unpin taps from the Android notification bar. */
 public final class NoteActionReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -46,8 +46,12 @@ public final class NoteActionReceiver extends BroadcastReceiver {
             return;
         }
 
-        if (NoteNotificationHelper.ACTION_QUICK_SAVE.equals(action)) {
-            CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_BODY);
+        if (NoteNotificationHelper.ACTION_QUICK_SAVE.equals(action)
+                || NoteNotificationHelper.ACTION_QUICK_ARTICLE.equals(action)) {
+            boolean isArticle = NoteNotificationHelper.ACTION_QUICK_ARTICLE.equals(action);
+            CharSequence cs = results.getCharSequence(isArticle
+                    ? NoteNotificationHelper.EXTRA_ARTICLE_BODY
+                    : NoteNotificationHelper.EXTRA_BODY);
             String body = cs == null ? "" : cs.toString().trim();
             String title = prefs.getString(NoteNotificationHelper.KEY_DRAFT_TITLE, "").trim();
             if (title.isEmpty() && body.isEmpty()) {
@@ -58,9 +62,9 @@ public final class NoteActionReceiver extends BroadcastReceiver {
                 int nl = body.indexOf('\n');
                 title = nl > 0 ? body.substring(0, Math.min(nl, 60)).trim() : (body.length() > 40 ? body.substring(0, 40).trim() : body);
             }
-            NoteNotificationHelper.enqueueQuickNote(context, title, body);
+            NoteNotificationHelper.enqueueQuickNote(context, title, body, isArticle ? "article" : "note");
             NoteNotificationHelper.showQuickCapture(context);
-            Toast.makeText(context, "Saved note: " + title, Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, "Saved " + (isArticle ? "article: " : "note: ") + title, Toast.LENGTH_SHORT).show();
             MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
         }
     }

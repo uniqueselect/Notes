@@ -31,8 +31,11 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** JavaScript-to-Android bridge for AES-256 Private Gate, per-section locks, notifications, PDF/MD & ZIP/7z export. */
 public final class NotesBridge {
@@ -137,7 +140,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.8.5")
+                    .put("versionName", "2.8.6")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -907,7 +910,7 @@ public final class NotesBridge {
     }
 
     JSONObject savePickedAttachment(String kind, Uri uri) throws Exception {
-        if ("image".equals(kind) || "cover".equals(kind) || "feature".equals(kind) || "shortcut-icon".equals(kind) || "bulk-cover".equals(kind) || "bg-image".equals(kind)) {
+        if ("image".equals(kind) || "cover".equals(kind) || "feature".equals(kind) || "shortcut-icon".equals(kind) || "custom-app-icon".equals(kind) || "bulk-cover".equals(kind) || "bg-image".equals(kind)) {
             WebAttachmentStorage.StoredFile stored = WebAttachmentStorage.saveNormalizedImage(
                     activity, uri, "cover".equals(kind) ? "folder-cover" : ("feature".equals(kind) ? "note-feature" : "note-image"));
             return new JSONObject().put("ok", true).put("kind", kind)
@@ -1166,6 +1169,188 @@ public final class NotesBridge {
         } catch (Exception e) {
             return "{\"ok\":false}";
         }
+    }
+
+    @JavascriptInterface
+    public String resetCalcSecret(final String type) {
+        try {
+            NotesStealthManager.resetCalcSecret(activity, type);
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String setCustomAppIcon(final String path) {
+        try {
+            NotesStealthManager.setCustomIconPath(activity, path);
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { activity.applyStealthPresentation(); }
+            });
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String readThemePackage(final String path) {
+        try {
+            String safePath = safeAttachmentPath(path);
+            byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safePath);
+            if (raw.length >= 4 && raw[0] == 'P' && raw[1] == 'K' && raw[2] == 3 && raw[3] == 4) {
+                File tmp = File.createTempFile("usntheme-imp-", ".zip", activity.getCacheDir());
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(raw);
+                }
+                try {
+                    Map<String, byte[]> entries = ArchiveExporter.extractZipEntries(tmp, null);
+                    String manifestStr = null;
+                    String cssStr = null;
+                    for (Map.Entry<String, byte[]> en : entries.entrySet()) {
+                        String lk = en.getKey().toLowerCase();
+                        if (lk.equals("manifest.json") || lk.endsWith("/manifest.json") || (manifestStr == null && lk.endsWith(".json"))) {
+                            manifestStr = new String(en.getValue(), StandardCharsets.UTF_8);
+                        } else if (lk.equals("theme.css") || lk.endsWith("/theme.css") || (cssStr == null && lk.endsWith(".css"))) {
+                            cssStr = new String(en.getValue(), StandardCharsets.UTF_8);
+                        }
+                    }
+                    if (manifestStr == null) throw new IllegalArgumentException("Theme bundle is missing manifest.json.");
+                    JSONObject obj = new JSONObject(manifestStr);
+                    if (cssStr != null && !cssStr.isEmpty()) {
+                        JSONObject anim = obj.optJSONObject("animation");
+                        if (anim == null) anim = new JSONObject();
+                        if (anim.optString("customCss", "").isEmpty()) anim.put("customCss", cssStr);
+                        obj.put("animation", anim);
+                    }
+                    JSONObject med = obj.optJSONObject("media");
+                    if (med != null) {
+                        String ap = med.optString("archivePath", "");
+                        byte[] mBytes = (!ap.isEmpty() && entries.containsKey(ap)) ? entries.get(ap) : findEntryIgnorePrefix(entries, ap);
+                        if (mBytes != null && mBytes.length > 0) {
+                            String storedPath = WebAttachmentStorage.saveBytes(activity, mBytes, "bg-media");
+                            med.put("path", storedPath);
+                            med.remove("archivePath");
+                        }
+                    }
+                    JSONObject snds = obj.optJSONObject("sounds");
+                    JSONObject sndMap = snds != null ? snds.optJSONObject("map") : null;
+                    if (sndMap != null) {
+                        Iterator<String> keys = sndMap.keys();
+                        while (keys.hasNext()) {
+                            String ev = keys.next();
+                            JSONObject so = sndMap.optJSONObject(ev);
+                            if (so == null) continue;
+                            String ap = so.optString("archivePath", "");
+                            byte[] sBytes = (!ap.isEmpty() && entries.containsKey(ap)) ? entries.get(ap) : findEntryIgnorePrefix(entries, ap);
+                            if (sBytes != null && sBytes.length > 0) {
+                                String storedSnd = WebAttachmentStorage.saveBytes(activity, sBytes, "theme-audio");
+                                so.put("path", storedSnd);
+                                so.remove("archivePath");
+                            }
+                        }
+                    }
+                    return new JSONObject().put("ok", true).put("text", obj.toString()).toString();
+                } finally {
+                    tmp.delete();
+                }
+            }
+            return new JSONObject().put("ok", true).put("text", new String(raw, StandardCharsets.UTF_8)).toString();
+        } catch (Exception error) {
+            return errorJson(error);
+        }
+    }
+
+    private static byte[] findEntryIgnorePrefix(Map<String, byte[]> entries, String target) {
+        if (target == null || target.isEmpty()) return null;
+        String clean = target.replace("\\", "/");
+        for (Map.Entry<String, byte[]> en : entries.entrySet()) {
+            String k = en.getKey().replace("\\", "/");
+            if (k.equalsIgnoreCase(clean) || k.toLowerCase().endsWith("/" + clean.toLowerCase())) {
+                return en.getValue();
+            }
+        }
+        return null;
+    }
+
+    @JavascriptInterface
+    public void exportThemePackage(final String specJson, final String fileName, final String actionMode) {
+        activity.fileExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject obj = new JSONObject(specJson == null ? "{}" : specJson);
+                    String safeBase = (fileName == null || fileName.trim().isEmpty())
+                            ? "theme.usntheme"
+                            : fileName.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "_").trim();
+                    if (!safeBase.toLowerCase().endsWith(".usntheme")) safeBase += ".usntheme";
+                    File exportDir = new File(activity.getCacheDir(), "exports");
+                    exportDir.mkdirs();
+                    final File out = new File(exportDir, safeBase);
+
+                    try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(out))) {
+                        JSONObject anim = obj.optJSONObject("animation");
+                        if (anim != null && !anim.optString("customCss", "").isEmpty()) {
+                            String css = anim.optString("customCss", "");
+                            zos.putNextEntry(new ZipEntry("theme.css"));
+                            zos.write(css.getBytes(StandardCharsets.UTF_8));
+                            zos.closeEntry();
+                            anim.put("cssFile", "theme.css");
+                        }
+                        JSONObject med = obj.optJSONObject("media");
+                        if (med != null && !med.optString("path", "").isEmpty()) {
+                            try {
+                                byte[] mBytes = WebAttachmentStorage.readPlainBytes(activity, safeAttachmentPath(med.optString("path")));
+                                String mName = blank(med.optString("name"), "background.bin").replaceAll("[^a-zA-Z0-9._-]+", "_");
+                                String ap = "media/" + mName;
+                                zos.putNextEntry(new ZipEntry(ap));
+                                zos.write(mBytes);
+                                zos.closeEntry();
+                                med.put("archivePath", ap);
+                                med.remove("path");
+                            } catch (Exception ignored) { }
+                        }
+                        JSONObject snds = obj.optJSONObject("sounds");
+                        JSONObject sndMap = snds != null ? snds.optJSONObject("map") : null;
+                        if (sndMap != null) {
+                            Iterator<String> keys = sndMap.keys();
+                            while (keys.hasNext()) {
+                                String ev = keys.next();
+                                JSONObject so = sndMap.optJSONObject(ev);
+                                if (so == null || so.optString("path", "").isEmpty()) continue;
+                                try {
+                                    byte[] sBytes = WebAttachmentStorage.readPlainBytes(activity, safeAttachmentPath(so.optString("path")));
+                                    String sName = blank(so.optString("name"), ev + ".mp3").replaceAll("[^a-zA-Z0-9._-]+", "_");
+                                    String ap = "sounds/" + ev + "_" + sName;
+                                    zos.putNextEntry(new ZipEntry(ap));
+                                    zos.write(sBytes);
+                                    zos.closeEntry();
+                                    so.put("archivePath", ap);
+                                    so.remove("path");
+                                } catch (Exception ignored) { }
+                            }
+                        }
+                        zos.putNextEntry(new ZipEntry("manifest.json"));
+                        zos.write(obj.toString(2).getBytes(StandardCharsets.UTF_8));
+                        zos.closeEntry();
+                    }
+
+                    if ("save".equals(actionMode)) {
+                        activity.runOnUiThread(new Runnable() {
+                            @Override public void run() { activity.saveExportToDevice(out, "application/zip"); }
+                        });
+                    } else {
+                        shareFiles(Collections.singletonList(out), "application/zip");
+                    }
+                    String resultJson = new JSONObject().put("ok", true).put("name", out.getName()).toString();
+                    activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(resultJson) + ")");
+                } catch (Exception error) {
+                    String errJson = errorJson(error);
+                    activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(errJson) + ")");
+                }
+            }
+        });
     }
 
     @JavascriptInterface

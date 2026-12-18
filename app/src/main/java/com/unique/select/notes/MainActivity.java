@@ -174,7 +174,10 @@ public class MainActivity extends Activity {
         applyStealthPresentation();
         webView.loadUrl("https://" + ASSET_HOST + "/assets/notes/index.html");
         if (!NotesStealthManager.isWidgetsSuppressed(this)) {
-            NoteNotificationHelper.showQuickCapture(this);
+            if (NoteNotificationHelper.isQuickEnabled(this)) {
+                requestNotificationPermissionIfNeeded();
+                NoteNotificationHelper.showQuickCapture(this);
+            }
         }
     }
 
@@ -183,30 +186,22 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21) {
             try {
                 boolean calc = NotesStealthManager.isCalculatorDisguised(this);
-                String mode = NotesStealthManager.getMode(this);
                 String customTitle = NotesStealthManager.getCustomTitle(this);
-                String title;
-                int iconRes;
-                if (calc) {
-                    title = "Calculator";
-                    iconRes = R.mipmap.ic_calc_launcher;
-                } else if ("clock".equals(mode)) {
-                    title = "Clock";
-                    iconRes = R.mipmap.ic_clock_launcher;
-                } else if ("files".equals(mode)) {
-                    title = "My Files";
-                    iconRes = R.mipmap.ic_files_launcher;
-                } else if ("vault".equals(mode)) {
-                    title = "Utilities";
-                    iconRes = R.mipmap.ic_vault_launcher;
-                } else if ("noir".equals(mode)) {
-                    title = "Pad";
-                    iconRes = R.mipmap.ic_noir_launcher;
-                } else {
-                    title = (customTitle == null || customTitle.trim().isEmpty()) ? getString(R.string.app_name) : customTitle.trim();
-                    iconRes = R.mipmap.ic_notes_launcher;
+                String customIconPath = NotesStealthManager.getCustomIconPath(this);
+                String title = calc ? "Calculator" : ((customTitle == null || customTitle.trim().isEmpty()) ? getString(R.string.app_name) : customTitle.trim());
+                Bitmap bmp = null;
+                if (!calc && customIconPath != null && !customIconPath.isEmpty()) {
+                    try (InputStream in = WebAttachmentStorage.openPlainStream(this, customIconPath)) {
+                        Bitmap raw = BitmapFactory.decodeStream(in);
+                        if (raw != null) {
+                            bmp = Bitmap.createScaledBitmap(raw, 192, 192, true);
+                            if (raw != bmp) raw.recycle();
+                        }
+                    } catch (Exception ignored) { }
                 }
-                Bitmap bmp = BitmapFactory.decodeResource(getResources(), iconRes);
+                if (bmp == null) {
+                    bmp = BitmapFactory.decodeResource(getResources(), calc ? R.mipmap.ic_calc_launcher : R.mipmap.ic_notes_launcher);
+                }
                 int c = calc ? Color.rgb(20, 20, 20) : Color.rgb(12, 15, 20);
                 setTaskDescription(new ActivityManager.TaskDescription(title, bmp, c));
             } catch (Exception ignored) { }
@@ -324,7 +319,7 @@ public class MainActivity extends Activity {
     void chooseAttachment(String kind) {
         pickerKind = kind == null ? "image" : kind;
         boolean isGif = "bg-gif".equals(pickerKind);
-        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind);
+        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind) || "custom-app-icon".equals(pickerKind);
         boolean isVideo = "video".equals(pickerKind) || "bg-video".equals(pickerKind);
         boolean isAudio = "audio".equals(pickerKind) || "bg-audio".equals(pickerKind) || "theme-audio".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
@@ -779,6 +774,7 @@ public class MainActivity extends Activity {
         super.onStop();
         if (!internalActivityPending && !biometricPromptActive && !isChangingConfigurations()) {
             wasInBackground = true;
+            evalJs("window.onStealthBackgroundReset&&window.onStealthBackgroundReset()");
         }
     }
 

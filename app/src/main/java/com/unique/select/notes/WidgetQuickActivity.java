@@ -22,15 +22,20 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Floating translucent in-place Widget Activity rendered directly over the Home Screen.
@@ -336,19 +341,74 @@ public final class WidgetQuickActivity extends Activity {
         final EditText descInput = makeInput("Short description (optional)...", false);
         final EditText bodyInput = makeInput(isFolder ? "Folder notes / summary..." : "Write content here...", true);
 
-        if (existing != null) {
+        JSONObject snap = NotesWidgetStorage.getSnapshot(this);
+        JSONObject notifCur = NoteNotificationHelper.getNotifTargets(this);
+        final List<String> folIds = new ArrayList<>();
+        final List<String> folLabels = new ArrayList<>();
+        folIds.add(""); folLabels.add("Folder: Root");
+        JSONArray fArr = snap.optJSONArray("folders");
+        if (fArr != null) {
+            for (int i = 0; i < fArr.length(); i++) {
+                JSONObject fo = fArr.optJSONObject(i);
+                if (fo == null) continue;
+                folIds.add(fo.optString("id", ""));
+                folLabels.add("#" + fo.optInt("num", i + 1) + " " + fo.optString("title", "Folder"));
+            }
+        }
+        final List<String> subIds = new ArrayList<>();
+        final List<String> subLabels = new ArrayList<>();
+        subIds.add(""); subLabels.add("Subsection: Root");
+        JSONArray sArr = snap.optJSONArray("subsections");
+        if (sArr != null) {
+            for (int i = 0; i < sArr.length(); i++) {
+                JSONObject so = sArr.optJSONObject(i);
+                if (so == null) continue;
+                subIds.add(so.optString("id", ""));
+                subLabels.add("#" + so.optInt("order", i + 1) + " " + so.optString("name", "Sub"));
+            }
+        }
+
+        final Spinner folSpinner = makeSpinner(folLabels);
+        final Spinner subSpinner = makeSpinner(subLabels);
+        String savedFol = notifCur.optString("folderId", "");
+        if (!savedFol.isEmpty() && folIds.indexOf(savedFol) >= 0) folSpinner.setSelection(folIds.indexOf(savedFol));
+        String savedSub = notifCur.optString("subSectionId", "");
+        if (!savedSub.isEmpty() && subIds.indexOf(savedSub) >= 0) subSpinner.setSelection(subIds.indexOf(savedSub));
+
+        final EditText catInput = makeInput("Category (optional)...", false);
+        final EditText tagInput = makeInput("Tag (optional)...", false);
+        if (existing == null) {
+            String dt = notifCur.optString("title", "");
+            if (!dt.isEmpty() && titleInput.getText().length() == 0) titleInput.setText(dt);
+            catInput.setText(notifCur.optString("category", ""));
+            tagInput.setText(notifCur.optString("tag", ""));
+        } else {
             titleInput.setText(existing.optString("title", ""));
             descInput.setText(existing.optString("description", existing.optString("sub", "")));
             bodyInput.setText(existing.optString("body", existing.optString("sub", "")));
+            catInput.setText(existing.optString("category", ""));
+            tagInput.setText(existing.optString("tags", ""));
         }
 
         cardRoot.addView(titleInput);
         descInput.setLayoutParams(topMarginLp(dp(6)));
         cardRoot.addView(descInput);
+
+        LinearLayout targetPickRow = rowLayout(dp(4));
+        targetPickRow.setPadding(0, dp(6), 0, 0);
+        targetPickRow.addView(folSpinner, weightLp(1, 0));
+        targetPickRow.addView(subSpinner, weightLp(1, dp(6)));
+        cardRoot.addView(targetPickRow);
+
+        LinearLayout taxRow = rowLayout(dp(4));
+        taxRow.addView(catInput, weightLp(1, 0));
+        taxRow.addView(tagInput, weightLp(1, dp(6)));
+        cardRoot.addView(taxRow);
+
         if (!isFolder) {
             bodyInput.setLayoutParams(topMarginLp(dp(6)));
-            bodyInput.setMinLines(4);
-            bodyInput.setMaxLines(8);
+            bodyInput.setMinLines(3);
+            bodyInput.setMaxLines(7);
             cardRoot.addView(bodyInput);
         } else {
             bodyInput.setLayoutParams(topMarginLp(dp(6)));
@@ -357,13 +417,18 @@ public final class WidgetQuickActivity extends Activity {
             cardRoot.addView(bodyInput);
         }
 
-        LinearLayout btnRow = rowLayout(dp(10));
+        LinearLayout btnRow = rowLayout(dp(8));
+        btnRow.setPadding(0, dp(8), 0, 0);
         Button saveBtn = makeActionButton(existing != null ? "Save Changes" : "Save", true);
         saveBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String title = titleInput.getText().toString().trim();
                 String desc = descInput.getText().toString().trim();
                 String body = bodyInput.getText().toString();
+                String selFolId = folIds.get(Math.max(0, folSpinner.getSelectedItemPosition()));
+                String selSubId = subIds.get(Math.max(0, subSpinner.getSelectedItemPosition()));
+                String selCat = catInput.getText().toString().trim();
+                String selTag = tagInput.getText().toString().trim();
                 if (title.isEmpty() && body.trim().isEmpty()) {
                     Toast.makeText(WidgetQuickActivity.this, "Enter a title or content first.", Toast.LENGTH_SHORT).show();
                     return;
@@ -393,6 +458,10 @@ public final class WidgetQuickActivity extends Activity {
                     op.put("title", title);
                     op.put("description", desc);
                     op.put("body", body);
+                    op.put("folderId", selFolId);
+                    op.put("subSectionId", selSubId);
+                    op.put("category", selCat);
+                    op.put("tags", selTag);
                     op.put("updatedAt", System.currentTimeMillis());
 
                     NotesWidgetStorage.enqueuePendingOp(WidgetQuickActivity.this, op);
@@ -401,7 +470,7 @@ public final class WidgetQuickActivity extends Activity {
                         editingItemKind = isFolder ? "folder" : (isFile ? "sfile" : ("new_article".equals(activeMode) ? "article" : "note"));
                         activeMode = "edit_item";
                     }
-                    statusBanner.setText("Saved in widget (" + title + ")! Syncs automatically with workspace.");
+                    statusBanner.setText("Saved (" + title + ")! Syncs automatically with workspace.");
                     statusBanner.setVisibility(View.VISIBLE);
                     Toast.makeText(WidgetQuickActivity.this, "Saved!", Toast.LENGTH_SHORT).show();
                 } catch (Exception e) {
@@ -410,6 +479,21 @@ public final class WidgetQuickActivity extends Activity {
             }
         });
         btnRow.addView(saveBtn, weightLp(1, 0));
+
+        Button setNotifBtn = makeActionButton("Notif Target", false);
+        setNotifBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int fIdx = Math.max(0, folSpinner.getSelectedItemPosition());
+                int sIdx = Math.max(0, subSpinner.getSelectedItemPosition());
+                String fId = folIds.get(fIdx), fNm = fIdx == 0 ? "" : folLabels.get(fIdx);
+                String sId = subIds.get(sIdx), sNm = sIdx == 0 ? "" : subLabels.get(sIdx);
+                NoteNotificationHelper.setNotifTargets(WidgetQuickActivity.this, fId, fNm, sId, sNm,
+                        catInput.getText().toString().trim(), tagInput.getText().toString().trim());
+                statusBanner.setText("Notification Bar targets updated!");
+                statusBanner.setVisibility(View.VISIBLE);
+            }
+        });
+        btnRow.addView(setNotifBtn, weightLp(1, dp(6)));
 
         Button fullAppBtn = makeActionButton("Open App", false);
         fullAppBtn.setOnClickListener(new View.OnClickListener() {
@@ -424,8 +508,22 @@ public final class WidgetQuickActivity extends Activity {
                 finish();
             }
         });
-        btnRow.addView(fullAppBtn, weightLp(1, dp(8)));
+        btnRow.addView(fullAppBtn, weightLp(1, dp(6)));
         cardRoot.addView(btnRow);
+    }
+
+    private Spinner makeSpinner(List<String> labels) {
+        Spinner sp = new Spinner(this);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(ad);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(Color.parseColor("#111D30"));
+        d.setCornerRadius(dp(10));
+        d.setStroke(dp(1), Color.parseColor("#4438BDF8"));
+        sp.setBackground(d);
+        sp.setPadding(dp(6), dp(4), dp(6), dp(4));
+        return sp;
     }
 
     private void renderSearchPane() {
