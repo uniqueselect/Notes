@@ -7,20 +7,24 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
 import android.widget.Toast;
 
-/** Handles inline RemoteInput actions (Title, + Note, + Article), Copy, Dismiss, and Unpin from notification bar. */
+/**
+ * Handles inline Notification Session & Home Screen Resizable Session Widget actions:
+ * - RemoteInput updates: Title, Content (merge/append), Folder / Subsection, Category / Tag / Type
+ * - 1-tap controls: Cycle Type (Note/Article/File), Pin/Clear Target, New Session, Save Session
+ * - Pinned & Reminder controls: Copy, Dismiss, Unpin, Repost
+ */
 public final class NoteActionReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent == null || intent.getAction() == null) return;
+        if (context == null || intent == null || intent.getAction() == null) return;
         String action = intent.getAction();
 
         if (NoteNotificationHelper.ACTION_REPOST_QUICK.equals(action)) {
-            NoteNotificationHelper.showQuickCapture(context);
+            NoteNotificationHelper.refreshAllSessionSurfaces(context);
             return;
         }
 
@@ -56,39 +60,60 @@ public final class NoteActionReceiver extends BroadcastReceiver {
             return;
         }
 
+        if (NoteNotificationHelper.ACTION_CYCLE_TYPE.equals(action)) {
+            String next = NoteNotificationHelper.cycleSessionKind(context);
+            String lbl = "article".equals(next) ? "Article" : ("file".equals(next) ? "File" : "Note");
+            Toast.makeText(context, "Session Type: " + lbl, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (NoteNotificationHelper.ACTION_TOGGLE_TARGET.equals(action)) {
+            String msg = NoteNotificationHelper.togglePinOrClearTarget(context);
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (NoteNotificationHelper.ACTION_NEW_SESSION.equals(action)) {
+            int seq = NoteNotificationHelper.resetSession(context);
+            Toast.makeText(context, "Started Session #" + seq, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (NoteNotificationHelper.ACTION_SAVE_SESSION.equals(action)) {
+            String savedMsg = NoteNotificationHelper.commitSession(context);
+            if (savedMsg == null) {
+                Toast.makeText(context, "Enter Title or Content first in this session.", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(context, savedMsg, Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+
         if (Build.VERSION.SDK_INT < 20) return;
         Bundle results = RemoteInput.getResultsFromIntent(intent);
         if (results == null) return;
 
-        SharedPreferences prefs = context.getSharedPreferences(NoteNotificationHelper.PREFS, Context.MODE_PRIVATE);
         if (NoteNotificationHelper.ACTION_QUICK_TITLE.equals(action)) {
             CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_TITLE);
-            String title = cs == null ? "" : cs.toString().trim();
-            prefs.edit().putString(NoteNotificationHelper.KEY_DRAFT_TITLE, title).apply();
-            NoteNotificationHelper.showQuickCapture(context);
+            NoteNotificationHelper.setSessionTitle(context, cs == null ? "" : cs.toString());
             return;
         }
 
-        if (NoteNotificationHelper.ACTION_QUICK_SAVE.equals(action)
-                || NoteNotificationHelper.ACTION_QUICK_ARTICLE.equals(action)) {
-            boolean isArticle = NoteNotificationHelper.ACTION_QUICK_ARTICLE.equals(action);
-            CharSequence cs = results.getCharSequence(isArticle
-                    ? NoteNotificationHelper.EXTRA_ARTICLE_BODY
-                    : NoteNotificationHelper.EXTRA_BODY);
-            String body = cs == null ? "" : cs.toString().trim();
-            String title = prefs.getString(NoteNotificationHelper.KEY_DRAFT_TITLE, "").trim();
-            if (title.isEmpty() && body.isEmpty()) {
-                NoteNotificationHelper.showQuickCapture(context);
-                return;
-            }
-            if (title.isEmpty()) {
-                int nl = body.indexOf('\n');
-                title = nl > 0 ? body.substring(0, Math.min(nl, 60)).trim() : (body.length() > 40 ? body.substring(0, 40).trim() : body);
-            }
-            NoteNotificationHelper.enqueueQuickNote(context, title, body, isArticle ? "article" : "note");
-            NoteNotificationHelper.showQuickCapture(context);
-            Toast.makeText(context, "Saved " + (isArticle ? "article: " : "note: ") + title, Toast.LENGTH_SHORT).show();
-            MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
+        if (NoteNotificationHelper.ACTION_SESSION_BODY.equals(action)) {
+            CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_BODY);
+            NoteNotificationHelper.setSessionBody(context, cs == null ? "" : cs.toString(), true);
+            return;
+        }
+
+        if (NoteNotificationHelper.ACTION_SESSION_FOLDER_SUB.equals(action)) {
+            CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_FOLDER_SUB);
+            NoteNotificationHelper.setSessionFolderAndSub(context, cs == null ? "" : cs.toString());
+            return;
+        }
+
+        if (NoteNotificationHelper.ACTION_SESSION_META.equals(action)) {
+            CharSequence cs = results.getCharSequence(NoteNotificationHelper.EXTRA_META);
+            NoteNotificationHelper.setSessionMetaParsed(context, cs == null ? "" : cs.toString());
         }
     }
 }

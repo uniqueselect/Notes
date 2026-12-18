@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.unique.select.notes"
-    android:versionCode="44"
-    android:versionName="2.8.8">
+    android:versionCode="45"
+    android:versionName="2.8.9">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="37" />
 
@@ -125,15 +125,16 @@
             </intent-filter>
         </receiver>
 
-        <!-- Single Home Screen AppWidget (+ • Note, auto-disabled when disguised or hidden) -->
+        <!-- Resizable Home Screen Session Capture Widget (auto-disabled when disguised or hidden) -->
         <receiver
-            android:name=".NotesQuickWidgetProvider"
-            android:label="+ • Note"
+            android:name=".NotesSessionWidgetProvider"
+            android:label="Notes · Session Capture"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.appwidget.action.APPWIDGET_OPTIONS_CHANGED" />
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_session_info" />
         </receiver>
     </application>
 </manifest>

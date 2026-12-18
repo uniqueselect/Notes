@@ -1202,23 +1202,95 @@
       try {
         var arr = JSON.parse(window.NativeNotes.drainPendingQuickNotes());
         for (var i = 0; i < arr.length; i++) {
-          var qn = arr[i], ts = qn.createdAt || now();
-          var qKind = (qn.kind === 'article') ? 'article' : 'note';
-          var newNote = {
-            id: uid(), title: qn.title || (qKind === 'article' ? 'Quick Article' : 'Quick Note'),
-            content: '<p>' + esc(qn.body || '').replace(/\n/g, '</p><p>') + '</p>',
-            createdAt: ts, updatedAt: ts, folderId: qn.folderId || null,
-            originSection: qKind === 'article' ? 'articles' : 'notes',
-            subSectionId: qn.subSectionId || null,
-            kind: qKind, isDraft: false,
-            pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
-            assignedNumber: null, category: qn.category || '', tags: qn.tags || '', featureImage: null,
-            archived: false, hidden: false, isPrivate: false, trashedAt: null,
-            expiresAt: null, expireAction: 'archive', assets: []
-          };
-          insertIntoBucketAt(newNote, getItemBucket(newNote, 'note'), nextFreeNumberInBucket(getItemBucket(newNote, 'note')));
-          state.notes.unshift(newNote);
-          changed = true;
+          var qn = arr[i], ts = qn.createdAt || now(), qPriv = !!qn.isPrivate;
+          var qKind = (qn.kind === 'article' || qn.kind === 'file') ? qn.kind : 'note';
+          var secKey = qKind === 'article' ? 'articles' : (qKind === 'file' ? 'files' : 'notes');
+
+          // Resolve Folder by ID, #assignedNumber, or exact name (create if newly named from Notification/Widget)
+          var resolvedFldId = qn.folderId || null;
+          if (!resolvedFldId && qn.folderName) {
+            var fnTrim = String(qn.folderName).trim(), fnNumMatch = /^#?(\d+)$/.exec(fnTrim);
+            for (var fi = 0; fi < state.folders.length; fi++) {
+              var candF = state.folders[fi];
+              if (candF.trashedAt || !!candF.isPrivate !== qPriv) continue;
+              if (fnNumMatch && candF.assignedNumber === parseInt(fnNumMatch[1], 10)) { resolvedFldId = candF.id; break; }
+              if ((candF.name || '').toLowerCase() === fnTrim.toLowerCase()) { resolvedFldId = candF.id; break; }
+            }
+            if (!resolvedFldId && fnTrim) {
+              var newNFld = {
+                id: 'fld_' + uid(), name: fnTrim, description: 'Created via Notification/Widget Session',
+                parentId: null, originSection: secKey, subSectionId: null,
+                createdAt: ts, updatedAt: ts, assignedNumber: null,
+                pinned: false, pinnedNotif: false, archived: false, hidden: false, isPrivate: qPriv, trashedAt: null,
+                attachments: []
+              };
+              insertIntoBucketAt(newNFld, getItemBucket(newNFld, 'folder'), nextFreeNumberInBucket(getItemBucket(newNFld, 'folder')));
+              state.folders.unshift(newNFld);
+              resolvedFldId = newNFld.id;
+            }
+          }
+
+          // Resolve Subsection by ID, #order, or exact name (create if newly named)
+          var resolvedSubId = qn.subSectionId || null;
+          if (!resolvedSubId && qn.subSectionName) {
+            var snTrim = String(qn.subSectionName).trim(), snNumMatch = /^#?(\d+)$/.exec(snTrim);
+            state.subsections = state.subsections || [];
+            for (var si = 0; si < state.subsections.length; si++) {
+              var candS = state.subsections[si];
+              if (!!candS.isPrivate !== qPriv) continue;
+              if (snNumMatch && candS.order === parseInt(snNumMatch[1], 10) && candS.sectionKey === secKey) { resolvedSubId = candS.id; break; }
+              if ((candS.name || '').toLowerCase() === snTrim.toLowerCase() && candS.sectionKey === secKey) { resolvedSubId = candS.id; break; }
+            }
+            if (!resolvedSubId && snTrim) {
+              resolvedSubId = 'sub_' + uid();
+              state.subsections.push({ id: resolvedSubId, name: snTrim, sectionKey: secKey, isPrivate: qPriv, order: state.subsections.length + 1, createdAt: ts });
+            }
+          }
+
+          if (qn.category) getTaxMetaObj('categories', qn.category, qPriv);
+          if (qn.tags) {
+            var qTags = String(qn.tags).split(',');
+            for (var ti = 0; ti < qTags.length; ti++) if (qTags[ti].trim()) getTaxMetaObj('tags', qTags[ti].trim(), qPriv);
+          }
+
+          if (qKind === 'file' && window.NativeNotes.createLocalFile) {
+            var qFname = qn.title || 'session-note.txt';
+            if (qFname.indexOf('.') < 0) qFname += '.txt';
+            try {
+              var qSv = JSON.parse(window.NativeNotes.createLocalFile(qFname, qn.body || '', inferMimeFromName(qFname)) || '{}');
+              if (qSv.ok && qSv.path) {
+                state.files = state.files || [];
+                var qSf = {
+                  id: uid(), name: qSv.name || qFname, description: '',
+                  path: qSv.path, mimeType: qSv.mimeType || inferMimeFromName(qFname), size: (qn.body || '').length,
+                  kind: 'file', originSection: 'files', folderId: resolvedFldId, subSectionId: resolvedSubId,
+                  category: qn.category || '', tags: qn.tags || '', textPreview: String(qn.body || '').slice(0, 1600),
+                  createdAt: ts, updatedAt: ts, assignedNumber: null,
+                  pinned: false, pinnedNotif: false, archived: false, hidden: false, isPrivate: qPriv, trashedAt: null
+                };
+                insertIntoBucketAt(qSf, getItemBucket(qSf, 'sfile'), nextFreeNumberInBucket(getItemBucket(qSf, 'sfile')));
+                state.files.unshift(qSf);
+                changed = true;
+              }
+            } catch (ef2) { }
+          } else {
+            var finalKind = (qKind === 'article') ? 'article' : 'note';
+            var newNote = {
+              id: uid(), title: qn.title || (finalKind === 'article' ? 'Session Article' : 'Session Note'),
+              content: '<p>' + esc(qn.body || '').replace(/\n/g, '</p><p>') + '</p>',
+              createdAt: ts, updatedAt: ts, folderId: resolvedFldId,
+              originSection: finalKind === 'article' ? 'articles' : 'notes',
+              subSectionId: resolvedSubId,
+              kind: finalKind, isDraft: false,
+              pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+              assignedNumber: null, category: qn.category || '', tags: qn.tags || '', featureImage: null,
+              archived: false, hidden: false, isPrivate: qPriv, trashedAt: null,
+              expiresAt: null, expireAction: 'archive', assets: []
+            };
+            insertIntoBucketAt(newNote, getItemBucket(newNote, 'note'), nextFreeNumberInBucket(getItemBucket(newNote, 'note')));
+            state.notes.unshift(newNote);
+            changed = true;
+          }
         }
       } catch (e) { }
     }
@@ -3717,9 +3789,9 @@
       ['notif', '&#128276;', t('notifBar'), 'Quick Bar, Copy/Share, Pin & Reminders', quickOn ? 'Quick Bar: ON' : 'Widgets Ready'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widgets', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.8.8']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.8.9']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.8</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.8.9</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -5994,8 +6066,8 @@
       '<div class="mini-pill-row">' +
         '<button type="button" id="btnSetPin">' + (lockConfig.hasPin ? 'Change PIN' : 'Set App PIN') + '</button>' +
         '<button type="button" id="btnRstPin">Reset PIN</button>' +
-        '<button type="button" id="btnSetPass">' + (lockConfig.hasPassword ? 'Change Pass' : 'Set App Pass') + '</button>' +
-        '<button type="button" id="btnRstPass">Reset Pass</button>' +
+        '<button type="button" id="btnSetPass">' + (lockConfig.hasPassword ? 'Change Password' : 'Set App Password') + '</button>' +
+        '<button type="button" id="btnRstPass">Reset Password</button>' +
       '</div>' +
       '<div class="mini-pill-row">' +
         '<button type="button" id="pillPadAuth" class="' + (sec.notepad ? 'on' : '') + '">Notepad Auth: ' + (sec.notepad ? 'ON' : 'OFF') + '</button>' +
@@ -6131,9 +6203,9 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 3,
-      appVersion: '2.8.8',
+      appVersion: '2.8.9',
       _documentation: {
-        guide: 'Universal Unique Select Notes v2.8.8 Super-Theme Package Guide. Use a .usntheme ZIP bundle (manifest.json + theme.css + media/* + sounds/*) for large binary GIFs, MP4/WebM videos & audio effects — OR a .usntheme.json single manifest.',
+        guide: 'Universal Unique Select Notes v2.8.9 Super-Theme Package Guide. Use a .usntheme ZIP bundle (manifest.json + theme.css + media/* + sounds/*) for large binary GIFs, MP4/WebM videos & audio effects — OR a .usntheme.json single manifest.',
         usnthemeZipLayout: {
           'manifest.json': 'Theme spec JSON referencing cssFile, media.archivePath & sounds.map.<event>.archivePath',
           'theme.css': 'Full custom CSS rules & @keyframes applied across Notes UI, cards, dock & animations',
@@ -6146,12 +6218,12 @@
         mediaSchema: { kind: 'gif|image|video|none', archivePath: 'media/bg.gif (inside .usntheme ZIP) or dataUri/path', opacity: 45 },
         soundPresets: ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'],
         soundEvents: ['tap', 'open', 'save', 'delete', 'lock', 'unlock', 'reorder', 'error', 'notify'],
-        stealthAndWidgetsNote: 'Themes harmonize with v2.8.8 Scheduled Reminders, Notification Bar Copy/Share & Clear Targets, KitKat Disguise & Single + • Note Home Widget.'
+        stealthAndWidgetsNote: 'Themes harmonize with v2.8.9 Notification Session Capture, Resizable Home Session Widget, Scheduled Reminders & KitKat Disguise.'
       },
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Theme Blueprint',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 2.8.8',
+      description: base.description || 'Created for Unique Select Notes 2.8.9',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -6241,7 +6313,7 @@
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {},
         sounds: obj.sounds || clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-        appVersion: obj.appVersion || '2.8.8',
+        appVersion: obj.appVersion || '2.8.9',
         assignedNumber: null,
         createdAt: now(),
         updatedAt: now()
@@ -6380,7 +6452,7 @@
     for (var ci = 0; ci < catKeys.length; ci++) catPickOpts += '<option value="' + esc(catBkt[catKeys[ci]].name || catKeys[ci]) + '">' + esc(catBkt[catKeys[ci]].name || catKeys[ci]) + '</option>';
     var subOpts = '<option value="">None (Root)</option>';
     for (var si = 0; si < subs.length; si++) subOpts += '<option value="' + esc(subs[si].id) + '">#' + (subs[si].order || (si + 1)) + ' ' + esc(subs[si].name) + '</option>';
-    var mStatus = med.gif ? ('GIF: ' + med.gif.name) : (med.video ? ('Vid: ' + med.video.name) : (med.image ? ('Img: ' + med.image.name) : (med.dataUri ? ('DataURI ' + med.kind) : 'No Media')));
+    var mStatus = med.gif ? ('GIF: ' + med.gif.name) : (med.video ? ('Video: ' + med.video.name) : (med.image ? ('Image: ' + med.image.name) : (med.dataUri ? ('DataURI ' + med.kind) : 'No Media')));
 
     var body =
       '<div class="compact-form">' +
@@ -6507,7 +6579,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.8.8', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'THEME ECOSYSTEM · v2.8.9', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Sounds', onClick: openThemeSoundsDialog }, { label: 'Done', primary: true, onClick: closeDialog }]
     });
     if ($('#thCatSel')) { $('#thCatSel').value = activeThemeCat; $('#thCatSel').onchange = function () { activeThemeCat = this.value; openThemeStudioDialog(); }; }
@@ -6540,9 +6612,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.8.8-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.8.9-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.8.8-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-theme-v2.8.9-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -6589,7 +6661,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
             media: packMed,
-            sounds: clone(state.prefs.sounds || {}), appVersion: '2.8.8', assignedNumber: (state.themes || []).length + 1,
+            sounds: clone(state.prefs.sounds || {}), appVersion: '2.8.9', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -6745,18 +6817,18 @@
     var needPassBox = d.authMode === 'password' || d.authMode === 'bio_pass';
 
     var body =
-      '<div class="stealth-block"><div class="split-org-head"><span>LAUNCHER MODE &amp; DISGUISE (TAP SAVE TO APPLY)</span><span>CUR: ' + esc((st.mode || 'default').toUpperCase()) + '</span></div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>LAUNCHER MODE &amp; DISGUISE (TAP SAVE TO APPLY)</span><span>CURRENT: ' + esc((st.mode || 'default').toUpperCase()) + '</span></div>' +
         grid +
       '</div>' +
       '<div class="stealth-block"><div class="split-org-head"><span>IMPORT ICON FROM STORAGE &amp; TITLE</span><span>' + (d.customIconPath ? 'CUSTOM ICON' : 'DEFAULT') + '</span></div>' +
-        '<div class="row-2" style="margin-bottom:4px"><input class="dialog-input" id="customAppTitleInp" maxlength="24" placeholder="App Title (Bar / Recents)" value="' + esc(d.customTitle || 'Notes') + '">' +
+        '<div class="row-2"><input class="dialog-input" id="customAppTitleInp" maxlength="24" placeholder="App Title (Bar / Recents)" value="' + esc(d.customTitle || 'Notes') + '">' +
         '<button type="button" class="tax-act-btn" id="btnPickCustomShortcut">+ Home Shortcut</button></div>' +
         '<div class="action-hub-grid" style="margin-top:2px">' +
           '<button type="button" class="action-hub-btn" id="btnImportStorageAppIcon">' + SVG_COVER + '<span>Import Icon (Storage)</span></button>' +
           (d.customIconPath ? '<button type="button" class="action-hub-btn danger" id="btnClearStorageAppIcon">' + SVG_DEL + '<span>Restore Default Icon</span></button>' : '') +
         '</div>' +
       '</div>' +
-      '<div class="stealth-block"><div class="split-org-head"><span>CALCULATOR DISGUISE AUTH</span><span>' + esc((d.authMode || 'none').toUpperCase()) + '</span></div>' +
+      '<div class="stealth-block"><div class="split-org-head"><span>CALCULATOR DISGUISE AUTHENTICATION</span><span>' + esc((d.authMode || 'none').toUpperCase()) + '</span></div>' +
         '<select class="tax-select" id="calcAuthModeSel" style="margin-bottom:5px;width:100%">' +
           '<option value="none">None (Disguise Auth Disabled)</option>' +
           '<option value="biometric">Biometric Only</option>' +
@@ -6767,13 +6839,13 @@
         '</select>' +
         '<div class="row-2' + ((needPinBox || needPassBox) ? '' : ' hidden') + '" id="calcCredRow">' +
           '<input class="dialog-input' + (needPinBox ? '' : ' hidden') + '" id="calcPinInp" type="password" inputmode="numeric" value="' + esc(d.pinVal || '') + '" placeholder="' + (st.hasCalcPin ? 'PIN set (change)' : 'Enter PIN') + '">' +
-          '<input class="dialog-input' + (needPassBox ? '' : ' hidden') + '" id="calcPassInp" type="password" value="' + esc(d.passVal || '') + '" placeholder="' + (st.hasCalcPassword ? 'Pass set (change)' : 'Enter Password') + '">' +
+          '<input class="dialog-input' + (needPassBox ? '' : ' hidden') + '" id="calcPassInp" type="password" value="' + esc(d.passVal || '') + '" placeholder="' + (st.hasCalcPassword ? 'Password set (change)' : 'Enter Password') + '">' +
         '</div>' +
         '<div class="row-2' + (d.authMode === 'none' ? ' hidden' : '') + '" id="calcHintRow"><input class="dialog-input" id="calcHintInp" placeholder="Hint (optional)" value="' + esc(d.hint || '') + '">' +
         '<label id="calcBothWrap" class="' + ((d.authMode === 'bio_pin' || d.authMode === 'bio_pass') ? '' : 'hidden') + '" style="font-size:10px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="calcBothChk"' + (d.requireBoth ? ' checked' : '') + '><span>Require Both</span></label></div>' +
         '<div class="tax-tools-row">' +
           (st.hasCalcPin ? '<button type="button" class="tax-act-btn danger" id="btnResetCalcPin">Reset PIN</button>' : '') +
-          (st.hasCalcPassword ? '<button type="button" class="tax-act-btn danger" id="btnResetCalcPass">Reset Pass</button>' : '') +
+          (st.hasCalcPassword ? '<button type="button" class="tax-act-btn danger" id="btnResetCalcPass">Reset Password</button>' : '') +
         '</div>' +
       '</div>';
 
@@ -6915,12 +6987,12 @@
     showDialog({
       dialogId: 'notif-settings',
       icon: '&#128276;', eyebrow: 'NOTIFICATIONS & TARGETS', title: t('notifBar'),
-      body: '<label class="toggle-row"><span>Quick Capture Notification Bar</span><input type="checkbox" id="notifQuickChk"' + (quickOn ? ' checked' : '') + '></label>' +
+      body: '<label class="toggle-row"><span>Session Capture Notification Bar</span><input type="checkbox" id="notifQuickChk"' + (quickOn ? ' checked' : '') + '></label>' +
             '<div class="stealth-block" style="margin-top:8px"><div class="split-org-head"><span>ACTIVE NOTIFICATION TARGETS</span><span>' + (tgtParts.length ? 'SET' : 'DEFAULT') + '</span></div>' +
               '<p class="dialog-copy" id="notifTgtSummaryTxt" style="margin:2px 0 8px">' + esc(tgtSummary) + '</p>' +
               '<div class="action-hub-grid" style="margin-top:0"><button type="button" class="action-hub-btn danger" id="btnClearNotifTargets">' + SVG_DEL + '<span>Clear Notification Targets</span></button></div>' +
             '</div>' +
-            '<p class="dialog-copy">Create Notes or Articles with Title, Folder, Subsection, Category &amp; Tag directly from the notification shade, or Copy / Share pinned notes.</p>',
+            '<p class="dialog-copy">Compose a single Notification Session per shade pull-down (Title, Content, Folder / Subsection, Category / Tag / Type, Pin or Clear Target, Save Session), mirrored directly on the Resizable Home Screen Session Widget.</p>',
       actions: [
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Apply', primary: true, onClick: function () {
@@ -6942,17 +7014,17 @@
     var faqs = [
       ['1. 5 Balanced Bottom Action Buttons & + Import', 'Tap + Note, + Article, + Folder, + File, or + Import directly at the bottom from any section (including Categories & Tags). Tapping + Import gives quick Import File or Import Folder with Storage/SD directory support.'],
       ['2. Independent Section # Counts & Cross-Section Move', 'Notes, Articles, Folders, Files, Drafts, Hidden, Archived, Trash, Categories & Tags each maintain their own independent #1, #2, #3... count per space. Moving any item (e.g. Article #1 -> Notes) automatically reassigns the next free # in the destination section and shifts the source cleanly.'],
-      ['3. Single Home Widget (+ • Note) & Quick Organization', 'Add the unified "+ • Note" widget to your Home Screen to create Notes, Articles, Folders, Files, Subsections, Categories & Tags, search across everything, copy/share, or Set/Clear Notification Targets directly in place with App Lock security.'],
+      ['3. Notification Session Capture & Resizable Home Widget', 'Pull down the Notification Panel to compose one complete session task (Title, Content merge, Folder / Subsection, Category / Tag / Type, Pin or Clear Target, Save Session). The resizable "Notes · Session Capture" Home Screen Widget adapts this exact workflow and scales its writing & pasting canvas dynamically as resized.'],
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external File Manager directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Theme Studio, .usntheme Bundles & v2.8.8 Map', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, bundle animated CSS, binary GIF/Image/Video backgrounds & UI sounds into portable .usntheme ZIP packages, or download the v2.8.8 AI Map.'],
-      ['8. Notification Bar Copy/Share, Reminders & KitKat Disguise', 'Notification Bar provides inline Title, + Note, + Article, Folder/Sub/Cat/Tag targeting, Clear Notification Targets, and direct Copy/Share/Unpin on pinned notes. Set exact Date & Time Reminders on any item. Icon & Disguise defaults auth to None and confirms before applying changes!']
+      ['7. Theme Studio, .usntheme Bundles & v2.8.9 Map', 'In Settings -> Theme Studio, create Categories, Tags & Subsections, organize & reorder themes, bundle animated CSS, binary GIF/Image/Video backgrounds & UI sounds into portable .usntheme ZIP packages, or download the v2.8.9 AI Map.'],
+      ['8. Notification Bar Copy/Share, Reminders & KitKat Disguise', 'Notification Session Capture lets you enter Title, Content, Folder/Subsection, Category/Tag & Item Type in any order and save as one merged item. Pinned notifications support direct Copy/Share/Unpin, and Icon & Disguise safely confirms before applying changes.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.8', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.8.9', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -6968,7 +7040,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.8</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.8.9</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -7716,7 +7788,7 @@
     var fOpts = '<option value="__root__">Root (No Folder)</option>';
     for (var fi = 0; fi < state.folders.length; fi++) {
       var fd = state.folders[fi];
-      if (!fd.trashedAt) fOpts += '<option value="' + esc(fd.id) + '">' + (fd.isPrivate ? '[Priv] ' : '[Std] ') + '#' + (fd.assignedNumber || '-') + ' ' + esc(fd.name) + '</option>';
+      if (!fd.trashedAt) fOpts += '<option value="' + esc(fd.id) + '">' + (fd.isPrivate ? '[Private] ' : '[Standard] ') + '#' + (fd.assignedNumber || '-') + ' ' + esc(fd.name) + '</option>';
     }
     var actionOpts = isFld
       ? '<option value="archive">Move to Archive</option><option value="hide">Move to Hidden</option><option value="pin">Pin to Pinned</option><option value="private">Move to Private Space</option><option value="standard">Move to Standard Space</option><option value="delete">Move to Trash</option><option value="delete_perm">Delete Permanently</option>'
@@ -8977,7 +9049,8 @@
     }
     for (var i = 0; i < actions.length; i++) {
       (function (a) {
-        var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = a.label;
+        var btn = document.createElement('button'); btn.type = 'button';
+        btn.textContent = (a.isBack || a.label === 'Back') ? '\u2039 Back' : a.label;
         if (a.primary) btn.className = 'primary'; if (a.danger) btn.className = 'danger';
         btn.onclick = a.onClick; actBox.appendChild(btn);
       })(actions[i]);

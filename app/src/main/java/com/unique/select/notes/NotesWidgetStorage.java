@@ -245,7 +245,7 @@ final class NotesWidgetStorage {
         try {
             AppWidgetManager awm = AppWidgetManager.getInstance(ctx);
             if (awm == null) return;
-            NotesQuickWidgetProvider.updateAll(ctx, awm, awm.getAppWidgetIds(new ComponentName(ctx, NotesQuickWidgetProvider.class)));
+            NotesSessionWidgetProvider.updateAll(ctx, awm, awm.getAppWidgetIds(new ComponentName(ctx, NotesSessionWidgetProvider.class)));
         } catch (Throwable ignored) { }
     }
 }
