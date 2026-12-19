@@ -140,7 +140,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.9.3")
+                    .put("versionName", "2.9.4")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1270,31 +1270,120 @@ public final class NotesBridge {
                         if (anim.optString("customCss", "").isEmpty()) anim.put("customCss", cssStr);
                         obj.put("animation", anim);
                     }
+                    java.util.HashSet<String> consumedEntries = new java.util.HashSet<>();
+
                     JSONObject med = obj.optJSONObject("media");
                     if (med != null) {
-                        String ap = med.optString("archivePath", "");
-                        byte[] mBytes = (!ap.isEmpty() && entries.containsKey(ap)) ? entries.get(ap) : findEntryIgnorePrefix(entries, ap);
-                        if (mBytes != null && mBytes.length > 0) {
-                            String storedPath = WebAttachmentStorage.saveBytes(activity, mBytes, "bg-media");
-                            med.put("path", storedPath);
-                            med.remove("archivePath");
+                        String ap = firstNonEmpty(med.optString("archivePath", ""), med.optString("file", ""), med.optString("src", ""), med.optString("path", ""));
+                        String matchedKey = findEntryKeyIgnorePrefix(entries, ap);
+                        if (matchedKey != null) {
+                            consumedEntries.add(matchedKey);
+                            byte[] mBytes = entries.get(matchedKey);
+                            if (mBytes != null && mBytes.length > 0) {
+                                boolean medIsAudio = "audio".equalsIgnoreCase(med.optString("kind", "")) || isAudioFileName(matchedKey);
+                                String storedPath = WebAttachmentStorage.saveBytes(activity, mBytes, medIsAudio ? "theme-audio" : "bg-media");
+                                med.put("path", storedPath);
+                                if (med.optString("name", "").isEmpty()) med.put("name", baseEntryName(matchedKey));
+                                if (medIsAudio && med.optString("mimeType", "").isEmpty()) med.put("mimeType", guessAudioMime(matchedKey));
+                                med.remove("archivePath");
+                            }
                         }
                     }
+
+                    JSONObject amb = obj.optJSONObject("ambience");
+                    if (amb != null) {
+                        JSONObject ambAud = amb.optJSONObject("audio");
+                        if (ambAud != null) {
+                            String ap = firstNonEmpty(ambAud.optString("archivePath", ""), ambAud.optString("file", ""), ambAud.optString("src", ""), ambAud.optString("path", ""));
+                            String matchedKey = findEntryKeyIgnorePrefix(entries, ap);
+                            if (matchedKey != null) {
+                                consumedEntries.add(matchedKey);
+                                byte[] aBytes = entries.get(matchedKey);
+                                if (aBytes != null && aBytes.length > 0) {
+                                    String storedAmb = WebAttachmentStorage.saveBytes(activity, aBytes, "theme-audio");
+                                    ambAud.put("path", storedAmb);
+                                    if (ambAud.optString("name", "").isEmpty()) ambAud.put("name", baseEntryName(matchedKey));
+                                    if (ambAud.optString("mimeType", "").isEmpty()) ambAud.put("mimeType", guessAudioMime(matchedKey));
+                                    ambAud.remove("archivePath");
+                                }
+                            }
+                        }
+                    }
+
                     JSONObject snds = obj.optJSONObject("sounds");
-                    JSONObject sndMap = snds != null ? snds.optJSONObject("map") : null;
-                    if (sndMap != null) {
-                        Iterator<String> keys = sndMap.keys();
-                        while (keys.hasNext()) {
-                            String ev = keys.next();
-                            JSONObject so = sndMap.optJSONObject(ev);
-                            if (so == null) continue;
-                            String ap = so.optString("archivePath", "");
-                            byte[] sBytes = (!ap.isEmpty() && entries.containsKey(ap)) ? entries.get(ap) : findEntryIgnorePrefix(entries, ap);
+                    if (snds == null) {
+                        snds = new JSONObject().put("enabled", true).put("preset", "crystal").put("volume", 70);
+                        obj.put("sounds", snds);
+                    }
+                    JSONObject sndMap = snds.optJSONObject("map");
+                    if (sndMap == null) {
+                        sndMap = new JSONObject();
+                        snds.put("map", sndMap);
+                    }
+                    Iterator<String> keys = sndMap.keys();
+                    while (keys.hasNext()) {
+                        String ev = keys.next();
+                        JSONObject so = sndMap.optJSONObject(ev);
+                        if (so == null) continue;
+                        String ap = firstNonEmpty(so.optString("archivePath", ""), so.optString("file", ""), so.optString("src", ""), so.optString("path", ""));
+                        String matchedKey = findEntryKeyIgnorePrefix(entries, ap);
+                        if (matchedKey != null) {
+                            consumedEntries.add(matchedKey);
+                            byte[] sBytes = entries.get(matchedKey);
                             if (sBytes != null && sBytes.length > 0) {
                                 String storedSnd = WebAttachmentStorage.saveBytes(activity, sBytes, "theme-audio");
                                 so.put("path", storedSnd);
+                                if (so.optString("name", "").isEmpty()) so.put("name", baseEntryName(matchedKey));
+                                if (so.optString("mimeType", "").isEmpty()) so.put("mimeType", guessAudioMime(matchedKey));
                                 so.remove("archivePath");
                             }
+                        }
+                    }
+                    JSONObject bgSnd = snds.optJSONObject("bgAudio");
+                    if (bgSnd != null) {
+                        String ap = firstNonEmpty(bgSnd.optString("archivePath", ""), bgSnd.optString("file", ""), bgSnd.optString("src", ""), bgSnd.optString("path", ""));
+                        String matchedKey = findEntryKeyIgnorePrefix(entries, ap);
+                        if (matchedKey != null) {
+                            consumedEntries.add(matchedKey);
+                            byte[] bBytes = entries.get(matchedKey);
+                            if (bBytes != null && bBytes.length > 0) {
+                                String storedBg = WebAttachmentStorage.saveBytes(activity, bBytes, "theme-audio");
+                                bgSnd.put("path", storedBg);
+                                if (bgSnd.optString("name", "").isEmpty()) bgSnd.put("name", baseEntryName(matchedKey));
+                                if (bgSnd.optString("mimeType", "").isEmpty()) bgSnd.put("mimeType", guessAudioMime(matchedKey));
+                                bgSnd.remove("archivePath");
+                            }
+                        }
+                    }
+
+                    // Also extract any remaining audio files inside sounds/ or media/ in the ZIP package
+                    String[] knownEvs = new String[]{"tap", "open", "save", "delete", "lock", "unlock", "reorder", "error", "notify"};
+                    for (Map.Entry<String, byte[]> en : entries.entrySet()) {
+                        String k = en.getKey();
+                        if (consumedEntries.contains(k) || !isAudioFileName(k)) continue;
+                        byte[] extraBytes = en.getValue();
+                        if (extraBytes == null || extraBytes.length == 0) continue;
+                        String storedExtra = WebAttachmentStorage.saveBytes(activity, extraBytes, "theme-audio");
+                        String bName = baseEntryName(k);
+                        String low = bName.toLowerCase();
+                        String evKey = "";
+                        for (String evCand : knownEvs) {
+                            if (low.startsWith(evCand) || low.contains("_" + evCand) || low.contains("-" + evCand)) {
+                                evKey = evCand;
+                                break;
+                            }
+                        }
+                        JSONObject audioMeta = new JSONObject()
+                                .put("path", storedExtra)
+                                .put("name", bName)
+                                .put("mimeType", guessAudioMime(k));
+                        if (!evKey.isEmpty() && !sndMap.has(evKey)) {
+                            sndMap.put(evKey, audioMeta);
+                        } else if (!snds.has("defaultAudio")) {
+                            snds.put("defaultAudio", audioMeta);
+                        }
+                        if (!sndMap.has("tap")) {
+                            sndMap.put("tap", audioMeta);
                         }
                     }
                     return new JSONObject().put("ok", true).put("text", obj.toString()).toString();
@@ -1308,13 +1397,45 @@ public final class NotesBridge {
         }
     }
 
-    private static byte[] findEntryIgnorePrefix(Map<String, byte[]> entries, String target) {
+    private static String firstNonEmpty(String... vals) {
+        if (vals == null) return "";
+        for (String v : vals) {
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
+    }
+
+    private static String baseEntryName(String entryKey) {
+        String clean = entryKey.replace("\\", "/");
+        int slash = clean.lastIndexOf('/');
+        return slash >= 0 ? clean.substring(slash + 1) : clean;
+    }
+
+    private static boolean isAudioFileName(String name) {
+        if (name == null) return false;
+        String l = name.toLowerCase();
+        return l.endsWith(".mp3") || l.endsWith(".wav") || l.endsWith(".ogg")
+                || l.endsWith(".m4a") || l.endsWith(".aac") || l.endsWith(".opus")
+                || l.endsWith(".flac") || l.endsWith(".weba");
+    }
+
+    private static String guessAudioMime(String name) {
+        String l = name == null ? "" : name.toLowerCase();
+        if (l.endsWith(".wav")) return "audio/wav";
+        if (l.endsWith(".ogg") || l.endsWith(".opus")) return "audio/ogg";
+        if (l.endsWith(".m4a") || l.endsWith(".aac")) return "audio/mp4";
+        if (l.endsWith(".flac")) return "audio/flac";
+        return "audio/mpeg";
+    }
+
+    private static String findEntryKeyIgnorePrefix(Map<String, byte[]> entries, String target) {
         if (target == null || target.isEmpty()) return null;
         String clean = target.replace("\\", "/");
+        if (entries.containsKey(clean)) return clean;
         for (Map.Entry<String, byte[]> en : entries.entrySet()) {
             String k = en.getKey().replace("\\", "/");
             if (k.equalsIgnoreCase(clean) || k.toLowerCase().endsWith("/" + clean.toLowerCase())) {
-                return en.getValue();
+                return en.getKey();
             }
         }
         return null;

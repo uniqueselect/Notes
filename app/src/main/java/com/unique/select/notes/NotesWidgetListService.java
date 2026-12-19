@@ -154,13 +154,13 @@ public final class NotesWidgetListService extends RemoteViewsService {
             rv.setTextViewText(R.id.widgetPickRowIcon,
                     pe.selected ? "\u2713" : ("__custom__".equals(pe.value) ? "+" : "\u25CB"));
             rv.setTextColor(R.id.widgetPickRowIcon,
-                    Color.parseColor(pe.selected ? "#38BDF8" : "#7DD3FC"));
+                    Color.parseColor(pe.selected ? "#041527" : "#7DD3FC"));
             rv.setTextViewText(R.id.widgetPickRowText, pe.label);
             rv.setTextColor(R.id.widgetPickRowText,
-                    Color.parseColor(pe.selected ? "#FFFFFF" : "#E2F1FF"));
+                    Color.parseColor(pe.selected ? "#041527" : "#E2F1FF"));
             rv.setTextViewText(R.id.widgetPickRowMeta, pe.meta);
             rv.setTextColor(R.id.widgetPickRowMeta,
-                    Color.parseColor(pe.selected ? "#38BDF8" : "#7DD3FC"));
+                    Color.parseColor(pe.selected ? "#041527" : "#7DD3FC"));
 
             Intent fill = new Intent();
             fill.putExtra(NoteNotificationHelper.EXTRA_PICK_STAGE, currentStage);

@@ -45,6 +45,7 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
         int stage = d.optInt("stage", 1);
         if (stage < 1 || stage > 7) stage = 1;
         boolean resetArmed = d.optBoolean("resetArmed", false);
+        String lastCtrl = d.optString("lastCtrl", "");
 
         String dTitle = d.optString("title", "");
         String dBody = d.optString("body", "");
@@ -72,11 +73,17 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
 
             RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_session_capture);
             rv.setTextViewText(R.id.widgetHeaderStep, headText);
+            boolean prevAct = "prev".equals(lastCtrl);
+            boolean nextAct = "next".equals(lastCtrl);
+            rv.setInt(R.id.widgetBtnPrev, "setBackgroundResource", prevAct ? R.drawable.widget_pill_selected : R.drawable.widget_pill_normal);
+            rv.setTextColor(R.id.widgetBtnPrev, Color.parseColor(prevAct ? "#041527" : "#E0F2FE"));
+            rv.setInt(R.id.widgetBtnNext, "setBackgroundResource", nextAct ? R.drawable.widget_pill_selected : R.drawable.widget_pill_normal);
+            rv.setTextColor(R.id.widgetBtnNext, Color.parseColor(nextAct ? "#041527" : "#E0F2FE"));
             rv.setOnClickPendingIntent(R.id.widgetBtnPrev, broadcastPi(ctx, 8251, NoteNotificationHelper.ACTION_WIDGET_PREV));
             rv.setOnClickPendingIntent(R.id.widgetBtnNext, broadcastPi(ctx, 8252, NoteNotificationHelper.ACTION_WIDGET_NEXT));
 
             // Header Standard / Private space pill (always accessible directly in widget)
-            rv.setTextViewText(R.id.widgetHeaderSpace, isPriv ? "Private" : "Standard");
+            rv.setTextViewText(R.id.widgetHeaderSpace, (isPriv ? "\u2713 Private" : "\u2713 Standard"));
             rv.setInt(R.id.widgetHeaderSpace, "setBackgroundResource",
                     isPriv ? R.drawable.widget_pill_private : R.drawable.widget_pill_standard);
             rv.setOnClickPendingIntent(R.id.widgetHeaderSpace, broadcastPi(ctx, 8264, NoteNotificationHelper.ACTION_WIDGET_TOGGLE_SPACE));

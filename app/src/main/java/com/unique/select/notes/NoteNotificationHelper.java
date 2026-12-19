@@ -75,6 +75,7 @@ final class NoteNotificationHelper {
 
     static final String KEY_STAGE = "tile_stage"; // 1..7
     static final String KEY_WIDGET_RESET_ARMED = "widget_reset_armed";
+    static final String KEY_LAST_WIDGET_CTRL = "last_widget_ctrl";
     static final String KEY_DRAFT_SESSION_ID = "tile_draft_sid";
     static final String KEY_DRAFT_SESSION_TS = "tile_draft_ts";
     static final String KEY_DRAFT_TITLE = "tile_title";
@@ -215,6 +216,7 @@ final class NoteNotificationHelper {
 
             o.put("stage", stage);
             o.put("resetArmed", p.getBoolean(KEY_WIDGET_RESET_ARMED, false));
+            o.put("lastCtrl", p.getString(KEY_LAST_WIDGET_CTRL, ""));
             o.put("draftId", p.getString(KEY_DRAFT_SESSION_ID, ""));
             o.put("title", p.getString(KEY_DRAFT_TITLE, ""));
             o.put("body", p.getString(KEY_DRAFT_BODY, ""));
@@ -277,13 +279,18 @@ final class NoteNotificationHelper {
         int next = cur + delta;
         if (next < 1) next = 7;
         if (next > 7) next = 1;
-        p.edit().putInt(KEY_STAGE, next).putBoolean(KEY_WIDGET_RESET_ARMED, false).commit();
+        String ctrlTag = delta < 0 ? "prev" : "next";
+        p.edit().putInt(KEY_STAGE, next)
+                .putBoolean(KEY_WIDGET_RESET_ARMED, false)
+                .putString(KEY_LAST_WIDGET_CTRL, ctrlTag)
+                .commit();
         refreshAllCaptureSurfaces(context);
     }
 
     static void setWidgetResetArmed(Context context, boolean armed) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_WIDGET_RESET_ARMED, armed)
+                .putString(KEY_LAST_WIDGET_CTRL, armed ? "reset_ask" : "reset_cancel")
                 .commit();
         NotesWidgetStorage.updateAllWidgets(context);
     }
@@ -294,6 +301,7 @@ final class NoteNotificationHelper {
         p.edit().putString(KEY_DRAFT_KIND, k)
                 .putInt(KEY_STAGE, 3)
                 .putBoolean(KEY_WIDGET_RESET_ARMED, false)
+                .putString(KEY_LAST_WIDGET_CTRL, "kind_" + k)
                 .commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
@@ -303,6 +311,7 @@ final class NoteNotificationHelper {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         p.edit().putString(KEY_DRAFT_PRIV_STR, priv ? "true" : "false")
                 .putBoolean(KEY_WIDGET_RESET_ARMED, false)
+                .putString(KEY_LAST_WIDGET_CTRL, priv ? "space_priv" : "space_std")
                 .commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
@@ -312,7 +321,10 @@ final class NoteNotificationHelper {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String dPriv = p.getString(KEY_DRAFT_PRIV_STR, "");
         boolean cur = dPriv.isEmpty() ? p.getBoolean(KEY_TARGET_PRIVATE, false) : "true".equals(dPriv);
-        p.edit().putString(KEY_DRAFT_PRIV_STR, cur ? "false" : "true").commit();
+        boolean nextPriv = !cur;
+        p.edit().putString(KEY_DRAFT_PRIV_STR, nextPriv ? "true" : "false")
+                .putString(KEY_LAST_WIDGET_CTRL, "space_header")
+                .commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
@@ -522,6 +534,7 @@ final class NoteNotificationHelper {
         p.edit()
                 .putInt(KEY_STAGE, 1)
                 .putBoolean(KEY_WIDGET_RESET_ARMED, false)
+                .putString(KEY_LAST_WIDGET_CTRL, "")
                 .putString(KEY_DRAFT_SESSION_ID, "")
                 .putLong(KEY_DRAFT_SESSION_TS, 0L)
                 .putString(KEY_DRAFT_TITLE, "")
@@ -714,11 +727,13 @@ final class NoteNotificationHelper {
             snippet.append("Target: ").append(targetStr);
         }
         if (snippet.length() == 0) {
-            snippet.append("Tap Title to capture anytime · Works offline even when app is closed");
+            snippet.append("Tap Title to capture anytime. Works offline even when app is closed.");
         }
         String compactText = snippet.toString().replace("\n", " | ");
 
-        PendingIntent tapPi = serviceActionPi(context, 101, ACTION_REPOST_QUICK, false);
+        Intent openAppIntent = new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent tapOpenPi = PendingIntent.getActivity(context, 101, openAppIntent, immutableFlags());
         PendingIntent repostPi = PendingIntent.getBroadcast(context, 102,
                 fgBroadcastIntent(context, ACTION_REPOST_QUICK), immutableFlags());
 
@@ -727,7 +742,7 @@ final class NoteNotificationHelper {
                 .setContentTitle(titleBar)
                 .setContentText(compactText)
                 .setStyle(new Notification.BigTextStyle().bigText(snippet.toString()))
-                .setContentIntent(tapPi)
+                .setContentIntent(tapOpenPi)
                 .setDeleteIntent(repostPi)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
