@@ -5,20 +5,20 @@
 [![Offline](https://img.shields.io/badge/Privacy-100%25%20Offline-0F52BA?style=flat-square)](#specifications)
 [![License](https://img.shields.io/badge/License-Proprietary%20All%20Rights%20Reserved-red?style=flat-square)](#license)
 
-Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — one-glance workspace, Standard & Private Spaces, Background-Ready 7-Stage Notification Tile, In-Widget Replica Selectors, Settings Targets, KitKat Calculator Disguise, `.usntheme` Theme Studio, and Android **4.4–17 (API 19–37)** support.
+Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — one-glance workspace, Standard & Private Spaces, Sticky Foreground Notification Tile, Redesigned In-Widget Capture, Settings Targets, KitKat Calculator Disguise, `.usntheme` Theme Studio, and Android **4.4–17 (API 19–37)** support.
 
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`2.9.2`** *(Current)*: `v2.9.2` (`versionCode 48`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.9.2)
-> * **Prior Versions**: `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`2.9.3`** *(Current)*: `v2.9.3` (`versionCode 49`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.9.3)
+> * **Prior Versions**: `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Background-Ready Notification Tile & Typed Reset**: Works even when the app is closed across `Title → Content → Type → Subsection → Folder → Category → Tags`; requires sending `reset` to clear, keeps active captures in `Drafts`, commits at any stage on `Done`, and applies defaults from **Settings → Notification Tile Targets**.
-* **In-Widget Selectors & One-Glance Workspace**: Home Screen Widget runs `Type`, `Subsection`, `Folder`, `Category`, `Tags`, navigation & `Reset` confirmation inside the widget itself, alongside one-glance `+ File`, `+ Folder` with sleek inline covers, `Theme Studio`, and independent `#1, #2, #3...` per section & space.
+* **Sticky Foreground Notification Tile**: Backed by a dedicated `specialUse` Foreground Service (`NoteCaptureService`) so `Title → Content → Type → Subsection → Folder → Category → Tags`, typed `reset`, and `Done` work reliably even when the app is closed or swiped away, applying **Settings → Notification Tile Targets** automatically.
+* **Redesigned In-Widget Selectors & One-Glance Workspace**: Separate Draft Summary & Active Step Panels run `Type`, `Standard`/`Private` Space, `Subsection`, `Folder`, `Category`, `Tags`, navigation & `Reset` confirmation directly inside the widget without skipping `Type` (freeform typing uses Android's minimal IME bar due to `RemoteViews` limits), alongside `+ File`, `+ Folder`, `Theme Studio`, and independent `#1, #2, #3...` counts per section & space.
 * **KitKat Calculator Disguise, Theme Studio & Locks**: Staged `Icon & Disguise` (`KitKat Calculator`, auth default `None`, lockout protection, storage icon & title), `.usntheme` ZIP bundles, exact `AlarmManager` reminders, per-section locks, and zero `INTERNET` permission.
 
 ---
@@ -28,18 +28,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v2.9.2` (`versionCode 48`) |
+| **Current Release** | `v2.9.3` (`versionCode 49`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private Encrypted Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v2.9.2.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.9.2) |
+| **Download APK** | [`Unique-Select-Notes-v2.9.3.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.9.3) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`2.9.2`)
+## Build From Source (`2.9.3`)
 
 ```bash
-git clone -b 2.9.2 https://github.com/uniqueselect/Notes.git
+git clone -b 2.9.3 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
