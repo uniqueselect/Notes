@@ -84,12 +84,12 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
             rv.setOnClickPendingIntent(R.id.widgetBtnPrev, broadcastPi(ctx, 8251, NoteNotificationHelper.ACTION_WIDGET_PREV));
             rv.setOnClickPendingIntent(R.id.widgetBtnNext, broadcastPi(ctx, 8252, NoteNotificationHelper.ACTION_WIDGET_NEXT));
 
-            // Header Standard / Private space pill (only highlighted if Private or explicitly chosen)
-            boolean headerSpaceUsed = spaceSet || isPriv;
-            rv.setTextViewText(R.id.widgetHeaderSpace, (headerSpaceUsed ? "\u2713 " : "") + (isPriv ? "Private" : "Standard"));
+            // Header Standard / Private space pill (only highlighted when user explicitly clicked Header Space)
+            boolean headerSpaceClicked = "space_header".equals(lastCtrl);
+            rv.setTextViewText(R.id.widgetHeaderSpace, (headerSpaceClicked ? "\u2713 " : "") + (isPriv ? "Private" : "Standard"));
             rv.setInt(R.id.widgetHeaderSpace, "setBackgroundResource",
-                    !headerSpaceUsed ? R.drawable.widget_pill_normal : (isPriv ? R.drawable.widget_pill_private : R.drawable.widget_pill_standard));
-            rv.setTextColor(R.id.widgetHeaderSpace, Color.parseColor(headerSpaceUsed ? "#FFFFFF" : "#CBD5E1"));
+                    !headerSpaceClicked ? R.drawable.widget_pill_normal : (isPriv ? R.drawable.widget_pill_private : R.drawable.widget_pill_standard));
+            rv.setTextColor(R.id.widgetHeaderSpace, Color.parseColor(headerSpaceClicked ? "#FFFFFF" : "#E0F2FE"));
             rv.setOnClickPendingIntent(R.id.widgetHeaderSpace, broadcastPi(ctx, 8264, NoteNotificationHelper.ACTION_WIDGET_TOGGLE_SPACE));
 
             if (targetStr.isEmpty()) {
@@ -155,28 +155,30 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
                 rv.setViewVisibility(R.id.widgetInlineTypeArea, View.VISIBLE);
                 rv.setViewVisibility(R.id.widgetPickList, View.GONE);
 
-                // Only highlight Type/Space in Stage 3 once explicitly used/chosen!
-                styleTogglePill(rv, R.id.widgetPickNote, kindSet && "note".equals(dKind), "Note");
-                styleTogglePill(rv, R.id.widgetPickArticle, kindSet && "article".equals(dKind), "Article");
-                styleTogglePill(rv, R.id.widgetPickFile, kindSet && "file".equals(dKind), "File");
+                // Only highlight Type/Space in Stage 3 once explicitly clicked!
+                styleTogglePill(rv, R.id.widgetPickNote, (kindSet && "note".equals(dKind)) || "kind_note".equals(lastCtrl), "Note");
+                styleTogglePill(rv, R.id.widgetPickArticle, (kindSet && "article".equals(dKind)) || "kind_article".equals(lastCtrl), "Article");
+                styleTogglePill(rv, R.id.widgetPickFile, (kindSet && "file".equals(dKind)) || "kind_file".equals(lastCtrl), "File");
 
                 rv.setOnClickPendingIntent(R.id.widgetPickNote, pickKindPi(ctx, 8261, "note"));
                 rv.setOnClickPendingIntent(R.id.widgetPickArticle, pickKindPi(ctx, 8262, "article"));
                 rv.setOnClickPendingIntent(R.id.widgetPickFile, pickKindPi(ctx, 8263, "file"));
 
                 // Space selector cards
-                boolean stdSel = spaceSet && !isPriv;
-                boolean privSel = spaceSet && isPriv;
+                boolean stdSel = (spaceSet && !isPriv) || "space_std".equals(lastCtrl);
+                boolean privSel = (spaceSet && isPriv) || "space_priv".equals(lastCtrl);
                 rv.setTextViewText(R.id.widgetPickStd, (stdSel ? "\u2713 " : "") + "Standard");
                 rv.setInt(R.id.widgetPickStd, "setBackgroundResource", stdSel ? R.drawable.widget_pill_standard : R.drawable.widget_pill_normal);
-                rv.setTextColor(R.id.widgetPickStd, Color.parseColor(stdSel ? "#FFFFFF" : "#CBD5E1"));
+                rv.setTextColor(R.id.widgetPickStd, Color.parseColor(stdSel ? "#FFFFFF" : "#E0F2FE"));
                 rv.setOnClickPendingIntent(R.id.widgetPickStd, pickSpacePi(ctx, 8265, false));
 
                 rv.setTextViewText(R.id.widgetPickPriv, (privSel ? "\u2713 " : "") + "Private");
                 rv.setInt(R.id.widgetPickPriv, "setBackgroundResource", privSel ? R.drawable.widget_pill_private : R.drawable.widget_pill_normal);
-                rv.setTextColor(R.id.widgetPickPriv, Color.parseColor(privSel ? "#FFFFFF" : "#CBD5E1"));
+                rv.setTextColor(R.id.widgetPickPriv, Color.parseColor(privSel ? "#FFFFFF" : "#E0F2FE"));
                 rv.setOnClickPendingIntent(R.id.widgetPickPriv, pickSpacePi(ctx, 8266, true));
 
+                rv.setInt(R.id.widgetTypeNextBtn, "setBackgroundResource", R.drawable.widget_pill_normal);
+                rv.setTextColor(R.id.widgetTypeNextBtn, Color.parseColor("#E0F2FE"));
                 rv.setOnClickPendingIntent(R.id.widgetTypeNextBtn, broadcastPi(ctx, 8267, NoteNotificationHelper.ACTION_WIDGET_NEXT));
             } else {
                 rv.setViewVisibility(R.id.widgetStageQuickNew, View.VISIBLE);
@@ -219,19 +221,19 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
                 else if (stage == 2) primaryLabel = dBody.isEmpty() ? "Write Content" : "Add Content";
                 else if (stage == 3) primaryLabel = "Enter Type";
                 else primaryLabel = "Type " + fieldLabel;
-                boolean fieldInUse = (stage == 1 && !dTitle.isEmpty())
-                        || (stage == 2 && !dBody.isEmpty())
-                        || (stage == 3 && kindSet)
-                        || (stage == 4 && !dSub.isEmpty())
-                        || (stage == 5 && !dFol.isEmpty())
-                        || (stage == 6 && !dCat.isEmpty())
-                        || (stage == 7 && !dTags.isEmpty());
-                boolean fieldFocused = "field_submit".equals(lastCtrl) || fieldInUse;
+                boolean fieldFocused = "field_open".equals(lastCtrl);
                 rv.setInt(R.id.widgetSlotField, "setBackgroundResource", fieldFocused ? R.drawable.widget_pill_selected : R.drawable.widget_pill_normal);
-                rv.setTextColor(R.id.widgetSlotField, Color.parseColor(fieldFocused ? "#041527" : "#FFFFFF"));
+                rv.setTextColor(R.id.widgetSlotField, Color.parseColor(fieldFocused ? "#041527" : "#E0F2FE"));
                 rv.setTextViewText(R.id.widgetSlotField, primaryLabel);
                 rv.setOnClickPendingIntent(R.id.widgetSlotField, fieldPromptPi(ctx, 8210 + stage, stage));
+
+                rv.setInt(R.id.widgetSlotReset, "setBackgroundResource", R.drawable.widget_pill_normal);
+                rv.setTextColor(R.id.widgetSlotReset, Color.parseColor("#FECACA"));
                 rv.setOnClickPendingIntent(R.id.widgetSlotReset, broadcastPi(ctx, 8233, NoteNotificationHelper.ACTION_WIDGET_RESET_ASK));
+
+                boolean doneFocused = "done".equals(lastCtrl);
+                rv.setInt(R.id.widgetSlotDone, "setBackgroundResource", doneFocused ? R.drawable.widget_pill_selected : R.drawable.widget_pill_normal);
+                rv.setTextColor(R.id.widgetSlotDone, Color.parseColor(doneFocused ? "#041527" : "#E0F2FE"));
                 rv.setOnClickPendingIntent(R.id.widgetSlotDone, broadcastPi(ctx, 8240, NoteNotificationHelper.ACTION_STAGE_DONE));
             }
 

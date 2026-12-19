@@ -2912,6 +2912,7 @@ body[data-theme="light"] .crypto-address-text { color: #1b2932; }
 
 /* Searching mode: dock search bar directly ABOVE soft keyboard while results scroll above it */
 body.searching .overview-card,
+body.searching .top-drawer,
 body.searching .filter-row,
 body.searching .icon-strip,
 body.searching .segmented,
@@ -4411,4 +4412,27 @@ body[data-theme="bw"] .sec-tax-box {
   align-items: center;
   scrollbar-width: none;
 }
+.top-drawer {
+  margin-top: 0;
+  margin-bottom: 6px;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
 .sec-tax-pills::-webkit-scrollbar { display: none; }
+.top-edge-body {
+  border-top: 0 !important;
+  border-bottom: 1px solid rgba(125, 211, 252, 0.16);
+  max-height: 54vh;
+  overflow-y: auto;
+  padding: 8px 8px 6px;
+}
+.top-edge-handle {
+  width: 100%;
+  padding: 6px 10px;
+}
+.top-edge-body .content-heading {
+  margin-bottom: 7px;
+}
+.top-edge-body .sec-tax-stack:last-child {
+  margin-bottom: 2px;
+}
