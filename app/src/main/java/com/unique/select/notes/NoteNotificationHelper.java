@@ -19,18 +19,9 @@ import java.util.Set;
 
 /**
  * Single-Tile Step-by-Step Notification Capture + Pinned Notes + Exact Reminders (API 19-37).
- * Uses ONE notification tile (ID 4101) across 7 progressive stages, each offering strictly:
- *   Stage 1: Title      | Reset | Done
- *   Stage 2: Content    | Reset | Done
- *   Stage 3: Type       | Reset | Done   (Note / Article / File, optional Standard/Private)
- *   Stage 4: Subsection | Reset | Done
- *   Stage 5: Folder     | Reset | Done
- *   Stage 6: Category   | Reset | Done
- *   Stage 7: Tags       | Reset | Done
- * Any entered input immediately stays synced in app Drafts until Done is clicked.
- * Tapping Done at ANY stage saves the item permanently and resets back to Stage 1.
- * Reset discards the un-saved draft and returns to Stage 1.
- * Notification Tile Targets are configured separately in Settings -> Notification Tile Targets.
+ * Uses synchronous .commit() and foreground broadcasts (Intent.FLAG_RECEIVER_FOREGROUND) so ALL
+ * notification actions work reliably whether the app is opened, backgrounded, or closed.
+ * Reset on the Notification Tile requires entering and sending "reset" before clearing.
  */
 final class NoteNotificationHelper {
     static final String CHANNEL_QUICK = "usn_quick_capture_v2";
@@ -47,6 +38,16 @@ final class NoteNotificationHelper {
     static final String ACTION_STAGE_RESET = "com.unique.select.notes.STAGE_RESET";
     static final String ACTION_STAGE_DONE = "com.unique.select.notes.STAGE_DONE";
 
+    // Inline Widget-only controls (zero floating window)
+    static final String ACTION_WIDGET_PREV = "com.unique.select.notes.WIDGET_PREV";
+    static final String ACTION_WIDGET_NEXT = "com.unique.select.notes.WIDGET_NEXT";
+    static final String ACTION_WIDGET_SET_KIND = "com.unique.select.notes.WIDGET_SET_KIND";
+    static final String ACTION_WIDGET_TOGGLE_SPACE = "com.unique.select.notes.WIDGET_TOGGLE_SPACE";
+    static final String ACTION_WIDGET_PICK_ITEM = "com.unique.select.notes.WIDGET_PICK_ITEM";
+    static final String ACTION_WIDGET_RESET_ASK = "com.unique.select.notes.WIDGET_RESET_ASK";
+    static final String ACTION_WIDGET_RESET_CANCEL = "com.unique.select.notes.WIDGET_RESET_CANCEL";
+    static final String ACTION_WIDGET_RESET_CONFIRM = "com.unique.select.notes.WIDGET_RESET_CONFIRM";
+
     static final String ACTION_REPOST_QUICK = "com.unique.select.notes.REPOST_QUICK";
     static final String ACTION_UNPIN_NOTE = "com.unique.select.notes.UNPIN_NOTE_NOTIF";
     static final String ACTION_COPY_TEXT = "com.unique.select.notes.COPY_NOTIF_TEXT";
@@ -58,6 +59,9 @@ final class NoteNotificationHelper {
     static final String EXTRA_COPY_TEXT = "copy_text";
     static final String EXTRA_NOTIF_ID = "notif_id";
     static final String EXTRA_REMINDER_ID = "reminder_id";
+    static final String EXTRA_PICK_KIND = "pick_kind";
+    static final String EXTRA_PICK_VAL = "pick_val";
+    static final String EXTRA_PICK_STAGE = "pick_stage";
 
     static final int ID_QUICK = 4101;
     static final int ID_LEGACY_CTRL = 4102;
@@ -68,12 +72,13 @@ final class NoteNotificationHelper {
     static final String KEY_STEALTH_SUPPRESSED = "stealth_suppressed";
 
     static final String KEY_STAGE = "tile_stage"; // 1..7
+    static final String KEY_WIDGET_RESET_ARMED = "widget_reset_armed";
     static final String KEY_DRAFT_SESSION_ID = "tile_draft_sid";
     static final String KEY_DRAFT_SESSION_TS = "tile_draft_ts";
     static final String KEY_DRAFT_TITLE = "tile_title";
     static final String KEY_DRAFT_BODY = "tile_body";
-    static final String KEY_DRAFT_KIND = "tile_kind"; // "" (inherit target) | note | article | file
-    static final String KEY_DRAFT_PRIV_STR = "tile_private_str"; // "" (inherit target) | true | false
+    static final String KEY_DRAFT_KIND = "tile_kind";
+    static final String KEY_DRAFT_PRIV_STR = "tile_private_str";
     static final String KEY_DRAFT_SUB = "tile_sub";
     static final String KEY_DRAFT_FOLDER = "tile_folder";
     static final String KEY_DRAFT_CAT = "tile_cat";
@@ -107,14 +112,15 @@ final class NoteNotificationHelper {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_QUICK_ENABLED, enabled)
                 .putBoolean(KEY_USER_QUICK_PREF, enabled)
-                .apply();
+                .commit();
     }
 
     static void setStealthSuppressed(Context context, boolean suppressed) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        p.edit().putBoolean(KEY_STEALTH_SUPPRESSED, suppressed).apply();
         boolean visible = !suppressed && p.getBoolean(KEY_USER_QUICK_PREF, true);
-        p.edit().putBoolean(KEY_QUICK_ENABLED, visible).apply();
+        p.edit().putBoolean(KEY_STEALTH_SUPPRESSED, suppressed)
+                .putBoolean(KEY_QUICK_ENABLED, visible)
+                .commit();
         if (visible) {
             showQuickCapture(context);
         } else {
@@ -128,6 +134,15 @@ final class NoteNotificationHelper {
             nm.cancel(ID_QUICK);
             nm.cancel(ID_LEGACY_CTRL);
         }
+    }
+
+    static synchronized boolean hasPendingItems(Context context) {
+        if (context == null) return false;
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String nRaw = p.getString(KEY_PENDING_NOTES, "[]");
+        String uRaw = p.getString(KEY_PENDING_UNPINS, "[]");
+        return (nRaw != null && !nRaw.trim().equals("[]") && !nRaw.trim().isEmpty())
+                || (uRaw != null && !uRaw.trim().equals("[]") && !uRaw.trim().isEmpty());
     }
 
     static void setNotifTargetsJson(Context context, String jsonStr) {
@@ -144,7 +159,7 @@ final class NoteNotificationHelper {
                     .putString(KEY_TARGET_SUBSEC_NAME, obj.optString("subSectionName", "").trim())
                     .putString(KEY_TARGET_CAT, obj.optString("category", "").trim())
                     .putString(KEY_TARGET_TAG, obj.optString("tag", "").trim())
-                    .apply();
+                    .commit();
         } catch (Exception ignored) { }
         refreshAllCaptureSurfaces(context);
     }
@@ -159,7 +174,7 @@ final class NoteNotificationHelper {
                 .remove(KEY_TARGET_SUBSEC_NAME)
                 .remove(KEY_TARGET_CAT)
                 .remove(KEY_TARGET_TAG)
-                .apply();
+                .commit();
         refreshAllCaptureSurfaces(context);
     }
 
@@ -193,6 +208,7 @@ final class NoteNotificationHelper {
             boolean isPriv = dPrivStr.isEmpty() ? p.getBoolean(KEY_TARGET_PRIVATE, false) : "true".equals(dPrivStr);
 
             o.put("stage", stage);
+            o.put("resetArmed", p.getBoolean(KEY_WIDGET_RESET_ARMED, false));
             o.put("draftId", p.getString(KEY_DRAFT_SESSION_ID, ""));
             o.put("title", p.getString(KEY_DRAFT_TITLE, ""));
             o.put("body", p.getString(KEY_DRAFT_BODY, ""));
@@ -247,6 +263,45 @@ final class NoteNotificationHelper {
         return fallback;
     }
 
+    // ---- Step Navigation & Inline Widget Actions ----
+
+    static void stepStageBy(Context context, int delta) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        int cur = p.getInt(KEY_STAGE, 1);
+        int next = cur + delta;
+        if (next < 1) next = 7;
+        if (next > 7) next = 1;
+        p.edit().putInt(KEY_STAGE, next).putBoolean(KEY_WIDGET_RESET_ARMED, false).commit();
+        refreshAllCaptureSurfaces(context);
+    }
+
+    static void setWidgetResetArmed(Context context, boolean armed) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_WIDGET_RESET_ARMED, armed)
+                .commit();
+        NotesWidgetStorage.updateAllWidgets(context);
+    }
+
+    static void setWidgetKindDirect(Context context, String kind) {
+        String k = ("article".equals(kind) || "file".equals(kind)) ? kind : "note";
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        p.edit().putString(KEY_DRAFT_KIND, k)
+                .putInt(KEY_STAGE, 4)
+                .putBoolean(KEY_WIDGET_RESET_ARMED, false)
+                .commit();
+        syncInProgressDraftToApp(context);
+        refreshAllCaptureSurfaces(context);
+    }
+
+    static void toggleWidgetSpaceDirect(Context context) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String dPriv = p.getString(KEY_DRAFT_PRIV_STR, "");
+        boolean cur = dPriv.isEmpty() ? p.getBoolean(KEY_TARGET_PRIVATE, false) : "true".equals(dPriv);
+        p.edit().putString(KEY_DRAFT_PRIV_STR, cur ? "false" : "true").commit();
+        syncInProgressDraftToApp(context);
+        refreshAllCaptureSurfaces(context);
+    }
+
     // ---- 7-Stage Step-by-Step Handlers ([Field] | Reset | Done) ----
 
     static void submitTitle(Context context, String val) {
@@ -254,8 +309,8 @@ final class NoteNotificationHelper {
         String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
         if (!isSkipToken(v)) ed.putString(KEY_DRAFT_TITLE, v);
-        ed.putInt(KEY_STAGE, 2);
-        ed.apply();
+        ed.putInt(KEY_STAGE, 2).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
@@ -269,8 +324,8 @@ final class NoteNotificationHelper {
             String next = (!prev.isEmpty() && !v.isEmpty()) ? (prev + "\n\n" + v) : (v.isEmpty() ? prev : v);
             ed.putString(KEY_DRAFT_BODY, next);
         }
-        ed.putInt(KEY_STAGE, 3);
-        ed.apply();
+        ed.putInt(KEY_STAGE, 3).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
@@ -287,8 +342,8 @@ final class NoteNotificationHelper {
             if (fallback.isEmpty()) fallback = p.getString(KEY_TARGET_KIND, "note");
             ed.putString(KEY_DRAFT_KIND, parseKindToken(v, fallback));
         }
-        ed.putInt(KEY_STAGE, 4);
-        ed.apply();
+        ed.putInt(KEY_STAGE, 4).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
@@ -299,8 +354,8 @@ final class NoteNotificationHelper {
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_SUB, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_SUB, v);
-        ed.putInt(KEY_STAGE, 5);
-        ed.apply();
+        ed.putInt(KEY_STAGE, 5).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
@@ -311,8 +366,8 @@ final class NoteNotificationHelper {
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_FOLDER, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_FOLDER, v);
-        ed.putInt(KEY_STAGE, 6);
-        ed.apply();
+        ed.putInt(KEY_STAGE, 6).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
@@ -323,8 +378,8 @@ final class NoteNotificationHelper {
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_CAT, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_CAT, v);
-        ed.putInt(KEY_STAGE, 7);
-        ed.apply();
+        ed.putInt(KEY_STAGE, 7).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
@@ -335,8 +390,8 @@ final class NoteNotificationHelper {
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_TAGS, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_TAGS, v);
-        ed.putInt(KEY_STAGE, 7);
-        ed.apply();
+        ed.putInt(KEY_STAGE, 7).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
     }
@@ -399,7 +454,7 @@ final class NoteNotificationHelper {
                 .put("updatedAt", System.currentTimeMillis());
     }
 
-    private static void upsertPendingQueue(SharedPreferences p, String draftId, JSONObject entry) {
+    private static synchronized void upsertPendingQueue(SharedPreferences p, String draftId, JSONObject entry) {
         try {
             JSONArray prev = new JSONArray(p.getString(KEY_PENDING_NOTES, "[]"));
             JSONArray next = new JSONArray();
@@ -407,12 +462,12 @@ final class NoteNotificationHelper {
                 JSONObject item = prev.optJSONObject(i);
                 if (item == null) continue;
                 if (draftId != null && !draftId.isEmpty() && draftId.equals(item.optString("draftId", ""))) {
-                    continue; // coalesce draft updates/commits cleanly for the same capture draft
+                    continue;
                 }
                 next.put(item);
             }
             if (entry != null) next.put(entry);
-            p.edit().putString(KEY_PENDING_NOTES, next.toString()).apply();
+            p.edit().putString(KEY_PENDING_NOTES, next.toString()).commit();
         } catch (Exception ignored) { }
     }
 
@@ -425,12 +480,12 @@ final class NoteNotificationHelper {
             long nowMs = System.currentTimeMillis();
             sid = "tile_draft_" + nowMs;
             ts = nowMs;
-            p.edit().putString(KEY_DRAFT_SESSION_ID, sid).putLong(KEY_DRAFT_SESSION_TS, ts).apply();
+            p.edit().putString(KEY_DRAFT_SESSION_ID, sid).putLong(KEY_DRAFT_SESSION_TS, ts).commit();
         }
         try {
             JSONObject obj = buildResolvedPayload(p, "upsert_draft", sid, ts);
             upsertPendingQueue(p, sid, obj);
-            MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
+            MainActivity.notifyLiveUpdate("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
         } catch (Exception ignored) { }
     }
 
@@ -441,7 +496,7 @@ final class NoteNotificationHelper {
             try {
                 JSONObject del = new JSONObject().put("op", "discard_draft").put("draftId", sid);
                 upsertPendingQueue(p, sid, del);
-                MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
+                MainActivity.notifyLiveUpdate("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
             } catch (Exception ignored) { }
         }
         clearStagedFieldsOnly(p);
@@ -451,6 +506,7 @@ final class NoteNotificationHelper {
     private static void clearStagedFieldsOnly(SharedPreferences p) {
         p.edit()
                 .putInt(KEY_STAGE, 1)
+                .putBoolean(KEY_WIDGET_RESET_ARMED, false)
                 .putString(KEY_DRAFT_SESSION_ID, "")
                 .putLong(KEY_DRAFT_SESSION_TS, 0L)
                 .putString(KEY_DRAFT_TITLE, "")
@@ -461,7 +517,7 @@ final class NoteNotificationHelper {
                 .putString(KEY_DRAFT_FOLDER, "")
                 .putString(KEY_DRAFT_CAT, "")
                 .putString(KEY_DRAFT_TAGS, "")
-                .apply();
+                .commit();
     }
 
     static String commitAndResetToStart(Context context) {
@@ -484,7 +540,7 @@ final class NoteNotificationHelper {
 
         clearStagedFieldsOnly(p);
         refreshAllCaptureSurfaces(context);
-        MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()");
+        MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()&&window.render&&window.render()");
         String kindLabel = "article".equals(savedKind) ? "Article" : ("file".equals(savedKind) ? "File" : "Note");
         return "Saved " + kindLabel + ": " + savedTitle;
     }
@@ -554,6 +610,14 @@ final class NoteNotificationHelper {
         }
     }
 
+    private static Intent fgBroadcastIntent(Context ctx, String action) {
+        Intent in = new Intent(ctx, NoteActionReceiver.class);
+        in.setPackage(ctx.getPackageName());
+        in.setAction(action);
+        in.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+        return in;
+    }
+
     @SuppressWarnings("deprecation")
     static void showQuickCapture(Context context) {
         if (!isQuickEnabled(context) || NotesStealthManager.isWidgetsSuppressed(context)) {
@@ -608,14 +672,14 @@ final class NoteNotificationHelper {
             snippet.append("Target: ").append(targetStr);
         }
         if (snippet.length() == 0) {
-            snippet.append("Tap Title to start · Drafted automatically until Done");
+            snippet.append("Tap Title to start · Works offline in Drafts until Done");
         }
         String compactText = snippet.toString().replace("\n", " | ");
 
         PendingIntent repostPi = PendingIntent.getBroadcast(context, 102,
-                new Intent(context, NoteActionReceiver.class).setAction(ACTION_REPOST_QUICK), immutableFlags());
+                fgBroadcastIntent(context, ACTION_REPOST_QUICK), immutableFlags());
         PendingIntent tapPi = PendingIntent.getBroadcast(context, 101,
-                new Intent(context, NoteActionReceiver.class).setAction(ACTION_REPOST_QUICK), immutableFlags());
+                fgBroadcastIntent(context, ACTION_REPOST_QUICK), immutableFlags());
 
         Notification.Builder b = builderFor(context, CHANNEL_QUICK)
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
@@ -636,11 +700,10 @@ final class NoteNotificationHelper {
 
         if (Build.VERSION.SDK_INT >= 20) {
             addRiAction(b, context, 110 + stage, stageActionName(stage), curStepLbl, stageInputHint(stage));
-            PendingIntent rstPi = PendingIntent.getBroadcast(context, 133,
-                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_STAGE_RESET), immutableFlags());
-            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_revert, "Reset", rstPi).build());
+            // Reset requires user to type and send "reset" before clearing the tile!
+            addRiAction(b, context, 133, ACTION_STAGE_RESET, "Reset", "Type reset and send to clear...");
             PendingIntent donePi = PendingIntent.getBroadcast(context, 141,
-                    new Intent(context, NoteActionReceiver.class).setAction(ACTION_STAGE_DONE), immutableFlags());
+                    fgBroadcastIntent(context, ACTION_STAGE_DONE), immutableFlags());
             b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_save, "Done", donePi).build());
         }
 
@@ -654,7 +717,7 @@ final class NoteNotificationHelper {
                                     String btnLabel, String hint) {
         if (Build.VERSION.SDK_INT < 20) return;
         PendingIntent pi = PendingIntent.getBroadcast(ctx, req,
-                new Intent(ctx, NoteActionReceiver.class).setAction(action), mutableFlags());
+                fgBroadcastIntent(ctx, action), mutableFlags());
         RemoteInput ri = new RemoteInput.Builder(EXTRA_INPUT).setLabel(hint).setAllowFreeFormInput(true).build();
         b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_edit, btnLabel, pi).addRemoteInput(ri).build());
     }
@@ -690,8 +753,7 @@ final class NoteNotificationHelper {
                         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 PendingIntent openPi = PendingIntent.getActivity(context, notifId, openIntent, immutableFlags());
 
-                Intent copyIntent = new Intent(context, NoteActionReceiver.class)
-                        .setAction(ACTION_COPY_TEXT)
+                Intent copyIntent = fgBroadcastIntent(context, ACTION_COPY_TEXT)
                         .putExtra(EXTRA_COPY_TEXT, fullPayload);
                 PendingIntent copyPi = PendingIntent.getBroadcast(context, notifId + 2, copyIntent, immutableFlags());
 
@@ -702,8 +764,7 @@ final class NoteNotificationHelper {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
                 PendingIntent sharePi = PendingIntent.getActivity(context, notifId + 3, shareIntent, immutableFlags());
 
-                Intent unpinIntent = new Intent(context, NoteActionReceiver.class)
-                        .setAction(ACTION_UNPIN_NOTE)
+                Intent unpinIntent = fgBroadcastIntent(context, ACTION_UNPIN_NOTE)
                         .putExtra(EXTRA_NOTE_ID, id);
                 PendingIntent unpinPi = PendingIntent.getBroadcast(context, notifId + 1, unpinIntent, immutableFlags());
 
@@ -740,7 +801,7 @@ final class NoteNotificationHelper {
                 nm.cancel(notifIdFor(oldId));
             }
         }
-        prefs.edit().putStringSet(KEY_ACTIVE_PIN_IDS, nextIds).apply();
+        prefs.edit().putStringSet(KEY_ACTIVE_PIN_IDS, nextIds).commit();
     }
 
     // ---- Scheduled Date/Time Reminders ----
@@ -853,7 +914,7 @@ final class NoteNotificationHelper {
 
             if (!disguised && !isPriv) {
                 String payload = rawTitle + (rawBody.isEmpty() ? "" : ("\n\n" + rawBody));
-                Intent copyIn = new Intent(context, NoteActionReceiver.class).setAction(ACTION_COPY_TEXT).putExtra(EXTRA_COPY_TEXT, payload);
+                Intent copyIn = fgBroadcastIntent(context, ACTION_COPY_TEXT).putExtra(EXTRA_COPY_TEXT, payload);
                 PendingIntent copyPi = PendingIntent.getBroadcast(context, notifId + 1, copyIn, immutableFlags());
                 Intent shareIn = new Intent(context, WidgetQuickActivity.class)
                         .putExtra("native_action", "share_direct")
@@ -866,7 +927,7 @@ final class NoteNotificationHelper {
                     b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_share, "Share", sharePi).build());
                 }
             }
-            Intent disIn = new Intent(context, NoteActionReceiver.class).setAction(ACTION_DISMISS_NOTIF).putExtra(EXTRA_NOTIF_ID, notifId);
+            Intent disIn = fgBroadcastIntent(context, ACTION_DISMISS_NOTIF).putExtra(EXTRA_NOTIF_ID, notifId);
             PendingIntent disPi = PendingIntent.getBroadcast(context, notifId + 3, disIn, immutableFlags());
             if (Build.VERSION.SDK_INT >= 20) {
                 b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", disPi).build());
@@ -892,27 +953,27 @@ final class NoteNotificationHelper {
         return 92000 + Math.abs(itemId.hashCode() % 40000);
     }
 
-    static String drainPendingQuickNotes(Context context) {
+    static synchronized String drainPendingQuickNotes(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String raw = prefs.getString(KEY_PENDING_NOTES, "[]");
-        prefs.edit().putString(KEY_PENDING_NOTES, "[]").apply();
+        prefs.edit().putString(KEY_PENDING_NOTES, "[]").commit();
         return raw;
     }
 
-    static void enqueueNotifUnpin(Context context, String noteId) {
+    static synchronized void enqueueNotifUnpin(Context context, String noteId) {
         if (noteId == null || noteId.isEmpty()) return;
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         try {
             JSONArray arr = new JSONArray(prefs.getString(KEY_PENDING_UNPINS, "[]"));
             arr.put(noteId);
-            prefs.edit().putString(KEY_PENDING_UNPINS, arr.toString()).apply();
+            prefs.edit().putString(KEY_PENDING_UNPINS, arr.toString()).commit();
         } catch (Exception ignored) { }
     }
 
-    static String drainPendingNotifUnpins(Context context) {
+    static synchronized String drainPendingNotifUnpins(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String raw = prefs.getString(KEY_PENDING_UNPINS, "[]");
-        prefs.edit().putString(KEY_PENDING_UNPINS, "[]").apply();
+        prefs.edit().putString(KEY_PENDING_UNPINS, "[]").commit();
         return raw;
     }
 

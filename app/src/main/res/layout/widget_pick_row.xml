@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widgetPickRowText"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="#1A3254"
+    android:ellipsize="end"
+    android:maxLines="1"
+    android:paddingLeft="9dp"
+    android:paddingTop="6dp"
+    android:paddingRight="9dp"
+    android:paddingBottom="6dp"
+    android:text="Option"
+    android:textColor="#E2F1FF"
+    android:textSize="11.5sp"
+    android:textStyle="bold" />

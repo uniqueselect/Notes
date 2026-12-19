@@ -146,7 +146,8 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 dispatchNativeIntent();
-                if (NotesWidgetStorage.hasPendingOps(MainActivity.this)) {
+                if (NotesWidgetStorage.hasPendingOps(MainActivity.this)
+                        || NoteNotificationHelper.hasPendingItems(MainActivity.this)) {
                     evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
                 }
             }
@@ -808,7 +809,17 @@ public class MainActivity extends Activity {
             wasInBackground = false;
             evalJs("window.onAppResumeLockCheck&&window.onAppResumeLockCheck()");
         }
-        if (pageReady && NotesWidgetStorage.hasPendingOps(this)) {
+        if (pageReady && (NotesWidgetStorage.hasPendingOps(this)
+                || NoteNotificationHelper.hasPendingItems(this))) {
+            evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pageReady && (NotesWidgetStorage.hasPendingOps(this)
+                || NoteNotificationHelper.hasPendingItems(this))) {
             evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
         }
     }

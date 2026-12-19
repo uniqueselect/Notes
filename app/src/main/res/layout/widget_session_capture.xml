@@ -5,45 +5,80 @@
     android:layout_height="match_parent"
     android:background="#EE0B1728"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="9dp">
 
-    <!-- Step Header (Exact Notification Tile Replica) -->
-    <TextView
-        android:id="@+id/widgetHeaderStep"
+    <!-- Step Header + Inline Prev/Next Controls (works directly inside widget) -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingBottom="4dp"
-        android:text="Notes · Title (1/7)"
-        android:textColor="#38BDF8"
-        android:textSize="12sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="4dp">
 
-    <!-- Configured Settings Target Line (Shown when Notification Tile Targets are set) -->
+        <TextView
+            android:id="@+id/widgetBtnPrev"
+            android:layout_width="28dp"
+            android:layout_height="24dp"
+            android:background="#2038BDF8"
+            android:gravity="center"
+            android:text="&#9664;"
+            android:textColor="#E0F2FE"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widgetHeaderStep"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:text="Notes · Title (1/7)"
+            android:textColor="#38BDF8"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widgetBtnNext"
+            android:layout_width="28dp"
+            android:layout_height="24dp"
+            android:background="#2038BDF8"
+            android:gravity="center"
+            android:text="&#9654;"
+            android:textColor="#E0F2FE"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Configured Settings Target Line -->
     <TextView
         android:id="@+id/widgetTargetLine"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="5dp"
+        android:layout_marginBottom="4dp"
         android:background="#182B47"
+        android:maxLines="1"
         android:paddingLeft="8dp"
         android:paddingTop="3dp"
         android:paddingRight="8dp"
         android:paddingBottom="3dp"
         android:text=""
         android:textColor="#7DD3FC"
-        android:textSize="10.5sp"
+        android:textSize="10sp"
         android:visibility="gone" />
 
-    <!-- Live Snippet Area (Resizes dynamically via onAppWidgetOptionsChanged) -->
+    <!-- Live Snippet Preview Area -->
     <LinearLayout
         android:id="@+id/widgetSnippetBox"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginBottom="6dp"
+        android:layout_marginBottom="5dp"
         android:layout_weight="1"
         android:background="#111F35"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:padding="7dp">
 
         <TextView
             android:id="@+id/widgetPreviewTitle"
@@ -52,7 +87,7 @@
             android:maxLines="2"
             android:text="Title: -"
             android:textColor="#F8FAFC"
-            android:textSize="12.5sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
@@ -63,25 +98,100 @@
             android:maxLines="2"
             android:text="Type: Note"
             android:textColor="#93C5FD"
-            android:textSize="10.5sp" />
+            android:textSize="10sp" />
 
         <TextView
             android:id="@+id/widgetPreviewBody"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="3dp"
             android:layout_weight="1"
-            android:maxLines="6"
-            android:text="Tap Title to start · Drafted automatically until Done"
+            android:maxLines="5"
+            android:text="Drafts synced automatically until Done"
             android:textColor="#CBD5E1"
-            android:textSize="11.5sp" />
+            android:textSize="11sp" />
+
+        <!-- Stage 3: In-Widget Inline Type + Space Selector (ZERO floating window) -->
+        <LinearLayout
+            android:id="@+id/widgetInlineTypeBar"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginTop="5dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widgetPickNote"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_marginRight="4dp"
+                android:layout_weight="1"
+                android:background="#2838BDF8"
+                android:gravity="center"
+                android:text="Note"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widgetPickArticle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_marginRight="4dp"
+                android:layout_weight="1"
+                android:background="#2838BDF8"
+                android:gravity="center"
+                android:text="Article"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widgetPickFile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_marginRight="4dp"
+                android:layout_weight="1"
+                android:background="#2838BDF8"
+                android:gravity="center"
+                android:text="File"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widgetPickSpace"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.15"
+                android:background="#2010B981"
+                android:gravity="center"
+                android:text="Standard"
+                android:textColor="#A7F3D0"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Stages 4-7: Scrollable In-Widget Pick List (ZERO floating window) -->
+        <ListView
+            android:id="@+id/widgetPickList"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="4dp"
+            android:layout_weight="1.5"
+            android:divider="#2038BDF8"
+            android:dividerHeight="1dp"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Exact 3-Action Bar Matching Active Notification Tile Stage: [Step Field] | Reset | Done -->
+    <!-- Bottom 3-Button Action Bar: [Field] | Reset | Done -->
     <LinearLayout
         android:id="@+id/widgetThreeTileBar"
         android:layout_width="match_parent"
-        android:layout_height="38dp"
+        android:layout_height="36dp"
         android:orientation="horizontal">
 
         <TextView
@@ -121,6 +231,41 @@
             android:gravity="center"
             android:text="Done"
             android:textColor="#041527"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- In-Widget Reset Confirmation Bar (replaces 3-bar cleanly inside widget, zero popup) -->
+    <LinearLayout
+        android:id="@+id/widgetResetConfirmBar"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/widgetResetCancel"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_marginRight="6dp"
+            android:layout_weight="1"
+            android:background="#2438BDF8"
+            android:gravity="center"
+            android:text="Keep"
+            android:textColor="#E0F2FE"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widgetResetConfirm"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.4"
+            android:background="#CCEF4444"
+            android:gravity="center"
+            android:text="Confirm Reset"
+            android:textColor="#FFFFFF"
             android:textSize="11.5sp"
             android:textStyle="bold" />
     </LinearLayout>
