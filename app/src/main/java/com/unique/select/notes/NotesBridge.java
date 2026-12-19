@@ -7,6 +7,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.DocumentsContract;
@@ -34,6 +39,8 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -62,6 +69,9 @@ public final class NotesBridge {
     private String exportFormat;
     private String attachmentReadToken;
     private String attachmentReadPayload;
+    private final ExecutorService soundExecutor = Executors.newSingleThreadExecutor();
+    private MediaPlayer activeUiPlayer;
+    private AudioTrack activeUiTrack;
 
     NotesBridge(MainActivity activity) { this.activity = activity; }
 
@@ -140,7 +150,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.9.4")
+                    .put("versionName", "2.9.5")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1357,7 +1367,13 @@ public final class NotesBridge {
                     }
 
                     // Also extract any remaining audio files inside sounds/ or media/ in the ZIP package
-                    String[] knownEvs = new String[]{"tap", "open", "save", "delete", "lock", "unlock", "reorder", "error", "notify"};
+                    String[] knownEvs = new String[]{
+                        "tap", "open", "save", "delete", "lock", "unlock", "reorder", "error", "notify",
+                        "nav_tab", "drawer_toggle", "space_switch", "fullscreen_toggle",
+                        "add_note", "add_article", "add_folder", "add_file", "add_import",
+                        "select_toggle", "filter", "search", "menu", "move", "export", "share",
+                        "editor_format", "editor_html"
+                    };
                     for (Map.Entry<String, byte[]> en : entries.entrySet()) {
                         String k = en.getKey();
                         if (consumedEntries.contains(k) || !isAudioFileName(k)) continue;
@@ -1556,6 +1572,191 @@ public final class NotesBridge {
     @JavascriptInterface
     public String pinCustomShortcut(final String label, final String imagePath) {
         return NotesStealthManager.pinCustomIconShortcut(activity, label, imagePath);
+    }
+
+    @JavascriptInterface
+    public void playUiSoundNative(final String preset, final String eventKey, final float volume, final String customPath, final String customDataUri) {
+        final float clampedVol = Math.max(0.04f, Math.min(1.0f, volume));
+        soundExecutor.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    if ((customPath != null && !customPath.isEmpty()) || (customDataUri != null && customDataUri.startsWith("data:"))) {
+                        if (playCustomUiAudioFile(clampedVol, customPath, customDataUri, eventKey)) return;
+                    }
+                    playSynthesizedUiTone(blank(preset, "crystal"), blank(eventKey, "tap"), clampedVol);
+                } catch (Exception ignored) { }
+            }
+        });
+    }
+
+    private boolean playCustomUiAudioFile(float volume, String customPath, String customDataUri, String eventKey) {
+        File cacheDir = new File(activity.getCacheDir(), "ui_sound_cache");
+        if (!cacheDir.exists()) cacheDir.mkdirs();
+        File target = null;
+        try {
+            if (customDataUri != null && customDataUri.startsWith("data:")) {
+                int comma = customDataUri.indexOf(',');
+                if (comma > 0) {
+                    String b64 = customDataUri.substring(comma + 1);
+                    byte[] raw = Base64.decode(b64, Base64.DEFAULT);
+                    if (raw.length > 0) {
+                        String key = Integer.toHexString(b64.hashCode());
+                        target = new File(cacheDir, "snd_" + key + ".bin");
+                        if (!target.exists() || target.length() != raw.length) {
+                            try (FileOutputStream fos = new FileOutputStream(target)) { fos.write(raw); }
+                        }
+                    }
+                }
+            } else if (customPath != null && !customPath.isEmpty()) {
+                String safePath = safeAttachmentPath(customPath);
+                byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safePath);
+                if (raw.length > 0) {
+                    String key = Integer.toHexString(safePath.hashCode());
+                    target = new File(cacheDir, "snd_" + key + ".bin");
+                    if (!target.exists() || target.length() != raw.length) {
+                        try (FileOutputStream fos = new FileOutputStream(target)) { fos.write(raw); }
+                    }
+                }
+            }
+            if (target == null || !target.exists() || target.length() == 0) return false;
+            releaseActiveUiAudio();
+            final MediaPlayer mp = new MediaPlayer();
+            if (Build.VERSION.SDK_INT >= 21) {
+                mp.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
+            } else {
+                mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
+            }
+            mp.setDataSource(target.getAbsolutePath());
+            mp.setVolume(volume, volume);
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(MediaPlayer p) {
+                    try { p.release(); } catch (Exception ignored) { }
+                    if (activeUiPlayer == p) activeUiPlayer = null;
+                }
+            });
+            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override public boolean onError(MediaPlayer p, int w, int e) {
+                    try { p.release(); } catch (Exception ignored) { }
+                    if (activeUiPlayer == p) activeUiPlayer = null;
+                    return true;
+                }
+            });
+            mp.prepare();
+            activeUiPlayer = mp;
+            mp.start();
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void releaseActiveUiAudio() {
+        try {
+            if (activeUiPlayer != null) {
+                if (activeUiPlayer.isPlaying()) activeUiPlayer.stop();
+                activeUiPlayer.release();
+                activeUiPlayer = null;
+            }
+        } catch (Exception ignored) { activeUiPlayer = null; }
+        try {
+            if (activeUiTrack != null) {
+                activeUiTrack.stop();
+                activeUiTrack.release();
+                activeUiTrack = null;
+            }
+        } catch (Exception ignored) { activeUiTrack = null; }
+    }
+
+    private void playSynthesizedUiTone(String preset, String eventKey, float volume) {
+        if ("none".equals(preset)) return;
+        int sampleRate = 22050;
+        int durMs = 95;
+        if ("save".equals(eventKey) || "unlock".equals(eventKey) || "notify".equals(eventKey)) durMs = 120;
+        else if ("delete".equals(eventKey) || "error".equals(eventKey)) durMs = 130;
+        int numSamples = (sampleRate * durMs) / 1000;
+        short[] samples = new short[numSamples];
+        double baseFreq = 640.0;
+        if ("open".equals(eventKey)) baseFreq = 780.0;
+        else if ("save".equals(eventKey)) baseFreq = 880.0;
+        else if ("delete".equals(eventKey)) baseFreq = 240.0;
+        else if ("lock".equals(eventKey)) baseFreq = 330.0;
+        else if ("unlock".equals(eventKey)) baseFreq = 960.0;
+        else if ("reorder".equals(eventKey)) baseFreq = 520.0;
+        else if ("error".equals(eventKey)) baseFreq = 190.0;
+        else if ("notify".equals(eventKey)) baseFreq = 1040.0;
+        else if ("nav_tab".equals(eventKey)) baseFreq = 680.0;
+        else if ("drawer_toggle".equals(eventKey)) baseFreq = 580.0;
+        else if ("space_switch".equals(eventKey)) baseFreq = 440.0;
+        else if ("fullscreen_toggle".equals(eventKey)) baseFreq = 740.0;
+        else if ("add_note".equals(eventKey)) baseFreq = 720.0;
+        else if ("add_article".equals(eventKey)) baseFreq = 760.0;
+        else if ("add_folder".equals(eventKey)) baseFreq = 690.0;
+        else if ("add_file".equals(eventKey)) baseFreq = 710.0;
+        else if ("add_import".equals(eventKey)) baseFreq = 820.0;
+        else if ("select_toggle".equals(eventKey)) baseFreq = 610.0;
+        else if ("filter".equals(eventKey)) baseFreq = 660.0;
+        else if ("search".equals(eventKey)) baseFreq = 750.0;
+        else if ("menu".equals(eventKey)) baseFreq = 630.0;
+        else if ("move".equals(eventKey)) baseFreq = 560.0;
+        else if ("export".equals(eventKey)) baseFreq = 860.0;
+        else if ("share".equals(eventKey)) baseFreq = 900.0;
+        else if ("editor_format".equals(eventKey)) baseFreq = 700.0;
+        else if ("editor_html".equals(eventKey)) baseFreq = 540.0;
+
+        double mult = "mechanical".equals(preset) ? 0.72 : ("soft".equals(preset) ? 0.85 : ("sci-fi".equals(preset) ? 1.35 : ("retro".equals(preset) ? 1.1 : 1.0)));
+        double startF = baseFreq * mult;
+        double endF = startF;
+        if ("save".equals(eventKey) || "unlock".equals(eventKey) || "notify".equals(eventKey)) endF = startF * 1.35;
+        else if ("delete".equals(eventKey) || "error".equals(eventKey)) endF = Math.max(110.0, startF * 0.65);
+
+        double phase = 0.0;
+        for (int i = 0; i < numSamples; i++) {
+            double p = (double) i / numSamples;
+            double freq = startF + (endF - startF) * p;
+            phase += 2.0 * Math.PI * freq / sampleRate;
+            double wave;
+            if ("retro".equals(preset)) {
+                wave = Math.sin(phase) >= 0 ? 0.65 : -0.65;
+            } else if ("mechanical".equals(preset)) {
+                wave = 2.0 * Math.abs(2.0 * ((phase / (2.0 * Math.PI)) % 1.0) - 1.0) - 1.0;
+            } else if ("sci-fi".equals(preset)) {
+                wave = 2.0 * ((phase / (2.0 * Math.PI)) % 1.0) - 1.0;
+            } else {
+                wave = Math.sin(phase);
+            }
+            double attack = Math.min(1.0, i / 110.0);
+            double decay = Math.pow(1.0 - p, 1.55);
+            double amp = wave * attack * decay * volume * 0.34;
+            samples[i] = (short) Math.max(-32767, Math.min(32767, Math.round(amp * 32767.0)));
+        }
+
+        releaseActiveUiAudio();
+        int byteLen = samples.length * 2;
+        AudioTrack track;
+        if (Build.VERSION.SDK_INT >= 21) {
+            track = new AudioTrack(
+                    new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    new AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build(),
+                    byteLen,
+                    AudioTrack.MODE_STATIC,
+                    AudioManager.AUDIO_SESSION_ID_GENERATE);
+        } else {
+            track = new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate, AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, byteLen, AudioTrack.MODE_STATIC);
+        }
+        track.write(samples, 0, samples.length);
+        activeUiTrack = track;
+        track.play();
     }
 
     private static String blank(String value, String fallback) { return value == null || value.trim().isEmpty() ? fallback : value; }

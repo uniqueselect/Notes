@@ -50,6 +50,8 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
         String dTitle = d.optString("title", "");
         String dBody = d.optString("body", "");
         String dKind = d.optString("kind", "note");
+        boolean kindSet = d.optBoolean("kindSet", false);
+        boolean spaceSet = d.optBoolean("spaceSet", false);
         boolean isPriv = d.optBoolean("isPrivate", false);
         String dSub = d.optString("sub", "");
         String dFol = d.optString("folder", "");
@@ -82,10 +84,12 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
             rv.setOnClickPendingIntent(R.id.widgetBtnPrev, broadcastPi(ctx, 8251, NoteNotificationHelper.ACTION_WIDGET_PREV));
             rv.setOnClickPendingIntent(R.id.widgetBtnNext, broadcastPi(ctx, 8252, NoteNotificationHelper.ACTION_WIDGET_NEXT));
 
-            // Header Standard / Private space pill (always accessible directly in widget)
-            rv.setTextViewText(R.id.widgetHeaderSpace, (isPriv ? "\u2713 Private" : "\u2713 Standard"));
+            // Header Standard / Private space pill (only highlighted if Private or explicitly chosen)
+            boolean headerSpaceUsed = spaceSet || isPriv;
+            rv.setTextViewText(R.id.widgetHeaderSpace, (headerSpaceUsed ? "\u2713 " : "") + (isPriv ? "Private" : "Standard"));
             rv.setInt(R.id.widgetHeaderSpace, "setBackgroundResource",
-                    isPriv ? R.drawable.widget_pill_private : R.drawable.widget_pill_standard);
+                    !headerSpaceUsed ? R.drawable.widget_pill_normal : (isPriv ? R.drawable.widget_pill_private : R.drawable.widget_pill_standard));
+            rv.setTextColor(R.id.widgetHeaderSpace, Color.parseColor(headerSpaceUsed ? "#FFFFFF" : "#CBD5E1"));
             rv.setOnClickPendingIntent(R.id.widgetHeaderSpace, broadcastPi(ctx, 8264, NoteNotificationHelper.ACTION_WIDGET_TOGGLE_SPACE));
 
             if (targetStr.isEmpty()) {
@@ -151,24 +155,26 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
                 rv.setViewVisibility(R.id.widgetInlineTypeArea, View.VISIBLE);
                 rv.setViewVisibility(R.id.widgetPickList, View.GONE);
 
-                // In-widget Type selection highlights cleanly WITHOUT auto-skipping stage 3!
-                styleTogglePill(rv, R.id.widgetPickNote, "note".equals(dKind), "Note");
-                styleTogglePill(rv, R.id.widgetPickArticle, "article".equals(dKind), "Article");
-                styleTogglePill(rv, R.id.widgetPickFile, "file".equals(dKind), "File");
+                // Only highlight Type/Space in Stage 3 once explicitly used/chosen!
+                styleTogglePill(rv, R.id.widgetPickNote, kindSet && "note".equals(dKind), "Note");
+                styleTogglePill(rv, R.id.widgetPickArticle, kindSet && "article".equals(dKind), "Article");
+                styleTogglePill(rv, R.id.widgetPickFile, kindSet && "file".equals(dKind), "File");
 
                 rv.setOnClickPendingIntent(R.id.widgetPickNote, pickKindPi(ctx, 8261, "note"));
                 rv.setOnClickPendingIntent(R.id.widgetPickArticle, pickKindPi(ctx, 8262, "article"));
                 rv.setOnClickPendingIntent(R.id.widgetPickFile, pickKindPi(ctx, 8263, "file"));
 
                 // Space selector cards
-                rv.setTextViewText(R.id.widgetPickStd, (!isPriv ? "\u2713 " : "") + "Standard");
-                rv.setInt(R.id.widgetPickStd, "setBackgroundResource", !isPriv ? R.drawable.widget_pill_standard : R.drawable.widget_pill_normal);
-                rv.setTextColor(R.id.widgetPickStd, Color.parseColor(!isPriv ? "#FFFFFF" : "#CBD5E1"));
+                boolean stdSel = spaceSet && !isPriv;
+                boolean privSel = spaceSet && isPriv;
+                rv.setTextViewText(R.id.widgetPickStd, (stdSel ? "\u2713 " : "") + "Standard");
+                rv.setInt(R.id.widgetPickStd, "setBackgroundResource", stdSel ? R.drawable.widget_pill_standard : R.drawable.widget_pill_normal);
+                rv.setTextColor(R.id.widgetPickStd, Color.parseColor(stdSel ? "#FFFFFF" : "#CBD5E1"));
                 rv.setOnClickPendingIntent(R.id.widgetPickStd, pickSpacePi(ctx, 8265, false));
 
-                rv.setTextViewText(R.id.widgetPickPriv, (isPriv ? "\u2713 " : "") + "Private");
-                rv.setInt(R.id.widgetPickPriv, "setBackgroundResource", isPriv ? R.drawable.widget_pill_private : R.drawable.widget_pill_normal);
-                rv.setTextColor(R.id.widgetPickPriv, Color.parseColor(isPriv ? "#FFFFFF" : "#CBD5E1"));
+                rv.setTextViewText(R.id.widgetPickPriv, (privSel ? "\u2713 " : "") + "Private");
+                rv.setInt(R.id.widgetPickPriv, "setBackgroundResource", privSel ? R.drawable.widget_pill_private : R.drawable.widget_pill_normal);
+                rv.setTextColor(R.id.widgetPickPriv, Color.parseColor(privSel ? "#FFFFFF" : "#CBD5E1"));
                 rv.setOnClickPendingIntent(R.id.widgetPickPriv, pickSpacePi(ctx, 8266, true));
 
                 rv.setOnClickPendingIntent(R.id.widgetTypeNextBtn, broadcastPi(ctx, 8267, NoteNotificationHelper.ACTION_WIDGET_NEXT));
@@ -213,6 +219,16 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
                 else if (stage == 2) primaryLabel = dBody.isEmpty() ? "Write Content" : "Add Content";
                 else if (stage == 3) primaryLabel = "Enter Type";
                 else primaryLabel = "Type " + fieldLabel;
+                boolean fieldInUse = (stage == 1 && !dTitle.isEmpty())
+                        || (stage == 2 && !dBody.isEmpty())
+                        || (stage == 3 && kindSet)
+                        || (stage == 4 && !dSub.isEmpty())
+                        || (stage == 5 && !dFol.isEmpty())
+                        || (stage == 6 && !dCat.isEmpty())
+                        || (stage == 7 && !dTags.isEmpty());
+                boolean fieldFocused = "field_submit".equals(lastCtrl) || fieldInUse;
+                rv.setInt(R.id.widgetSlotField, "setBackgroundResource", fieldFocused ? R.drawable.widget_pill_selected : R.drawable.widget_pill_normal);
+                rv.setTextColor(R.id.widgetSlotField, Color.parseColor(fieldFocused ? "#041527" : "#FFFFFF"));
                 rv.setTextViewText(R.id.widgetSlotField, primaryLabel);
                 rv.setOnClickPendingIntent(R.id.widgetSlotField, fieldPromptPi(ctx, 8210 + stage, stage));
                 rv.setOnClickPendingIntent(R.id.widgetSlotReset, broadcastPi(ctx, 8233, NoteNotificationHelper.ACTION_WIDGET_RESET_ASK));
@@ -220,7 +236,7 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
             }
 
             awm.updateAppWidget(id, rv);
-            awm.notifyAppWidgetViewDataChanged(id, R.id.widgetPickList);
+            if (stage >= 4) awm.notifyAppWidgetViewDataChanged(id, R.id.widgetPickList);
         }
     }
 

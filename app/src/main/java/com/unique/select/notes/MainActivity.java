@@ -112,6 +112,9 @@ public class MainActivity extends Activity {
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
+        if (Build.VERSION.SDK_INT >= 17) {
+            settings.setMediaPlaybackRequiresUserGesture(false);
+        }
 
         bridge = new NotesBridge(this);
         webView.addJavascriptInterface(bridge, "NativeNotes");

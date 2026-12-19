@@ -4,13 +4,13 @@
         <layer-list>
             <item>
                 <shape android:shape="rectangle">
-                    <solid android:color="#8838BDF8" />
+                    <solid android:color="#5538BDF8" />
                     <corners android:radius="12dp" />
                 </shape>
             </item>
-            <item android:top="1dp" android:left="1dp" android:right="1dp" android:bottom="1dp">
+            <item android:top="1.5dp" android:left="1.5dp" android:right="1.5dp" android:bottom="1.5dp">
                 <shape android:shape="rectangle">
-                    <solid android:color="#7DD3FC" />
+                    <solid android:color="#55C7F7" />
                     <corners android:radius="10dp" />
                     <stroke android:width="2dp" android:color="#FFFFFF" />
                 </shape>
@@ -21,7 +21,7 @@
         <layer-list>
             <item>
                 <shape android:shape="rectangle">
-                    <solid android:color="#6638BDF8" />
+                    <solid android:color="#5538BDF8" />
                     <corners android:radius="12dp" />
                 </shape>
             </item>
@@ -30,13 +30,6 @@
                     <solid android:color="#38BDF8" />
                     <corners android:radius="10dp" />
                     <stroke android:width="2dp" android:color="#FFFFFF" />
-                </shape>
-            </item>
-            <item android:bottom="2dp" android:left="8dp" android:right="8dp" android:gravity="bottom">
-                <shape android:shape="rectangle">
-                    <size android:height="2.5dp" />
-                    <solid android:color="#041527" />
-                    <corners android:radius="2dp" />
                 </shape>
             </item>
         </layer-list>

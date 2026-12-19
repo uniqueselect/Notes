@@ -207,16 +207,21 @@ final class NoteNotificationHelper {
         try {
             int stage = p.getInt(KEY_STAGE, 1);
             if (stage < 1 || stage > 7) stage = 1;
-            String dKind = p.getString(KEY_DRAFT_KIND, "");
+            String rawKind = p.getString(KEY_DRAFT_KIND, "");
+            boolean kindSet = !rawKind.isEmpty();
+            String dKind = rawKind;
             if (dKind.isEmpty()) dKind = p.getString(KEY_TARGET_KIND, "note");
             if (!"article".equals(dKind) && !"file".equals(dKind)) dKind = "note";
 
             String dPrivStr = p.getString(KEY_DRAFT_PRIV_STR, "");
+            boolean spaceSet = !dPrivStr.isEmpty();
             boolean isPriv = dPrivStr.isEmpty() ? p.getBoolean(KEY_TARGET_PRIVATE, false) : "true".equals(dPrivStr);
 
             o.put("stage", stage);
             o.put("resetArmed", p.getBoolean(KEY_WIDGET_RESET_ARMED, false));
             o.put("lastCtrl", p.getString(KEY_LAST_WIDGET_CTRL, ""));
+            o.put("kindSet", kindSet);
+            o.put("spaceSet", spaceSet);
             o.put("draftId", p.getString(KEY_DRAFT_SESSION_ID, ""));
             o.put("title", p.getString(KEY_DRAFT_TITLE, ""));
             o.put("body", p.getString(KEY_DRAFT_BODY, ""));
@@ -336,7 +341,7 @@ final class NoteNotificationHelper {
         String v = val == null ? "" : val.trim();
         SharedPreferences.Editor ed = p.edit();
         if (!isSkipToken(v)) ed.putString(KEY_DRAFT_TITLE, v);
-        ed.putInt(KEY_STAGE, 2).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.putInt(KEY_STAGE, 2).putBoolean(KEY_WIDGET_RESET_ARMED, false).putString(KEY_LAST_WIDGET_CTRL, "field_submit");
         ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
@@ -351,7 +356,7 @@ final class NoteNotificationHelper {
             String next = (!prev.isEmpty() && !v.isEmpty()) ? (prev + "\n\n" + v) : (v.isEmpty() ? prev : v);
             ed.putString(KEY_DRAFT_BODY, next);
         }
-        ed.putInt(KEY_STAGE, 3).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.putInt(KEY_STAGE, 3).putBoolean(KEY_WIDGET_RESET_ARMED, false).putString(KEY_LAST_WIDGET_CTRL, "field_submit");
         ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
@@ -369,7 +374,7 @@ final class NoteNotificationHelper {
             if (fallback.isEmpty()) fallback = p.getString(KEY_TARGET_KIND, "note");
             ed.putString(KEY_DRAFT_KIND, parseKindToken(v, fallback));
         }
-        ed.putInt(KEY_STAGE, 4).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.putInt(KEY_STAGE, 4).putBoolean(KEY_WIDGET_RESET_ARMED, false).putString(KEY_LAST_WIDGET_CTRL, "field_submit");
         ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
@@ -381,7 +386,7 @@ final class NoteNotificationHelper {
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_SUB, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_SUB, v);
-        ed.putInt(KEY_STAGE, 5).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.putInt(KEY_STAGE, 5).putBoolean(KEY_WIDGET_RESET_ARMED, false).putString(KEY_LAST_WIDGET_CTRL, "pick_stage_4");
         ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
@@ -393,7 +398,7 @@ final class NoteNotificationHelper {
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_FOLDER, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_FOLDER, v);
-        ed.putInt(KEY_STAGE, 6).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.putInt(KEY_STAGE, 6).putBoolean(KEY_WIDGET_RESET_ARMED, false).putString(KEY_LAST_WIDGET_CTRL, "pick_stage_5");
         ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
@@ -405,7 +410,7 @@ final class NoteNotificationHelper {
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_CAT, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_CAT, v);
-        ed.putInt(KEY_STAGE, 7).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.putInt(KEY_STAGE, 7).putBoolean(KEY_WIDGET_RESET_ARMED, false).putString(KEY_LAST_WIDGET_CTRL, "pick_stage_6");
         ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
@@ -417,7 +422,7 @@ final class NoteNotificationHelper {
         SharedPreferences.Editor ed = p.edit();
         if ("clear".equalsIgnoreCase(v)) ed.putString(KEY_DRAFT_TAGS, "");
         else if (!isSkipToken(v)) ed.putString(KEY_DRAFT_TAGS, v);
-        ed.putInt(KEY_STAGE, 7).putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        ed.putInt(KEY_STAGE, 7).putBoolean(KEY_WIDGET_RESET_ARMED, false).putString(KEY_LAST_WIDGET_CTRL, "pick_stage_6");
         ed.commit();
         syncInProgressDraftToApp(context);
         refreshAllCaptureSurfaces(context);
