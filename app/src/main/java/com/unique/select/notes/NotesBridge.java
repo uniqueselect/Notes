@@ -140,7 +140,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.9.2")
+                    .put("versionName", "2.9.3")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -187,6 +187,7 @@ public final class NotesBridge {
         activity.runOnUiThread(new Runnable() {
             @Override public void run() {
                 NoteNotificationHelper.setQuickEnabled(activity, quickEnabled);
+                NoteNotificationHelper.showQuickCapture(activity);
                 NoteNotificationHelper.syncPinnedNotifications(activity, pinnedJson);
             }
         });

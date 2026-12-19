@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,11 +16,12 @@ import android.widget.RemoteViews;
 import org.json.JSONObject;
 
 /**
- * Resizable Home Screen Widget replicating the exact 7-stage Notification Tile flow:
- * Stages 3-7 (Type, Subsection, Folder, Category, Tags), Reset confirmation, Prev/Next step
- * navigation, and Done all run directly INSIDE the widget via BroadcastReceiver & RemoteViewsService
- * with zero floating windows. Only freeform keyboard typing (blocked inside RemoteViews by Android OS)
- * invokes the dim-free inline keyboard bar.
+ * Resizable Home Screen Widget replicating the 7-stage Notification Tile cleanly:
+ * - Stages 3-7 (Type, Standard/Private Space, Subsection, Folder, Category, Tags),
+ *   Step Prev/Next navigation, Reset confirmation & Done ALL execute directly inside the widget.
+ * - Stage 3 selects Note / Article / File & Standard / Private in-place without auto-skipping.
+ * - Only freeform keyboard typing (prohibited inside launcher RemoteViews by Android OS)
+ *   opens the minimal bottom keyboard bar.
  */
 public final class NotesSessionWidgetProvider extends AppWidgetProvider {
     @Override
@@ -56,30 +58,28 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
 
         String typeLabel = "article".equals(dKind) ? "Article" : ("file".equals(dKind) ? "File" : "Note");
         String fieldLabel = NoteNotificationHelper.stageFieldLabel(stage);
-        String headText = !dTitle.isEmpty()
-                ? (dTitle + " · " + fieldLabel + " (" + stage + "/7)")
-                : ("Notes · " + fieldLabel + " (" + stage + "/7)");
+        String headText = "Step " + stage + "/7 · " + fieldLabel;
 
-        StringBuilder meta = new StringBuilder();
-        meta.append(isPriv ? "Private · " : "Standard · ").append(typeLabel);
-        if (!dSub.isEmpty()) meta.append(" · Sub: ").append(dSub);
-        if (!dFol.isEmpty()) meta.append(" · Folder: ").append(dFol);
-        if (!dCat.isEmpty()) meta.append(" · Cat: ").append(dCat);
-        if (!dTags.isEmpty()) meta.append(" · Tags: ").append(dTags);
-
-        String bodyPreview = dBody.isEmpty()
-                ? ("Drafts synced automatically until Done")
-                : dBody;
+        StringBuilder metaLine = new StringBuilder();
+        if (!dSub.isEmpty()) metaLine.append("Sub: ").append(dSub);
+        if (!dFol.isEmpty()) { if (metaLine.length() > 0) metaLine.append(" · "); metaLine.append("Folder: ").append(dFol); }
+        if (!dCat.isEmpty()) { if (metaLine.length() > 0) metaLine.append(" · "); metaLine.append("Cat: ").append(dCat); }
+        if (!dTags.isEmpty()) { if (metaLine.length() > 0) metaLine.append(" · "); metaLine.append("Tags: ").append(dTags); }
 
         for (int id : ids) {
             Bundle opts = awm.getAppWidgetOptions(id);
-            int minH = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160) : 160;
-            int bodyMaxLines = stage >= 4 ? 2 : (minH >= 290 ? 18 : (minH >= 220 ? 10 : (minH >= 165 ? 5 : 2)));
+            int minH = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 170) : 170;
 
             RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_session_capture);
             rv.setTextViewText(R.id.widgetHeaderStep, headText);
             rv.setOnClickPendingIntent(R.id.widgetBtnPrev, broadcastPi(ctx, 8251, NoteNotificationHelper.ACTION_WIDGET_PREV));
             rv.setOnClickPendingIntent(R.id.widgetBtnNext, broadcastPi(ctx, 8252, NoteNotificationHelper.ACTION_WIDGET_NEXT));
+
+            // Header Standard / Private space pill (always accessible directly in widget)
+            rv.setTextViewText(R.id.widgetHeaderSpace, isPriv ? "Private" : "Standard");
+            rv.setInt(R.id.widgetHeaderSpace, "setBackgroundResource",
+                    isPriv ? R.drawable.widget_pill_private : R.drawable.widget_pill_standard);
+            rv.setOnClickPendingIntent(R.id.widgetHeaderSpace, broadcastPi(ctx, 8264, NoteNotificationHelper.ACTION_WIDGET_TOGGLE_SPACE));
 
             if (targetStr.isEmpty()) {
                 rv.setViewVisibility(R.id.widgetTargetLine, View.GONE);
@@ -88,26 +88,95 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
                 rv.setTextViewText(R.id.widgetTargetLine, "Target: " + targetStr);
             }
 
-            rv.setTextViewText(R.id.widgetPreviewTitle, dTitle.isEmpty() ? "Title: -" : dTitle);
-            rv.setTextViewText(R.id.widgetPreviewMeta, meta.toString());
-            rv.setTextViewText(R.id.widgetPreviewBody, bodyPreview);
-            rv.setInt(R.id.widgetPreviewBody, "setMaxLines", bodyMaxLines);
+            // Read-Only Draft Summary Card
+            rv.setTextViewText(R.id.widgetSummaryTitle, dTitle.isEmpty() ? "Title: Not set" : dTitle);
+            rv.setTextColor(R.id.widgetSummaryTitle, dTitle.isEmpty() ? Color.parseColor("#94A3B8") : Color.parseColor("#F8FAFC"));
+            rv.setTextViewText(R.id.widgetSummaryTypeBadge, typeLabel);
 
-            // Stage-specific IN-WIDGET controls (zero floating window for Type, Subsection, Folder, Category, Tags!)
-            if (stage == 3) {
-                rv.setViewVisibility(R.id.widgetInlineTypeBar, View.VISIBLE);
+            if (stage >= 4 && minH < 210 && dBody.isEmpty()) {
+                rv.setViewVisibility(R.id.widgetSummaryBody, View.GONE);
+            } else {
+                rv.setViewVisibility(R.id.widgetSummaryBody, View.VISIBLE);
+                rv.setTextViewText(R.id.widgetSummaryBody, dBody.isEmpty() ? "No content yet" : dBody);
+                rv.setTextColor(R.id.widgetSummaryBody, dBody.isEmpty() ? Color.parseColor("#64748B") : Color.parseColor("#CBD5E1"));
+                rv.setInt(R.id.widgetSummaryBody, "setMaxLines", stage <= 2 ? (minH >= 240 ? 3 : 2) : 1);
+            }
+
+            if (metaLine.length() > 0) {
+                rv.setViewVisibility(R.id.widgetSummaryMeta, View.VISIBLE);
+                rv.setTextViewText(R.id.widgetSummaryMeta, metaLine.toString());
+            } else {
+                rv.setViewVisibility(R.id.widgetSummaryMeta, View.GONE);
+            }
+
+            // Dedicated Current-Step Interactive Panel
+            rv.setTextViewText(R.id.widgetStageGuideTitle, stageGuideHeading(stage));
+            if (stage <= 2) {
+                rv.setViewVisibility(R.id.widgetStageQuickNew, View.GONE);
+                rv.setViewVisibility(R.id.widgetStageQuickSkip, View.VISIBLE);
+                rv.setTextViewText(R.id.widgetStageQuickSkip, "Next \u25B8");
+                rv.setOnClickPendingIntent(R.id.widgetStageQuickSkip, broadcastPi(ctx, 8253, NoteNotificationHelper.ACTION_WIDGET_NEXT));
+
+                rv.setViewVisibility(R.id.widgetTextPromptBox, View.VISIBLE);
+                rv.setViewVisibility(R.id.widgetInlineTypeArea, View.GONE);
                 rv.setViewVisibility(R.id.widgetPickList, View.GONE);
-                rv.setViewVisibility(R.id.widgetPreviewBody, View.VISIBLE);
 
-                rv.setTextViewText(R.id.widgetPickSpace, isPriv ? "Private" : "Standard");
+                if (stage == 1) {
+                    rv.setTextViewText(R.id.widgetPromptMain, dTitle.isEmpty() ? "Tap here to enter Title" : dTitle);
+                    rv.setTextViewText(R.id.widgetPromptSub, dTitle.isEmpty()
+                            ? "Opens quick keyboard bar · Draft auto-saves until Done"
+                            : "Tap to edit Title · Or tap Next to write Content");
+                } else {
+                    rv.setTextViewText(R.id.widgetPromptMain, dBody.isEmpty() ? "Tap here to write Content" : dBody);
+                    rv.setTextViewText(R.id.widgetPromptSub, dBody.isEmpty()
+                            ? "Opens quick keyboard bar · Auto-saves to Drafts"
+                            : "Tap to append text · Or tap Next to choose Type");
+                }
+                rv.setInt(R.id.widgetPromptMain, "setMaxLines", minH >= 240 ? 6 : 3);
+                rv.setOnClickPendingIntent(R.id.widgetTextPromptBox, fieldPromptPi(ctx, 8210 + stage, stage));
+            } else if (stage == 3) {
+                rv.setViewVisibility(R.id.widgetStageQuickNew, View.VISIBLE);
+                rv.setTextViewText(R.id.widgetStageQuickNew, "Type...");
+                rv.setOnClickPendingIntent(R.id.widgetStageQuickNew, fieldPromptPi(ctx, 8213, 3));
+                rv.setViewVisibility(R.id.widgetStageQuickSkip, View.GONE);
+
+                rv.setViewVisibility(R.id.widgetTextPromptBox, View.GONE);
+                rv.setViewVisibility(R.id.widgetInlineTypeArea, View.VISIBLE);
+                rv.setViewVisibility(R.id.widgetPickList, View.GONE);
+
+                // In-widget Type selection highlights cleanly WITHOUT auto-skipping stage 3!
+                styleTogglePill(rv, R.id.widgetPickNote, "note".equals(dKind), "Note");
+                styleTogglePill(rv, R.id.widgetPickArticle, "article".equals(dKind), "Article");
+                styleTogglePill(rv, R.id.widgetPickFile, "file".equals(dKind), "File");
+
                 rv.setOnClickPendingIntent(R.id.widgetPickNote, pickKindPi(ctx, 8261, "note"));
                 rv.setOnClickPendingIntent(R.id.widgetPickArticle, pickKindPi(ctx, 8262, "article"));
                 rv.setOnClickPendingIntent(R.id.widgetPickFile, pickKindPi(ctx, 8263, "file"));
-                rv.setOnClickPendingIntent(R.id.widgetPickSpace, broadcastPi(ctx, 8264, NoteNotificationHelper.ACTION_WIDGET_TOGGLE_SPACE));
-            } else if (stage >= 4) {
-                rv.setViewVisibility(R.id.widgetInlineTypeBar, View.GONE);
+
+                // Space selector cards
+                rv.setTextViewText(R.id.widgetPickStd, (!isPriv ? "\u2713 " : "") + "Standard");
+                rv.setInt(R.id.widgetPickStd, "setBackgroundResource", !isPriv ? R.drawable.widget_pill_standard : R.drawable.widget_pill_normal);
+                rv.setTextColor(R.id.widgetPickStd, Color.parseColor(!isPriv ? "#FFFFFF" : "#CBD5E1"));
+                rv.setOnClickPendingIntent(R.id.widgetPickStd, pickSpacePi(ctx, 8265, false));
+
+                rv.setTextViewText(R.id.widgetPickPriv, (isPriv ? "\u2713 " : "") + "Private");
+                rv.setInt(R.id.widgetPickPriv, "setBackgroundResource", isPriv ? R.drawable.widget_pill_private : R.drawable.widget_pill_normal);
+                rv.setTextColor(R.id.widgetPickPriv, Color.parseColor(isPriv ? "#FFFFFF" : "#CBD5E1"));
+                rv.setOnClickPendingIntent(R.id.widgetPickPriv, pickSpacePi(ctx, 8266, true));
+
+                rv.setOnClickPendingIntent(R.id.widgetTypeNextBtn, broadcastPi(ctx, 8267, NoteNotificationHelper.ACTION_WIDGET_NEXT));
+            } else {
+                rv.setViewVisibility(R.id.widgetStageQuickNew, View.VISIBLE);
+                rv.setTextViewText(R.id.widgetStageQuickNew, "+ Type");
+                rv.setOnClickPendingIntent(R.id.widgetStageQuickNew, fieldPromptPi(ctx, 8210 + stage, stage));
+
+                rv.setViewVisibility(R.id.widgetStageQuickSkip, View.VISIBLE);
+                rv.setTextViewText(R.id.widgetStageQuickSkip, stage < 7 ? "Skip \u25B8" : "Step 1 \u25B8");
+                rv.setOnClickPendingIntent(R.id.widgetStageQuickSkip, broadcastPi(ctx, 8254, NoteNotificationHelper.ACTION_WIDGET_NEXT));
+
+                rv.setViewVisibility(R.id.widgetTextPromptBox, View.GONE);
+                rv.setViewVisibility(R.id.widgetInlineTypeArea, View.GONE);
                 rv.setViewVisibility(R.id.widgetPickList, View.VISIBLE);
-                rv.setViewVisibility(R.id.widgetPreviewBody, minH >= 200 ? View.VISIBLE : View.GONE);
 
                 Intent svc = new Intent(ctx, NotesWidgetListService.class);
                 svc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
@@ -120,12 +189,9 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
                         .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
                 PendingIntent tplPi = PendingIntent.getBroadcast(ctx, 8270 + stage, tpl, mutableFlags());
                 rv.setPendingIntentTemplate(R.id.widgetPickList, tplPi);
-            } else {
-                rv.setViewVisibility(R.id.widgetInlineTypeBar, View.GONE);
-                rv.setViewVisibility(R.id.widgetPickList, View.GONE);
-                rv.setViewVisibility(R.id.widgetPreviewBody, View.VISIBLE);
             }
 
+            // Bottom Action Bar
             if (resetArmed) {
                 rv.setViewVisibility(R.id.widgetThreeTileBar, View.GONE);
                 rv.setViewVisibility(R.id.widgetResetConfirmBar, View.VISIBLE);
@@ -134,17 +200,38 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
             } else {
                 rv.setViewVisibility(R.id.widgetThreeTileBar, View.VISIBLE);
                 rv.setViewVisibility(R.id.widgetResetConfirmBar, View.GONE);
-                rv.setTextViewText(R.id.widgetSlotField, stage >= 4 ? ("Type " + fieldLabel) : fieldLabel);
-                PendingIntent primarySlotPi = (stage == 3)
-                        ? pickKindPi(ctx, 8210 + stage, "note".equals(dKind) ? "article" : ("article".equals(dKind) ? "file" : "note"))
-                        : fieldPromptPi(ctx, 8210 + stage, stage);
-                rv.setOnClickPendingIntent(R.id.widgetSlotField, primarySlotPi);
+
+                String primaryLabel;
+                if (stage == 1) primaryLabel = dTitle.isEmpty() ? "Enter Title" : "Edit Title";
+                else if (stage == 2) primaryLabel = dBody.isEmpty() ? "Write Content" : "Add Content";
+                else if (stage == 3) primaryLabel = "Enter Type";
+                else primaryLabel = "Type " + fieldLabel;
+                rv.setTextViewText(R.id.widgetSlotField, primaryLabel);
+                rv.setOnClickPendingIntent(R.id.widgetSlotField, fieldPromptPi(ctx, 8210 + stage, stage));
                 rv.setOnClickPendingIntent(R.id.widgetSlotReset, broadcastPi(ctx, 8233, NoteNotificationHelper.ACTION_WIDGET_RESET_ASK));
                 rv.setOnClickPendingIntent(R.id.widgetSlotDone, broadcastPi(ctx, 8240, NoteNotificationHelper.ACTION_STAGE_DONE));
             }
 
             awm.updateAppWidget(id, rv);
             awm.notifyAppWidgetViewDataChanged(id, R.id.widgetPickList);
+        }
+    }
+
+    private static void styleTogglePill(RemoteViews rv, int viewId, boolean selected, String label) {
+        rv.setTextViewText(viewId, (selected ? "\u2713 " : "") + label);
+        rv.setInt(viewId, "setBackgroundResource", selected ? R.drawable.widget_pill_selected : R.drawable.widget_pill_normal);
+        rv.setTextColor(viewId, Color.parseColor(selected ? "#041527" : "#E2F1FF"));
+    }
+
+    private static String stageGuideHeading(int stage) {
+        switch (stage) {
+            case 2: return "2. Write Content";
+            case 3: return "3. Choose Type & Space (in-widget)";
+            case 4: return "4. Pick Subsection (tap item)";
+            case 5: return "5. Pick Folder (tap item)";
+            case 6: return "6. Pick Category (tap item)";
+            case 7: return "7. Toggle Tags (tap multiple)";
+            default: return "1. Enter Title";
         }
     }
 
@@ -161,6 +248,15 @@ public final class NotesSessionWidgetProvider extends AppWidgetProvider {
                 .setPackage(ctx.getPackageName())
                 .setAction(NoteNotificationHelper.ACTION_WIDGET_SET_KIND)
                 .putExtra(NoteNotificationHelper.EXTRA_PICK_KIND, kind)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+        return PendingIntent.getBroadcast(ctx, req, in, immFlags());
+    }
+
+    private static PendingIntent pickSpacePi(Context ctx, int req, boolean priv) {
+        Intent in = new Intent(ctx, NoteActionReceiver.class)
+                .setPackage(ctx.getPackageName())
+                .setAction(NoteNotificationHelper.ACTION_WIDGET_SET_SPACE)
+                .putExtra(NoteNotificationHelper.EXTRA_PICK_PRIV, priv)
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
         return PendingIntent.getBroadcast(ctx, req, in, immFlags());
     }

@@ -818,6 +818,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!NotesStealthManager.isWidgetsSuppressed(this) && NoteNotificationHelper.isQuickEnabled(this)) {
+            if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                NoteNotificationHelper.showQuickCapture(this);
+            }
+        }
         if (pageReady && (NotesWidgetStorage.hasPendingOps(this)
                 || NoteNotificationHelper.hasPendingItems(this))) {
             evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");

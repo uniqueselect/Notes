@@ -43,6 +43,7 @@ final class NoteNotificationHelper {
     static final String ACTION_WIDGET_NEXT = "com.unique.select.notes.WIDGET_NEXT";
     static final String ACTION_WIDGET_SET_KIND = "com.unique.select.notes.WIDGET_SET_KIND";
     static final String ACTION_WIDGET_TOGGLE_SPACE = "com.unique.select.notes.WIDGET_TOGGLE_SPACE";
+    static final String ACTION_WIDGET_SET_SPACE = "com.unique.select.notes.WIDGET_SET_SPACE";
     static final String ACTION_WIDGET_PICK_ITEM = "com.unique.select.notes.WIDGET_PICK_ITEM";
     static final String ACTION_WIDGET_RESET_ASK = "com.unique.select.notes.WIDGET_RESET_ASK";
     static final String ACTION_WIDGET_RESET_CANCEL = "com.unique.select.notes.WIDGET_RESET_CANCEL";
@@ -60,6 +61,7 @@ final class NoteNotificationHelper {
     static final String EXTRA_NOTIF_ID = "notif_id";
     static final String EXTRA_REMINDER_ID = "reminder_id";
     static final String EXTRA_PICK_KIND = "pick_kind";
+    static final String EXTRA_PICK_PRIV = "pick_priv";
     static final String EXTRA_PICK_VAL = "pick_val";
     static final String EXTRA_PICK_STAGE = "pick_stage";
 
@@ -129,6 +131,10 @@ final class NoteNotificationHelper {
     }
 
     private static void cancelCaptureNotification(Context context) {
+        cancelCaptureNotificationDirect(context);
+    }
+
+    static void cancelCaptureNotificationDirect(Context context) {
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.cancel(ID_QUICK);
@@ -286,7 +292,16 @@ final class NoteNotificationHelper {
         String k = ("article".equals(kind) || "file".equals(kind)) ? kind : "note";
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         p.edit().putString(KEY_DRAFT_KIND, k)
-                .putInt(KEY_STAGE, 4)
+                .putInt(KEY_STAGE, 3)
+                .putBoolean(KEY_WIDGET_RESET_ARMED, false)
+                .commit();
+        syncInProgressDraftToApp(context);
+        refreshAllCaptureSurfaces(context);
+    }
+
+    static void setWidgetSpaceDirect(Context context, boolean priv) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        p.edit().putString(KEY_DRAFT_PRIV_STR, priv ? "true" : "false")
                 .putBoolean(KEY_WIDGET_RESET_ARMED, false)
                 .commit();
         syncInProgressDraftToApp(context);
@@ -618,17 +633,42 @@ final class NoteNotificationHelper {
         return in;
     }
 
-    @SuppressWarnings("deprecation")
+    private static PendingIntent serviceActionPi(Context ctx, int req, String action, boolean mutable) {
+        Intent in = new Intent(ctx, NoteCaptureService.class);
+        in.setPackage(ctx.getPackageName());
+        in.setAction(action);
+        int flags = mutable ? mutableFlags() : immutableFlags();
+        if (Build.VERSION.SDK_INT >= 26) {
+            return PendingIntent.getForegroundService(ctx, req, in, flags);
+        }
+        return PendingIntent.getService(ctx, req, in, flags);
+    }
+
     static void showQuickCapture(Context context) {
+        if (NoteCaptureService.isInsideCommand()) {
+            NotesWidgetStorage.updateAllWidgets(context);
+            return;
+        }
+        NoteCaptureService.startOrStop(context);
+    }
+
+    static void postQuickNotificationDirect(Context context) {
         if (!isQuickEnabled(context) || NotesStealthManager.isWidgetsSuppressed(context)) {
-            cancelCaptureNotification(context);
+            cancelCaptureNotificationDirect(context);
             return;
         }
         ensureChannels(context);
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         nm.cancel(ID_LEGACY_CTRL);
+        try {
+            nm.notify(ID_QUICK, buildQuickNotification(context));
+        } catch (SecurityException ignored) { }
+    }
 
+    @SuppressWarnings("deprecation")
+    static Notification buildQuickNotification(Context context) {
+        ensureChannels(context);
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         int stage = prefs.getInt(KEY_STAGE, 1);
         if (stage < 1 || stage > 7) stage = 1;
@@ -637,20 +677,22 @@ final class NoteNotificationHelper {
         String dBody = prefs.getString(KEY_DRAFT_BODY, "");
         String dKindRaw = prefs.getString(KEY_DRAFT_KIND, "");
         String dKind = dKindRaw.isEmpty() ? prefs.getString(KEY_TARGET_KIND, "note") : dKindRaw;
+        String dPrivStr = prefs.getString(KEY_DRAFT_PRIV_STR, "");
+        boolean isPriv = dPrivStr.isEmpty() ? prefs.getBoolean(KEY_TARGET_PRIVATE, false) : "true".equals(dPrivStr);
         String dSub = prefs.getString(KEY_DRAFT_SUB, "");
         String dFol = prefs.getString(KEY_DRAFT_FOLDER, "");
         String dCat = prefs.getString(KEY_DRAFT_CAT, "");
         String dTags = prefs.getString(KEY_DRAFT_TAGS, "");
         String targetStr = formatTargetSummary(prefs);
 
-        String typeLabel = "article".equals(dKind) ? "Article" : ("file".equals(dKind) ? "File" : "Note");
+        String typeLabel = (isPriv ? "Private " : "") + ("article".equals(dKind) ? "Article" : ("file".equals(dKind) ? "File" : "Note"));
         String curStepLbl = stageFieldLabel(stage);
         String titleBar = !dTitle.isEmpty()
                 ? (dTitle + " · " + typeLabel + " (" + stage + "/7)")
                 : ("Notes · " + curStepLbl + " (" + stage + "/7)");
 
         StringBuilder snippet = new StringBuilder();
-        if (!dTitle.isEmpty() || !dKindRaw.isEmpty()) {
+        if (!dTitle.isEmpty() || !dKindRaw.isEmpty() || !dPrivStr.isEmpty()) {
             snippet.append("Title: ").append(dTitle.isEmpty() ? "-" : dTitle)
                     .append(" · Type: ").append(typeLabel);
         }
@@ -672,13 +714,12 @@ final class NoteNotificationHelper {
             snippet.append("Target: ").append(targetStr);
         }
         if (snippet.length() == 0) {
-            snippet.append("Tap Title to start · Works offline in Drafts until Done");
+            snippet.append("Tap Title to capture anytime · Works offline even when app is closed");
         }
         String compactText = snippet.toString().replace("\n", " | ");
 
+        PendingIntent tapPi = serviceActionPi(context, 101, ACTION_REPOST_QUICK, false);
         PendingIntent repostPi = PendingIntent.getBroadcast(context, 102,
-                fgBroadcastIntent(context, ACTION_REPOST_QUICK), immutableFlags());
-        PendingIntent tapPi = PendingIntent.getBroadcast(context, 101,
                 fgBroadcastIntent(context, ACTION_REPOST_QUICK), immutableFlags());
 
         Notification.Builder b = builderFor(context, CHANNEL_QUICK)
@@ -697,29 +738,220 @@ final class NoteNotificationHelper {
             b.setCategory(Notification.CATEGORY_SERVICE);
             b.setVisibility(Notification.VISIBILITY_PRIVATE);
         }
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
 
         if (Build.VERSION.SDK_INT >= 20) {
             addRiAction(b, context, 110 + stage, stageActionName(stage), curStepLbl, stageInputHint(stage));
             // Reset requires user to type and send "reset" before clearing the tile!
             addRiAction(b, context, 133, ACTION_STAGE_RESET, "Reset", "Type reset and send to clear...");
-            PendingIntent donePi = PendingIntent.getBroadcast(context, 141,
-                    fgBroadcastIntent(context, ACTION_STAGE_DONE), immutableFlags());
+            PendingIntent donePi = serviceActionPi(context, 141, ACTION_STAGE_DONE, false);
             b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_save, "Done", donePi).build());
         }
-
-        try {
-            nm.notify(ID_QUICK, b.build());
-        } catch (SecurityException ignored) { }
+        return b.build();
     }
 
     @SuppressWarnings("deprecation")
     private static void addRiAction(Notification.Builder b, Context ctx, int req, String action,
                                     String btnLabel, String hint) {
         if (Build.VERSION.SDK_INT < 20) return;
-        PendingIntent pi = PendingIntent.getBroadcast(ctx, req,
-                fgBroadcastIntent(ctx, action), mutableFlags());
+        PendingIntent pi = serviceActionPi(ctx, req, action, true);
         RemoteInput ri = new RemoteInput.Builder(EXTRA_INPUT).setLabel(hint).setAllowFreeFormInput(true).build();
         b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_edit, btnLabel, pi).addRemoteInput(ri).build());
+    }
+
+    @SuppressWarnings("deprecation")
+    static void handleCaptureIntent(Context context, Intent intent) {
+        if (context == null || intent == null || intent.getAction() == null) return;
+        String action = intent.getAction();
+
+        if (ACTION_REPOST_QUICK.equals(action)) {
+            refreshAllCaptureSurfaces(context);
+            return;
+        }
+
+        if (ACTION_DISMISS_NOTIF.equals(action)) {
+            int nid = intent.getIntExtra(EXTRA_NOTIF_ID, -1);
+            if (nid >= 0) {
+                NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(nid);
+            }
+            return;
+        }
+
+        if (ACTION_COPY_TEXT.equals(action)) {
+            String txt = intent.getStringExtra(EXTRA_COPY_TEXT);
+            if (txt != null && !txt.isEmpty()) {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Notes", txt));
+                    safeToast(context, "Copied to clipboard.");
+                } catch (Exception ignored) { }
+            }
+            return;
+        }
+
+        if (ACTION_UNPIN_NOTE.equals(action)) {
+            String noteId = intent.getStringExtra(EXTRA_NOTE_ID);
+            if (noteId != null && !noteId.isEmpty()) {
+                NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(notifIdFor(noteId));
+                enqueueNotifUnpin(context, noteId);
+                MainActivity.notifyLiveUpdate("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
+            }
+            return;
+        }
+
+        if (ACTION_WIDGET_PREV.equals(action)) {
+            stepStageBy(context, -1);
+            return;
+        }
+        if (ACTION_WIDGET_NEXT.equals(action)) {
+            stepStageBy(context, 1);
+            return;
+        }
+        if (ACTION_WIDGET_SET_KIND.equals(action)) {
+            setWidgetKindDirect(context, intent.getStringExtra(EXTRA_PICK_KIND));
+            return;
+        }
+        if (ACTION_WIDGET_TOGGLE_SPACE.equals(action)) {
+            toggleWidgetSpaceDirect(context);
+            return;
+        }
+        if (ACTION_WIDGET_SET_SPACE.equals(action)) {
+            setWidgetSpaceDirect(context, intent.getBooleanExtra(EXTRA_PICK_PRIV, false));
+            return;
+        }
+        if (ACTION_WIDGET_RESET_ASK.equals(action)) {
+            setWidgetResetArmed(context, true);
+            return;
+        }
+        if (ACTION_WIDGET_RESET_CANCEL.equals(action)) {
+            setWidgetResetArmed(context, false);
+            return;
+        }
+        if (ACTION_WIDGET_RESET_CONFIRM.equals(action)) {
+            resetAllCaptureInputs(context);
+            safeToast(context, "Cleared.");
+            return;
+        }
+
+        if (ACTION_WIDGET_PICK_ITEM.equals(action)) {
+            int pStage = intent.getIntExtra(EXTRA_PICK_STAGE, 4);
+            String pVal = intent.getStringExtra(EXTRA_PICK_VAL);
+            if ("__custom__".equals(pVal)) {
+                Intent pop = new Intent(context, WidgetQuickActivity.class)
+                        .putExtra("stage", pStage)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                try { context.startActivity(pop); } catch (Exception ignored) { }
+                return;
+            }
+            if ("__clear__".equals(pVal)) {
+                clearStageFieldInPlace(context, pStage);
+                return;
+            }
+            String sendVal = "__skip__".equals(pVal) ? "-" : (pVal == null ? "" : pVal);
+            if (pStage == 4) submitSubsection(context, sendVal);
+            else if (pStage == 5) submitFolder(context, sendVal);
+            else if (pStage == 6) submitCategory(context, sendVal);
+            else if (pStage == 7) {
+                if ("__skip__".equals(pVal)) {
+                    submitTags(context, "-");
+                } else {
+                    toggleWidgetDraftTag(context, sendVal);
+                }
+            }
+            return;
+        }
+
+        if (ACTION_STAGE_RESET.equals(action)) {
+            String val = "";
+            if (Build.VERSION.SDK_INT >= 20) {
+                android.os.Bundle results = RemoteInput.getResultsFromIntent(intent);
+                if (results != null) {
+                    CharSequence cs = results.getCharSequence(EXTRA_INPUT);
+                    if (cs != null) val = cs.toString().trim();
+                }
+            }
+            if ("reset".equalsIgnoreCase(val)) {
+                resetAllCaptureInputs(context);
+                safeToast(context, "Notification tile cleared and reset.");
+            } else {
+                refreshAllCaptureSurfaces(context);
+                safeToast(context, "Type \"reset\" and send to clear the tile.");
+            }
+            return;
+        }
+
+        if (ACTION_STAGE_DONE.equals(action)) {
+            String savedMsg = commitAndResetToStart(context);
+            safeToast(context, savedMsg == null ? "Nothing entered; ready at Title." : savedMsg);
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT < 20) return;
+        android.os.Bundle results = RemoteInput.getResultsFromIntent(intent);
+        if (results == null) return;
+        CharSequence cs = results.getCharSequence(EXTRA_INPUT);
+        String val = cs == null ? "" : cs.toString();
+
+        if (ACTION_STAGE_TITLE.equals(action)) submitTitle(context, val);
+        else if (ACTION_STAGE_CONTENT.equals(action)) submitContent(context, val);
+        else if (ACTION_STAGE_TYPE.equals(action)) submitType(context, val);
+        else if (ACTION_STAGE_SUB.equals(action)) submitSubsection(context, val);
+        else if (ACTION_STAGE_FOLDER.equals(action)) submitFolder(context, val);
+        else if (ACTION_STAGE_CAT.equals(action)) submitCategory(context, val);
+        else if (ACTION_STAGE_TAGS.equals(action)) submitTags(context, val);
+    }
+
+    private static void clearStageFieldInPlace(Context context, int pStage) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = p.edit().putBoolean(KEY_WIDGET_RESET_ARMED, false);
+        if (pStage == 4) ed.putString(KEY_DRAFT_SUB, "");
+        else if (pStage == 5) ed.putString(KEY_DRAFT_FOLDER, "");
+        else if (pStage == 6) ed.putString(KEY_DRAFT_CAT, "");
+        else if (pStage == 7) ed.putString(KEY_DRAFT_TAGS, "");
+        ed.commit();
+        syncInProgressDraftToApp(context);
+        refreshAllCaptureSurfaces(context);
+    }
+
+    private static void toggleWidgetDraftTag(Context context, String tagVal) {
+        String tag = tagVal == null ? "" : tagVal.trim();
+        if (tag.isEmpty()) return;
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String cur = p.getString(KEY_DRAFT_TAGS, "").trim();
+        String[] parts = cur.isEmpty() ? new String[0] : cur.split(",");
+        StringBuilder next = new StringBuilder();
+        boolean removed = false;
+        for (String part : parts) {
+            String t = part.trim();
+            if (t.isEmpty()) continue;
+            if (t.equalsIgnoreCase(tag)) {
+                removed = true;
+            } else {
+                if (next.length() > 0) next.append(", ");
+                next.append(t);
+            }
+        }
+        if (!removed) {
+            if (next.length() > 0) next.append(", ");
+            next.append(tag);
+        }
+        p.edit().putString(KEY_DRAFT_TAGS, next.toString())
+                .putInt(KEY_STAGE, 7)
+                .putBoolean(KEY_WIDGET_RESET_ARMED, false)
+                .commit();
+        syncInProgressDraftToApp(context);
+        refreshAllCaptureSurfaces(context);
+    }
+
+    private static void safeToast(Context ctx, String msg) {
+        if (ctx == null || msg == null) return;
+        try {
+            android.widget.Toast.makeText(ctx.getApplicationContext(), msg, android.widget.Toast.LENGTH_SHORT).show();
+        } catch (Exception ignored) { }
     }
 
     @SuppressWarnings("deprecation")

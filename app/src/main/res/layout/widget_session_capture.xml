@@ -3,27 +3,26 @@
     android:id="@+id/widgetCaptureRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#EE0B1728"
+    android:background="@drawable/widget_bg_root"
     android:orientation="vertical"
-    android:padding="9dp">
+    android:padding="10dp">
 
-    <!-- Step Header + Inline Prev/Next Controls (works directly inside widget) -->
+    <!-- 1. Top Step Bar: [◀]  Title · Step 1/7  [Standard]  [▶] -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="34dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingBottom="4dp">
+        android:orientation="horizontal">
 
         <TextView
             android:id="@+id/widgetBtnPrev"
-            android:layout_width="28dp"
-            android:layout_height="24dp"
-            android:background="#2038BDF8"
+            android:layout_width="36dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_pill_normal"
             android:gravity="center"
             android:text="&#9664;"
             android:textColor="#E0F2FE"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
@@ -31,215 +30,405 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
             android:paddingLeft="6dp"
             android:paddingRight="6dp"
-            android:text="Notes · Title (1/7)"
-            android:textColor="#38BDF8"
-            android:textSize="11.5sp"
+            android:text="Step 1/7 · Title"
+            android:textColor="#7DD3FC"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widgetHeaderSpace"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="6dp"
+            android:layout_marginRight="6dp"
+            android:background="@drawable/widget_pill_standard"
+            android:gravity="center"
+            android:minWidth="64dp"
+            android:paddingLeft="9dp"
+            android:paddingRight="9dp"
+            android:text="Standard"
+            android:textColor="#FFFFFF"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widgetBtnNext"
-            android:layout_width="28dp"
-            android:layout_height="24dp"
-            android:background="#2038BDF8"
+            android:layout_width="36dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_pill_normal"
             android:gravity="center"
             android:text="&#9654;"
             android:textColor="#E0F2FE"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Configured Settings Target Line -->
+    <!-- Optional Default Target Badge -->
     <TextView
         android:id="@+id/widgetTargetLine"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="4dp"
-        android:background="#182B47"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/widget_row_normal"
+        android:ellipsize="end"
         android:maxLines="1"
-        android:paddingLeft="8dp"
-        android:paddingTop="3dp"
-        android:paddingRight="8dp"
-        android:paddingBottom="3dp"
+        android:paddingLeft="10dp"
+        android:paddingTop="4dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="4dp"
         android:text=""
-        android:textColor="#7DD3FC"
-        android:textSize="10sp"
+        android:textColor="#93C5FD"
+        android:textSize="10.5sp"
         android:visibility="gone" />
 
-    <!-- Live Snippet Preview Area -->
+    <!-- 2. Clean Read-Only Draft Summary Card (shows captured values clearly without mixing buttons) -->
     <LinearLayout
-        android:id="@+id/widgetSnippetBox"
+        android:id="@+id/widgetSummaryCard"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginBottom="5dp"
-        android:layout_weight="1"
-        android:background="#111F35"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/widget_card_summary"
         android:orientation="vertical"
-        android:padding="7dp">
+        android:paddingLeft="10dp"
+        android:paddingTop="7dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="7dp">
 
-        <TextView
-            android:id="@+id/widgetPreviewTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:maxLines="2"
-            android:text="Title: -"
-            android:textColor="#F8FAFC"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widgetPreviewMeta"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:maxLines="2"
-            android:text="Type: Note"
-            android:textColor="#93C5FD"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/widgetPreviewBody"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="3dp"
-            android:layout_weight="1"
-            android:maxLines="5"
-            android:text="Drafts synced automatically until Done"
-            android:textColor="#CBD5E1"
-            android:textSize="11sp" />
-
-        <!-- Stage 3: In-Widget Inline Type + Space Selector (ZERO floating window) -->
         <LinearLayout
-            android:id="@+id/widgetInlineTypeBar"
             android:layout_width="match_parent"
-            android:layout_height="34dp"
-            android:layout_marginTop="5dp"
-            android:orientation="horizontal"
-            android:visibility="gone">
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/widgetPickNote"
+                android:id="@+id/widgetSummaryTitle"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_marginRight="4dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:background="#2838BDF8"
-                android:gravity="center"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Title: Not set"
+                android:textColor="#F8FAFC"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widgetSummaryTypeBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginLeft="6dp"
+                android:background="@drawable/widget_pill_normal"
+                android:paddingLeft="8dp"
+                android:paddingTop="2dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="2dp"
                 android:text="Note"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widgetPickArticle"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_marginRight="4dp"
-                android:layout_weight="1"
-                android:background="#2838BDF8"
-                android:gravity="center"
-                android:text="Article"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widgetPickFile"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_marginRight="4dp"
-                android:layout_weight="1"
-                android:background="#2838BDF8"
-                android:gravity="center"
-                android:text="File"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widgetPickSpace"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1.15"
-                android:background="#2010B981"
-                android:gravity="center"
-                android:text="Standard"
-                android:textColor="#A7F3D0"
+                android:textColor="#BAE6FD"
                 android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Stages 4-7: Scrollable In-Widget Pick List (ZERO floating window) -->
+        <TextView
+            android:id="@+id/widgetSummaryBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="No content entered yet"
+            android:textColor="#CBD5E1"
+            android:textSize="11.5sp" />
+
+        <TextView
+            android:id="@+id/widgetSummaryMeta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text=""
+            android:textColor="#7DD3FC"
+            android:textSize="10.5sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 3. Dedicated Interactive Panel for Current Step -->
+    <LinearLayout
+        android:id="@+id/widgetStagePanel"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="7dp"
+        android:layout_marginBottom="7dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_card_stage"
+        android:orientation="vertical"
+        android:padding="9dp">
+
+        <!-- Stage Panel Top Prompt + Quick Action Chips -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/widgetStageGuideTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="1. Enter Title"
+                android:textColor="#38BDF8"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widgetStageQuickNew"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:layout_marginEnd="5dp"
+                android:layout_marginRight="5dp"
+                android:background="@drawable/widget_pill_normal"
+                android:gravity="center"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
+                android:text="+ Type"
+                android:textColor="#E0F2FE"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widgetStageQuickSkip"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:background="@drawable/widget_pill_normal"
+                android:gravity="center"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
+                android:text="Skip &#9656;"
+                android:textColor="#BAE6FD"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Mode A (Stages 1 & 2): Unmistakable Tappable Draft Field Card -->
+        <LinearLayout
+            android:id="@+id/widgetTextPromptBox"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_row_normal"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingLeft="12dp"
+            android:paddingTop="8dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="8dp">
+
+            <TextView
+                android:id="@+id/widgetPromptMain"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="4"
+                android:text="Tap here to enter Title"
+                android:textColor="#F8FAFC"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widgetPromptSub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="Android allows freeform typing via bottom bar · Draft auto-saves until Done"
+                android:textColor="#93C5FD"
+                android:textSize="10.5sp" />
+        </LinearLayout>
+
+        <!-- Mode B (Stage 3): In-Widget Type + Space Cards (Zero auto-skip, Zero popup!) -->
+        <LinearLayout
+            android:id="@+id/widgetInlineTypeArea"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/widgetPickNote"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="6dp"
+                    android:layout_marginRight="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_pill_selected"
+                    android:gravity="center"
+                    android:text="&#10003; Note"
+                    android:textColor="#041527"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widgetPickArticle"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="6dp"
+                    android:layout_marginRight="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_pill_normal"
+                    android:gravity="center"
+                    android:text="Article"
+                    android:textColor="#E2F1FF"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widgetPickFile"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_pill_normal"
+                    android:gravity="center"
+                    android:text="File"
+                    android:textColor="#E2F1FF"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="7dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/widgetPickStd"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="5dp"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_pill_standard"
+                    android:gravity="center"
+                    android:text="&#10003; Standard"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widgetPickPriv"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="5dp"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_pill_normal"
+                    android:gravity="center"
+                    android:text="Private"
+                    android:textColor="#E2F1FF"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widgetTypeNextBtn"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1.05"
+                    android:background="@drawable/widget_pill_primary"
+                    android:gravity="center"
+                    android:text="Next &#9656;"
+                    android:textColor="#041527"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Mode C (Stages 4-7): Clean Scrollable In-Widget Cards -->
         <ListView
             android:id="@+id/widgetPickList"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="4dp"
-            android:layout_weight="1.5"
-            android:divider="#2038BDF8"
-            android:dividerHeight="1dp"
+            android:layout_weight="1"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="5dp"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Bottom 3-Button Action Bar: [Field] | Reset | Done -->
+    <!-- 4. Bottom Action Dock: [Stage Input / Next] | [Reset] | [Done] -->
     <LinearLayout
         android:id="@+id/widgetThreeTileBar"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="40dp"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/widgetSlotField"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="5dp"
-            android:layout_marginRight="5dp"
+            android:layout_marginEnd="6dp"
+            android:layout_marginRight="6dp"
             android:layout_weight="1.35"
-            android:background="#2838BDF8"
+            android:background="@drawable/widget_pill_normal"
             android:gravity="center"
-            android:text="Title"
+            android:maxLines="1"
+            android:text="Enter Title"
             android:textColor="#FFFFFF"
-            android:textSize="11.5sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widgetSlotReset"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="5dp"
-            android:layout_marginRight="5dp"
-            android:layout_weight="1"
-            android:background="#24EF4444"
+            android:layout_marginEnd="6dp"
+            android:layout_marginRight="6dp"
+            android:layout_weight="0.95"
+            android:background="@drawable/widget_pill_danger"
             android:gravity="center"
+            android:maxLines="1"
             android:text="Reset"
             android:textColor="#FECACA"
-            android:textSize="11.5sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widgetSlotDone"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="#38BDF8"
+            android:layout_weight="0.95"
+            android:background="@drawable/widget_pill_primary"
             android:gravity="center"
+            android:maxLines="1"
             android:text="Done"
             android:textColor="#041527"
-            android:textSize="11.5sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- In-Widget Reset Confirmation Bar (replaces 3-bar cleanly inside widget, zero popup) -->
+    <!-- In-Widget Reset Confirmation Bar (zero popup) -->
     <LinearLayout
         android:id="@+id/widgetResetConfirmBar"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="40dp"
         android:orientation="horizontal"
         android:visibility="gone">
 
@@ -247,26 +436,26 @@
             android:id="@+id/widgetResetCancel"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
-            android:layout_marginRight="6dp"
+            android:layout_marginEnd="7dp"
+            android:layout_marginRight="7dp"
             android:layout_weight="1"
-            android:background="#2438BDF8"
+            android:background="@drawable/widget_pill_normal"
             android:gravity="center"
-            android:text="Keep"
+            android:text="Keep Draft"
             android:textColor="#E0F2FE"
-            android:textSize="11.5sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widgetResetConfirm"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1.4"
-            android:background="#CCEF4444"
+            android:layout_weight="1.35"
+            android:background="@drawable/widget_pill_danger_solid"
             android:gravity="center"
             android:text="Confirm Reset"
             android:textColor="#FFFFFF"
-            android:textSize="11.5sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
