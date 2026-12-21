@@ -323,7 +323,7 @@ public class MainActivity extends Activity {
     void chooseAttachment(String kind) {
         pickerKind = kind == null ? "image" : kind;
         boolean isGif = "bg-gif".equals(pickerKind);
-        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind) || "custom-app-icon".equals(pickerKind);
+        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind) || "custom-app-icon".equals(pickerKind) || "trackball-img".equals(pickerKind) || "cursor-img".equals(pickerKind);
         boolean isVideo = "video".equals(pickerKind) || "bg-video".equals(pickerKind);
         boolean isAudio = "audio".equals(pickerKind) || "bg-audio".equals(pickerKind) || "theme-audio".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
@@ -856,6 +856,24 @@ public class MainActivity extends Activity {
                 return notFound();
             }
         }
+        String pluginPrefix = "/plugin/";
+        String pPath = uri.getPath();
+        if (pPath != null && pPath.startsWith(pluginPrefix)) {
+            String rest = pPath.substring(pluginPrefix.length());
+            int slash = rest.indexOf('/');
+            if (slash <= 0 || slash >= rest.length() - 1) return notFound();
+            String plugId = rest.substring(0, slash).replaceAll("[^a-zA-Z0-9_-]", "");
+            String rel = rest.substring(slash + 1);
+            if (plugId.isEmpty() || rel.isEmpty() || rel.contains("..")) return notFound();
+            try {
+                File plugRoot = new File(new File(getFilesDir(), "plugins"), plugId).getCanonicalFile();
+                File target = new File(plugRoot, rel).getCanonicalFile();
+                if (!target.getPath().startsWith(plugRoot.getPath() + File.separator) || !target.isFile()) return notFound();
+                return new WebResourceResponse(mimeType(target.getName()), "html".equalsIgnoreCase(extOf(target.getName())) || "js".equalsIgnoreCase(extOf(target.getName())) || "css".equalsIgnoreCase(extOf(target.getName())) ? "UTF-8" : null, new FileInputStream(target));
+            } catch (Exception ignored) {
+                return notFound();
+            }
+        }
         String prefix = "/assets/notes/";
         String path = uri.getPath();
         if (path == null || !path.startsWith(prefix)) return null;
@@ -869,17 +887,30 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static String mimeType(String path) {
+    private static String extOf(String path) {
         int dot = path.lastIndexOf('.');
-        String extension = dot >= 0 ? path.substring(dot + 1).toLowerCase() : "";
-        if ("html".equals(extension)) return "text/html";
+        return dot >= 0 ? path.substring(dot + 1).toLowerCase() : "";
+    }
+
+    private static String mimeType(String path) {
+        String extension = extOf(path);
+        if ("html".equals(extension) || "htm".equals(extension)) return "text/html";
         if ("css".equals(extension)) return "text/css";
-        if ("js".equals(extension)) return "application/javascript";
+        if ("js".equals(extension) || "mjs".equals(extension)) return "application/javascript";
         if ("json".equals(extension)) return "application/json";
+        if ("wasm".equals(extension)) return "application/wasm";
         if ("svg".equals(extension)) return "image/svg+xml";
         if ("png".equals(extension)) return "image/png";
         if ("jpg".equals(extension) || "jpeg".equals(extension)) return "image/jpeg";
+        if ("gif".equals(extension)) return "image/gif";
         if ("webp".equals(extension)) return "image/webp";
+        if ("mp3".equals(extension)) return "audio/mpeg";
+        if ("wav".equals(extension)) return "audio/wav";
+        if ("ogg".equals(extension)) return "audio/ogg";
+        if ("mp4".equals(extension)) return "video/mp4";
+        if ("woff2".equals(extension)) return "font/woff2";
+        if ("woff".equals(extension)) return "font/woff";
+        if ("ttf".equals(extension)) return "font/ttf";
         return "application/octet-stream";
     }
 

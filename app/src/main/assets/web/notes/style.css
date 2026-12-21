@@ -2612,12 +2612,14 @@ body[data-theme="bw"] .folder-back {
 
 .toast {
   position: fixed;
-  z-index: 60;
+  z-index: 98;
   left: 50%;
   bottom: 106px;
+  display: none;
   -webkit-transform: translate(-50%, 10px);
   transform: translate(-50%, 10px);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   max-width: calc(100% - 32px);
   padding: 9px 14px;
@@ -2631,7 +2633,9 @@ body[data-theme="bw"] .folder-back {
   transition: opacity 0.16s, transform 0.16s;
 }
 .toast.show {
+  display: block;
   opacity: 1;
+  visibility: visible;
   -webkit-transform: translate(-50%, 0);
   transform: translate(-50%, 0);
 }
@@ -4435,4 +4439,188 @@ body[data-theme="bw"] .sec-tax-box {
 }
 .top-edge-body .sec-tax-stack:last-child {
   margin-bottom: 2px;
+}
+
+/* Notepad Persistent Bottom Slide Handle */
+.editor-drawer {
+  margin: 4px 0 0;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+
+/* Trackball Above + Folder (Home) & Above Markdown/Media Format Bar (Notepad Center) */
+.trackball-stage {
+  position: fixed;
+  z-index: 88;
+  left: 50%;
+  bottom: 96px;
+  -webkit-transform: translateX(-50%);
+  transform: translateX(-50%);
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+  pointer-events: none;
+}
+body.editor-open .trackball-stage {
+  bottom: 126px;
+}
+body.plugin-open .trackball-stage {
+  bottom: 24px;
+}
+.trackball-orb {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  padding: 0;
+  background: radial-gradient(circle at 34% 30%, rgba(255,255,255,0.42), rgba(56,189,248,0.88) 52%, rgba(7,35,66,0.96) 100%);
+  border: 2px solid rgba(255,255,255,0.86);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.48), 0 0 18px rgba(56,189,248,0.52), inset 0 2px 6px rgba(255,255,255,0.45);
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  touch-action: none;
+  pointer-events: auto;
+  overflow: hidden;
+  -webkit-transition: transform 0.12s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+.trackball-orb.rolling {
+  box-shadow: 0 10px 28px rgba(0,0,0,0.58), 0 0 24px rgba(56,189,248,0.82), inset 0 2px 8px rgba(255,255,255,0.6);
+}
+.trackball-orb.tb-tapped {
+  -webkit-transform: scale(0.88);
+  transform: scale(0.88);
+}
+.trackball-ring {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255,255,255,0.48);
+  pointer-events: none;
+}
+.trackball-sphere {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.92), rgba(186,230,253,0.45));
+  pointer-events: none;
+  will-change: transform;
+}
+.trackball-core {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255,255,255,0.9);
+  pointer-events: none;
+}
+.trackball-custom-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Curved Radial Arc Menu around Trackball (+ Plugins & + Settings) */
+.trackball-radial {
+  position: relative;
+  width: 196px;
+  height: 54px;
+  margin-bottom: -6px;
+  pointer-events: none;
+}
+.radial-arc-btn {
+  position: absolute;
+  top: 4px;
+  min-width: 82px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(12, 28, 48, 0.94);
+  border: 1.5px solid #38BDF8;
+  color: #eaf6ff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  gap: 5px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.48), 0 0 12px rgba(56,189,248,0.34);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.radial-arc-btn svg { width: 14px; height: 14px; fill: currentColor; -webkit-flex: 0 0 auto; flex: 0 0 auto; }
+.radial-arc-btn.radial-left { left: 0; -webkit-transform: rotate(-11deg) translateY(8px); transform: rotate(-11deg) translateY(8px); }
+.radial-arc-btn.radial-right { right: 0; -webkit-transform: rotate(11deg) translateY(8px); transform: rotate(11deg) translateY(8px); }
+.radial-arc-btn:active { -webkit-transform: scale(0.93); transform: scale(0.93); }
+
+/* Floating Desktop Cursor */
+.desktop-cursor {
+  position: fixed;
+  z-index: 95;
+  top: 0;
+  left: 0;
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+  will-change: transform;
+  -webkit-filter: drop-shadow(0 2px 5px rgba(0,0,0,0.65));
+  filter: drop-shadow(0 2px 5px rgba(0,0,0,0.65));
+}
+.desktop-cursor svg { width: 24px; height: 24px; fill: #ffffff; }
+.desktop-cursor img { width: 26px; height: 26px; object-fit: contain; display: block; }
+.desktop-cursor.clicking {
+  -webkit-filter: drop-shadow(0 0 10px #38BDF8);
+  filter: drop-shadow(0 0 10px #38BDF8);
+}
+
+/* HTML5 Plugin / Game Sandbox Viewer */
+#pluginViewerScrim { z-index: 42; padding: 0; }
+.plugin-viewer-panel {
+  width: 100%;
+  height: 100%;
+  background: #081220;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+}
+.plugin-viewer-header {
+  height: 48px;
+  padding: 6px 10px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid rgba(125,211,252,0.22);
+  background: rgba(12,26,46,0.96);
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+.plugin-iframe {
+  width: 100%;
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  background: #000000;
+}
+body.plugin-fullscreen .plugin-viewer-header {
+  padding-top: 8px;
 }

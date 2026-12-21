@@ -150,7 +150,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.9.6")
+                    .put("versionName", "2.9.7")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1369,10 +1369,22 @@ public final class NotesBridge {
                     // Also extract any remaining audio files inside sounds/ or media/ in the ZIP package
                     String[] knownEvs = new String[]{
                         "tap", "open", "save", "delete", "lock", "unlock", "reorder", "error", "notify",
-                        "nav_tab", "drawer_toggle", "space_switch", "fullscreen_toggle",
+                        "nav_tab", "drawer_toggle", "top_drawer_toggle", "space_switch", "fullscreen_toggle",
+                        "topbar_brand", "audio_toggle", "space_exit", "space_pill", "overview_stats", "folder_back",
+                        "section_reorder", "subsec_chip", "subsec_add", "subsec_reorder", "subsec_search",
+                        "sec_cat_chip", "sec_cat_add", "sec_cat_reorder", "sec_tag_chip", "sec_tag_add", "sec_tag_reorder",
+                        "card_open", "card_menu", "card_assign_num", "card_select_chk",
+                        "badge_pin", "badge_notif", "badge_lock", "badge_priv", "badge_draft", "badge_type",
                         "add_note", "add_article", "add_folder", "add_file", "add_import",
-                        "select_toggle", "filter", "search", "menu", "move", "export", "share",
-                        "editor_format", "editor_html"
+                        "sel_all", "sel_move", "sel_export", "sel_actions", "sel_delete", "sel_done",
+                        "select_toggle", "filter", "search", "search_global", "search_scope",
+                        "cat_section", "tag_section", "sort_filter", "refresh", "quick_actions",
+                        "menu", "move", "export", "share",
+                        "ed_back", "ed_fullscreen", "ed_export", "ed_share", "ed_folder_pick",
+                        "ed_camera", "ed_image", "ed_video", "ed_file", "editor_format", "ed_link", "ed_paste_mode", "editor_html",
+                        "ed_space", "ed_pin", "ed_timer", "ed_ambience", "ed_cover", "ed_refresh", "ed_lock", "ed_more", "ed_save",
+                        "dialog_back", "dialog_close", "dialog_confirm", "dialog_cancel", "scroll_jump",
+                        "trackball_tap", "trackball_longpress", "radial_item", "plugin_open", "plugin_fullscreen"
                     };
                     for (Map.Entry<String, byte[]> en : entries.entrySet()) {
                         String k = en.getKey();
@@ -1687,24 +1699,30 @@ public final class NotesBridge {
         else if ("reorder".equals(eventKey)) baseFreq = 520.0;
         else if ("error".equals(eventKey)) baseFreq = 190.0;
         else if ("notify".equals(eventKey)) baseFreq = 1040.0;
-        else if ("nav_tab".equals(eventKey)) baseFreq = 680.0;
-        else if ("drawer_toggle".equals(eventKey)) baseFreq = 580.0;
-        else if ("space_switch".equals(eventKey)) baseFreq = 440.0;
-        else if ("fullscreen_toggle".equals(eventKey)) baseFreq = 740.0;
+        else if ("nav_tab".equals(eventKey) || "cat_section".equals(eventKey) || "tag_section".equals(eventKey)) baseFreq = 680.0;
+        else if ("drawer_toggle".equals(eventKey) || "top_drawer_toggle".equals(eventKey)) baseFreq = 580.0;
+        else if ("space_switch".equals(eventKey) || "space_pill".equals(eventKey) || "space_exit".equals(eventKey)) baseFreq = 440.0;
+        else if ("fullscreen_toggle".equals(eventKey) || "ed_fullscreen".equals(eventKey) || "plugin_fullscreen".equals(eventKey)) baseFreq = 740.0;
         else if ("add_note".equals(eventKey)) baseFreq = 720.0;
         else if ("add_article".equals(eventKey)) baseFreq = 760.0;
-        else if ("add_folder".equals(eventKey)) baseFreq = 690.0;
+        else if ("add_folder".equals(eventKey) || "subsec_add".equals(eventKey) || "sec_cat_add".equals(eventKey) || "sec_tag_add".equals(eventKey)) baseFreq = 690.0;
         else if ("add_file".equals(eventKey)) baseFreq = 710.0;
         else if ("add_import".equals(eventKey)) baseFreq = 820.0;
-        else if ("select_toggle".equals(eventKey)) baseFreq = 610.0;
-        else if ("filter".equals(eventKey)) baseFreq = 660.0;
-        else if ("search".equals(eventKey)) baseFreq = 750.0;
-        else if ("menu".equals(eventKey)) baseFreq = 630.0;
-        else if ("move".equals(eventKey)) baseFreq = 560.0;
-        else if ("export".equals(eventKey)) baseFreq = 860.0;
-        else if ("share".equals(eventKey)) baseFreq = 900.0;
-        else if ("editor_format".equals(eventKey)) baseFreq = 700.0;
+        else if ("select_toggle".equals(eventKey) || "card_select_chk".equals(eventKey) || "sel_all".equals(eventKey) || "sel_done".equals(eventKey)) baseFreq = 610.0;
+        else if ("filter".equals(eventKey) || "sort_filter".equals(eventKey) || "subsec_chip".equals(eventKey) || "sec_cat_chip".equals(eventKey) || "sec_tag_chip".equals(eventKey)) baseFreq = 660.0;
+        else if ("search".equals(eventKey) || "search_global".equals(eventKey) || "search_scope".equals(eventKey) || "subsec_search".equals(eventKey)) baseFreq = 750.0;
+        else if ("menu".equals(eventKey) || "card_menu".equals(eventKey) || "quick_actions".equals(eventKey) || "sel_actions".equals(eventKey) || "ed_more".equals(eventKey)) baseFreq = 630.0;
+        else if ("move".equals(eventKey) || "sel_move".equals(eventKey) || "section_reorder".equals(eventKey) || "subsec_reorder".equals(eventKey) || "sec_cat_reorder".equals(eventKey) || "sec_tag_reorder".equals(eventKey)) baseFreq = 560.0;
+        else if ("export".equals(eventKey) || "sel_export".equals(eventKey) || "ed_export".equals(eventKey)) baseFreq = 860.0;
+        else if ("share".equals(eventKey) || "ed_share".equals(eventKey)) baseFreq = 900.0;
+        else if ("editor_format".equals(eventKey) || "ed_link".equals(eventKey) || "ed_paste_mode".equals(eventKey)) baseFreq = 700.0;
         else if ("editor_html".equals(eventKey)) baseFreq = 540.0;
+        else if ("card_assign_num".equals(eventKey) || "badge_pin".equals(eventKey) || "badge_notif".equals(eventKey) || "badge_type".equals(eventKey) || "badge_draft".equals(eventKey)) baseFreq = 810.0;
+        else if ("trackball_tap".equals(eventKey) || "radial_item".equals(eventKey)) baseFreq = 790.0;
+        else if ("trackball_longpress".equals(eventKey) || "plugin_open".equals(eventKey)) baseFreq = 920.0;
+        else if ("scroll_jump".equals(eventKey) || "refresh".equals(eventKey) || "ed_refresh".equals(eventKey)) baseFreq = 620.0;
+        else if ("ed_save".equals(eventKey) || "dialog_confirm".equals(eventKey)) baseFreq = 890.0;
+        else if ("dialog_back".equals(eventKey) || "dialog_cancel".equals(eventKey) || "dialog_close".equals(eventKey) || "ed_back".equals(eventKey) || "folder_back".equals(eventKey)) baseFreq = 500.0;
 
         double mult = "mechanical".equals(preset) ? 0.72 : ("soft".equals(preset) ? 0.85 : ("sci-fi".equals(preset) ? 1.35 : ("retro".equals(preset) ? 1.1 : 1.0)));
         double startF = baseFreq * mult;
@@ -1757,6 +1775,87 @@ public final class NotesBridge {
         track.write(samples, 0, samples.length);
         activeUiTrack = track;
         track.play();
+    }
+
+    @JavascriptInterface
+    public String installHtmlPluginPackage(final String path, final String rawName) {
+        try {
+            String safePath = safeAttachmentPath(path);
+            byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safePath);
+            String pluginId = "plg_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            File plugRoot = new File(new File(activity.getFilesDir(), "plugins"), pluginId);
+            plugRoot.mkdirs();
+            String plugRootCanon = plugRoot.getCanonicalPath();
+            String entryRel = "index.html";
+            if (raw.length >= 4 && raw[0] == 'P' && raw[1] == 'K' && raw[2] == 3 && raw[3] == 4) {
+                File tmp = File.createTempFile("usnplg-", ".zip", activity.getCacheDir());
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(raw);
+                }
+                try {
+                    Map<String, byte[]> entries = ArchiveExporter.extractZipEntries(tmp, null);
+                    String firstHtml = null;
+                    String rootIndex = null;
+                    for (Map.Entry<String, byte[]> en : entries.entrySet()) {
+                        String key = en.getKey().replace("\\", "/");
+                        if (key.endsWith("/") || key.contains("..")) continue;
+                        File dst = new File(plugRoot, key).getCanonicalFile();
+                        if (!dst.getPath().startsWith(plugRootCanon + File.separator)) continue;
+                        File parent = dst.getParentFile();
+                        if (parent != null && !parent.exists()) parent.mkdirs();
+                        try (FileOutputStream efos = new FileOutputStream(dst)) {
+                            efos.write(en.getValue());
+                        }
+                        String lk = key.toLowerCase();
+                        if (lk.equals("index.html") || lk.equals("index.htm")) rootIndex = key;
+                        else if (rootIndex == null && (lk.endsWith("/index.html") || lk.endsWith("/index.htm"))) rootIndex = key;
+                        if (firstHtml == null && (lk.endsWith(".html") || lk.endsWith(".htm"))) firstHtml = key;
+                    }
+                    if (rootIndex != null) entryRel = rootIndex;
+                    else if (firstHtml != null) entryRel = firstHtml;
+                    else throw new IllegalArgumentException("ZIP plugin contains no .html entry.");
+                } finally {
+                    tmp.delete();
+                }
+            } else {
+                File dst = new File(plugRoot, "index.html");
+                try (FileOutputStream fos = new FileOutputStream(dst)) {
+                    fos.write(raw);
+                }
+                entryRel = "index.html";
+            }
+            String disp = blank(rawName, "HTML5 Plugin").replaceAll("\\.(html?|zip)$", "");
+            return new JSONObject()
+                    .put("ok", true)
+                    .put("id", pluginId)
+                    .put("name", disp.isEmpty() ? "HTML5 Plugin" : disp)
+                    .put("entryPath", entryRel)
+                    .put("entryUrl", "https://appassets.androidplatform.net/plugin/" + pluginId + "/" + entryRel)
+                    .toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String removeHtmlPluginPackage(final String pluginId) {
+        try {
+            String clean = pluginId == null ? "" : pluginId.replaceAll("[^a-zA-Z0-9_-]", "");
+            if (!clean.isEmpty()) {
+                File dir = new File(new File(activity.getFilesDir(), "plugins"), clean);
+                deleteRec(dir);
+            }
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    private static void deleteRec(File f) {
+        if (f == null || !f.exists()) return;
+        File[] ch = f.listFiles();
+        if (ch != null) for (File c : ch) deleteRec(c);
+        f.delete();
     }
 
     private static String blank(String value, String fallback) { return value == null || value.trim().isEmpty() ? fallback : value; }

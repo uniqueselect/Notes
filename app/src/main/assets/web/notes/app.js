@@ -62,6 +62,7 @@
   var SVG_RESTORE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18z"/></svg>';
   var SVG_GLOBE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>';
   var SVG_COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>';
+  var SVG_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
   var PROPRIETARY_LICENSE =
     'PROPRIETARY SOFTWARE LICENSE\n' +
     'ALL RIGHTS RESERVED\n\n' +
@@ -101,6 +102,9 @@
     themes: [],
     combinedThemes: [],
     soundPacks: [],
+    plugins: [],
+    trackballs: [],
+    cursors: [],
     taxMeta: { std_cat: {}, priv_cat: {}, std_tag: {}, priv_tag: {} },
     sectionTaxMeta: {},
     prefs: {
@@ -108,6 +112,12 @@
       activeThemeId: '',
       activeCombinedId: '',
       activeSoundPackId: '',
+      activeTrackballId: '',
+      activeCursorId: '',
+      trackballThemeColor: true,
+      trackballSize: 58,
+      trackballSensitivity: 2.2,
+      cursorSize: 26,
       themeOpacity: 82,
       timeFormat: '12h', timezone: 'auto', lang: 'en',
       defaultMediaWidth: 50, defaultMediaHeight: 0,
@@ -208,6 +218,7 @@
   var pendingImportMode = 'files';
   var richSelectionRange = null;
   var toastTimer = null;
+  var toastHideTimer = null;
   var iceDragMoveFn = null;
   var iceDragUpFn = null;
   var dragCleanupFn = null;
@@ -380,13 +391,28 @@
   }
 
   function soundFallbackKey(eventKey) {
+    if (!eventKey) return 'tap';
+    var k = String(eventKey);
+    if (k.indexOf('add_') === 0) return 'add';
+    if (k.indexOf('ed_') === 0 || k === 'editor_format' || k === 'editor_html') return k === 'ed_save' ? 'save' : (k === 'ed_share' ? 'share' : (k === 'ed_export' ? 'export' : 'tap'));
+    if (k.indexOf('sel_') === 0) return k === 'sel_delete' ? 'delete' : (k === 'sel_export' ? 'export' : (k === 'sel_move' ? 'move' : 'select_toggle'));
+    if (k.indexOf('badge_') === 0) return k === 'badge_lock' ? 'lock' : 'tap';
+    if (k.indexOf('sec_cat_') === 0 || k.indexOf('sec_tag_') === 0 || k.indexOf('subsec_') === 0) return k.indexOf('reorder') >= 0 ? 'reorder' : 'filter';
+    if (k.indexOf('dialog_') === 0) return k === 'dialog_confirm' ? 'save' : 'tap';
+    if (k.indexOf('trackball_') === 0 || k === 'radial_item') return 'tap';
+    if (k.indexOf('plugin_') === 0) return 'open';
     var fallbacks = {
-      add_note: 'add', add_article: 'add', add_folder: 'add', add_file: 'add', add_import: 'add',
-      editor_format: 'tap', editor_html: 'tap', nav_tab: 'tap', drawer_toggle: 'tap',
-      space_switch: 'lock', fullscreen_toggle: 'tap', select_toggle: 'tap',
-      filter: 'tap', search: 'tap', menu: 'open', move: 'reorder', export: 'save', share: 'save'
+      nav_tab: 'tap', drawer_toggle: 'tap', top_drawer_toggle: 'drawer_toggle',
+      space_switch: 'lock', space_pill: 'space_switch', space_exit: 'space_switch',
+      fullscreen_toggle: 'tap', select_toggle: 'tap',
+      filter: 'tap', sort_filter: 'filter', search: 'tap', search_global: 'search', search_scope: 'search',
+      menu: 'open', card_menu: 'menu', quick_actions: 'menu', card_open: 'open',
+      move: 'reorder', section_reorder: 'reorder', export: 'save', share: 'save',
+      cat_section: 'nav_tab', tag_section: 'nav_tab', folder_back: 'tap',
+      topbar_brand: 'tap', audio_toggle: 'tap', overview_stats: 'tap',
+      card_assign_num: 'tap', card_select_chk: 'select_toggle', scroll_jump: 'tap'
     };
-    return fallbacks[eventKey] || 'tap';
+    return fallbacks[k] || 'tap';
   }
 
   function playUiSound(eventKey) {
@@ -784,6 +810,9 @@
       '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.sel-btn.active,.reorder-sort-btn.active,.reorder-pill-btn.active,.subsec-chip.reorder-chip.active,.tax-act-btn.active,.apply-chk-btn.active-opt,.action-list button.active-opt,.action-hub-btn.active-opt,.action-hub-btn.primary,.swap-row.swap-picked,.card-selected,.theme-studio-card.active,.combined-studio-card.active,.sound-studio-card.active{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50) !important;}' +
       '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.subtab-btn.active svg,.sel-btn.active svg,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.tax-act-btn.active svg,.reorder-pill-btn.active svg,.apply-chk-btn.active-opt svg,.action-hub-btn.active-opt svg,.action-hub-btn.primary svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title,.theme-studio-card.active .swap-title,.theme-studio-card.active .dialog-copy,.combined-studio-card.active .swap-title,.combined-studio-card.active .dialog-copy,.sound-studio-card.active .swap-title,.sound-studio-card.active .dialog-copy{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.16) !important;}' +
+      '.trackball-orb.theme-tinted{background:radial-gradient(circle at 34% 30%,rgba(255,255,255,0.44),' + hex + ' 56%,rgba(' + Math.round(r * 0.2) + ',' + Math.round(g * 0.2) + ',' + Math.round(b * 0.2) + ',0.95) 100%) !important;box-shadow:0 8px 24px rgba(0,0,0,0.48),0 0 18px rgba(' + r + ',' + g + ',' + b + ',0.55) !important;}' +
+      '.radial-arc-btn{border-color:' + hex + ' !important;box-shadow:0 6px 18px rgba(0,0,0,0.46),0 0 12px rgba(' + r + ',' + g + ',' + b + ',0.38) !important;}' +
+      '.desktop-cursor svg path{fill:' + hex + ' !important;stroke:' + (isLight ? '#041527' : '#ffffff') + ' !important;}' +
       '.overview-card{border-color:rgba(' + r + ',' + g + ',' + b + ',0.34) !important;}' +
       '.ice-scrollbar{width:' + scrW + 'px !important;opacity:' + scrAlpha + ' !important;}' +
       '.ice-thumb{background:linear-gradient(180deg,rgba(224,242,254,0.92),' + hex + ') !important;}' +
@@ -1295,9 +1324,26 @@
   }
 
   function showToast(msg) {
-    var el = $('#toast'); el.textContent = msg; el.classList.add('show');
+    var el = $('#toast');
+    if (!el) return;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2200);
+    clearTimeout(toastHideTimer);
+    el.textContent = String(msg == null ? '' : msg);
+    el.style.display = 'block';
+    el.style.opacity = '';
+    el.style.visibility = '';
+    void el.offsetWidth;
+    el.classList.add('show');
+    toastTimer = setTimeout(function () {
+      el.classList.remove('show');
+      toastHideTimer = setTimeout(function () {
+        if (!el.classList.contains('show')) {
+          el.style.display = 'none';
+          el.style.opacity = '0';
+          el.style.visibility = 'hidden';
+        }
+      }, 220);
+    }, 2200);
   }
 
   // ---- Notifications (Notes, Articles, Folders, Files, Categories & Tags) ----
@@ -2085,7 +2131,7 @@
       icon: '&#9635;', eyebrow: 'SUBSECTION · ' + esc(secKey.toUpperCase()), title: 'New Subsection',
       body: '<p class="dialog-copy">Keep folders, files, or notes neatly organized inside subsections instead of crowding Root.</p>' +
             '<input class="dialog-input" id="newSubsecName" maxlength="50" placeholder="Subsection name">',
-      actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Create', primary: true, onClick: function () {
+      actions: [{ label: 'Cancel', onClick: function () { closeDialog(); if (onCreated) onCreated(null); } }, { label: 'Create', primary: true, onClick: function () {
         var name = $('#newSubsecName').value.trim();
         if (!name) { showToast('Enter a subsection name.'); return; }
         state.subsections = state.subsections || [];
@@ -2094,14 +2140,14 @@
         state.subsections.push(sub);
         activeSubSections[secKey] = sub.id;
         closeDialog();
-        if (onCreated) onCreated(sub);
+        if (onCreated) { persist('Subsection "' + name + '" created.'); onCreated(sub); }
         else persist('Subsection "' + name + '" created.');
       } }]
     });
     setTimeout(function () { if ($('#newSubsecName')) $('#newSubsecName').focus(); }, 60);
   }
 
-  function openReorderSubsectionsDialog(secKey) {
+  function openReorderSubsectionsDialog(secKey, onDone) {
     var priv = isPrivateActive(), subs = getSubsectionsFor(secKey, priv).slice();
     var sortDir = reorderSortDir['subsec:' + secKey] || 'asc';
     subs.sort(function (a, b) {
@@ -2119,23 +2165,23 @@
     }
     showDialog({
       dialogId: 'reorder-subsec:' + secKey,
-      reopen: function () { openReorderSubsectionsDialog(secKey); },
+      reopen: function () { openReorderSubsectionsDialog(secKey, onDone); },
       icon: '&#8645;', eyebrow: 'SUBSECTIONS', title: 'Reorder / Manage Subsections',
       body: buildReorderToolbarHtml('ss', sortDir) +
             '<p class="dialog-copy">Drag &#8942;&#8942;, type # position, tap two rows to swap, or use Top / ▲ / ▼.</p>' +
             '<div class="trash-folder-list" id="subsecReorderList">' + (rows || '<p class="dialog-copy">No subsections yet.</p>') + '</div>',
-      actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Subsections updated.'); } }]
+      actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Subsections updated.'); if (onDone) onDone(); } }]
     });
     wireDragReorder('#subsecReorderList', '[data-sswap-pick]', function (fromIdx, toIdx) {
       var moved = subs.splice(fromIdx, 1)[0];
       subs.splice(toIdx, 0, moved);
       for (var i = 0; i < subs.length; i++) subs[i].order = i + 1;
       reorderSortDir['subsec:' + secKey] = 'asc';
-      swapPickedId = null; openReorderSubsectionsDialog(secKey);
+      swapPickedId = null; openReorderSubsectionsDialog(secKey, onDone);
     });
     wireReorderToolbar('ss', '#subsecReorderList', '[data-sswap-pick]', function (dir) {
       reorderSortDir['subsec:' + secKey] = dir;
-      openReorderSubsectionsDialog(secKey);
+      openReorderSubsectionsDialog(secKey, onDone);
     }, function (sid, targetPos) {
       var curIdx = -1;
       for (var i = 0; i < subs.length; i++) if (subs[i].id === sid) { curIdx = i; break; }
@@ -2146,7 +2192,7 @@
       for (var j = 0; j < subs.length; j++) subs[j].order = j + 1;
       reorderSortDir['subsec:' + secKey] = 'asc';
       playUiSound('reorder');
-      openReorderSubsectionsDialog(secKey);
+      openReorderSubsectionsDialog(secKey, onDone);
     });
     function swapIds(aId, bId) {
       var a = null, b = null;
@@ -2939,14 +2985,14 @@
     if ($('#secReorderTagBtn')) $('#secReorderTagBtn').onclick = function () { activeDialogTriggerId = this.id; this.classList.add('active'); openReorderSecTaxDialog(scKey, 'tags', priv, rawItems); };
   }
 
-  function openCreateSecTaxDialog(scKey, mode, priv) {
+  function openCreateSecTaxDialog(scKey, mode, priv, onDone) {
     var isCat = mode === 'categories', lbl = isCat ? 'Category' : 'Tag';
     showDialog({
       dialogId: 'create-sectax:' + scKey + ':' + mode,
       icon: isCat ? '&#9635;' : '#', eyebrow: 'SECTION ' + lbl.toUpperCase() + ' (INDEPENDENT)', title: 'New Section ' + lbl,
       body: '<p class="dialog-copy">Scoped strictly to this section — will NOT appear in global ' + (isCat ? 'Categories' : 'Tags') + ' section.</p>' +
             '<input class="dialog-input" id="newSecTaxInp" maxlength="40" placeholder="' + lbl + ' name">',
-      actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Create', primary: true, onClick: function () {
+      actions: [{ label: 'Cancel', onClick: function () { closeDialog(); if (onDone) onDone(); } }, { label: 'Create', primary: true, onClick: function () {
         var name = ($('#newSecTaxInp').value || '').trim();
         if (!name) { showToast('Enter a ' + lbl.toLowerCase() + ' name.'); return; }
         var obj = getSecTaxMetaObj(scKey, mode, name, priv);
@@ -2959,12 +3005,13 @@
         else { flt.tag = name; if (folderId) folderTagFilter = name; }
         closeDialog();
         persist(lbl + ' "' + name + '" added to this section.');
+        if (onDone) onDone();
       } }]
     });
     setTimeout(function () { if ($('#newSecTaxInp')) $('#newSecTaxInp').focus(); }, 60);
   }
 
-  function openReorderSecTaxDialog(scKey, mode, priv, rawItems) {
+  function openReorderSecTaxDialog(scKey, mode, priv, rawItems, onDone) {
     var isCat = mode === 'categories';
     var counts = collectSecTaxCounts(scKey, rawItems, mode, priv);
     var objs = ensureSecTaxNumbers(scKey, mode, counts, priv).slice();
@@ -2983,11 +3030,11 @@
     }
     showDialog({
       dialogId: 'reorder-sectax:' + scKey + ':' + mode,
-      reopen: function () { openReorderSecTaxDialog(scKey, mode, priv, rawItems); },
+      reopen: function () { openReorderSecTaxDialog(scKey, mode, priv, rawItems, onDone); },
       icon: '&#8645;', eyebrow: 'SECTION REORDER', title: 'Reorder ' + (isCat ? 'Categories' : 'Tags'),
       body: buildReorderToolbarHtml('stx', sortDir) +
             '<div class="trash-folder-list" id="secTaxReorderList">' + (rows || '<p class="dialog-copy">Nothing to reorder.</p>') + '</div>',
-      actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Order updated.'); } }]
+      actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Order updated.'); if (onDone) onDone(); } }]
     });
     function swp(aK, bK) {
       var a = null, b = null;
@@ -2998,10 +3045,10 @@
     wireDragReorder('#secTaxReorderList', '[data-stswap-pick]', function (fIdx, tIdx) {
       var mv = objs.splice(fIdx, 1)[0]; objs.splice(tIdx, 0, mv);
       for (var n = 0; n < objs.length; n++) objs[n].assignedNumber = n + 1;
-      reorderSortDir[sortKey] = 'asc'; swapPickedId = null; openReorderSecTaxDialog(scKey, mode, priv, rawItems);
+      reorderSortDir[sortKey] = 'asc'; swapPickedId = null; openReorderSecTaxDialog(scKey, mode, priv, rawItems, onDone);
     });
     wireReorderToolbar('stx', '#secTaxReorderList', '[data-stswap-pick]', function (dir) {
-      reorderSortDir[sortKey] = dir; openReorderSecTaxDialog(scKey, mode, priv, rawItems);
+      reorderSortDir[sortKey] = dir; openReorderSecTaxDialog(scKey, mode, priv, rawItems, onDone);
     }, function (lk, targetPos) {
       var obj = null; for (var i = 0; i < objs.length; i++) if ((objs[i].name || '').toLowerCase() === lk) { obj = objs[i]; break; }
       if (obj) {
@@ -3011,23 +3058,23 @@
         if (holder) holder.assignedNumber = (typeof oldNum === 'number' && oldNum > 0 && oldNum !== desired) ? oldNum : (objs.length + 1);
         reorderSortDir[sortKey] = 'asc'; playUiSound('reorder');
       }
-      openReorderSecTaxDialog(scKey, mode, priv, rawItems);
+      openReorderSecTaxDialog(scKey, mode, priv, rawItems, onDone);
     });
     var picks = $$('[data-stswap-pick]'); for (var p = 0; p < picks.length; p++) picks[p].onclick = function (e) {
       if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
       var k = this.getAttribute('data-stswap-pick');
       swapPickedId = (!swapPickedId ? k : (swapPickedId === k ? null : (swp(swapPickedId, k), null)));
-      openReorderSecTaxDialog(scKey, mode, priv, rawItems);
+      openReorderSecTaxDialog(scKey, mode, priv, rawItems, onDone);
     };
     var ups = $$('[data-stswap-up]'); for (var u = 0; u < ups.length; u++) ups[u].onclick = function (e) {
       e.stopPropagation(); var k = this.getAttribute('data-stswap-up');
       for (var i = 1; i < objs.length; i++) if ((objs[i].name || '').toLowerCase() === k) { swp(k, (objs[i - 1].name || '').toLowerCase()); break; }
-      openReorderSecTaxDialog(scKey, mode, priv, rawItems);
+      openReorderSecTaxDialog(scKey, mode, priv, rawItems, onDone);
     };
     var dns = $$('[data-stswap-dn]'); for (var d = 0; d < dns.length; d++) dns[d].onclick = function (e) {
       e.stopPropagation(); var k = this.getAttribute('data-stswap-dn');
       for (var i = 0; i < objs.length - 1; i++) if ((objs[i].name || '').toLowerCase() === k) { swp(k, (objs[i + 1].name || '').toLowerCase()); break; }
-      openReorderSecTaxDialog(scKey, mode, priv, rawItems);
+      openReorderSecTaxDialog(scKey, mode, priv, rawItems, onDone);
     };
   }
 
@@ -3584,23 +3631,605 @@
     };
   }
 
+  var trackballOpen = false, radialOpen = false;
+  var cursorX = 180, cursorY = 300;
+  var activePluginObj = null, pluginFullscreen = false;
+  var managerQueryMap = { plugins: '', trackballs: '', cursors: '' };
+
+  function syncTrackballUi() {
+    var stage = $('#trackballStage'), orb = $('#trackballOrb'), rad = $('#trackballRadial');
+    var curEl = $('#desktopCursor'), cSvg = $('#desktopCursorSvg'), cImg = $('#desktopCursorImg');
+    var sph = $('#trackballSphere'), tImg = $('#trackballCustomImg'), core = $('#trackballCore');
+    var hh = $('#homeHandleBtn'), eh = $('#editorHandleBtn');
+    if (hh) hh.classList.toggle('active', !!trackballOpen);
+    if (eh) eh.classList.toggle('active', !!trackballOpen);
+    if (!stage || !curEl) return;
+    if (!trackballOpen) {
+      radialOpen = false;
+      stage.classList.add('hidden');
+      if (rad) rad.classList.add('hidden');
+      curEl.classList.add('hidden');
+      return;
+    }
+    var w = window.innerWidth || 360, h = window.innerHeight || 640;
+    cursorX = Math.max(8, Math.min(w - 8, cursorX || Math.round(w * 0.5)));
+    cursorY = Math.max(8, Math.min(h - 8, cursorY || Math.round(h * 0.42)));
+    var tbSz = Math.max(42, Math.min(88, parseInt(state.prefs.trackballSize, 10) || 58));
+    var curSz = Math.max(18, Math.min(48, parseInt(state.prefs.cursorSize, 10) || 26));
+    if (orb) {
+      orb.style.width = tbSz + 'px';
+      orb.style.height = tbSz + 'px';
+      orb.classList.toggle('theme-tinted', state.prefs.trackballThemeColor !== false);
+    }
+    curEl.style.left = cursorX + 'px';
+    curEl.style.top = cursorY + 'px';
+    curEl.style.width = curSz + 'px';
+    curEl.style.height = curSz + 'px';
+
+    var actTb = null, tbs = state.trackballs || [];
+    for (var ti = 0; ti < tbs.length; ti++) if (tbs[ti].id === state.prefs.activeTrackballId) { actTb = tbs[ti]; break; }
+    if (actTb && actTb.path) {
+      var tu = attachmentUrl(actTb);
+      if (tImg) { if (tImg.getAttribute('src') !== tu) tImg.src = tu; tImg.classList.remove('hidden'); }
+      if (sph) sph.classList.add('hidden');
+      if (core) core.classList.add('hidden');
+    } else {
+      if (tImg) tImg.classList.add('hidden');
+      if (sph) sph.classList.remove('hidden');
+      if (core) core.classList.remove('hidden');
+    }
+
+    var actCur = null, curs = state.cursors || [];
+    for (var ci = 0; ci < curs.length; ci++) if (curs[ci].id === state.prefs.activeCursorId) { actCur = curs[ci]; break; }
+    if (actCur && actCur.path) {
+      var cu = attachmentUrl(actCur);
+      if (cImg) { if (cImg.getAttribute('src') !== cu) cImg.src = cu; cImg.classList.remove('hidden'); }
+      if (cSvg) cSvg.classList.add('hidden');
+    } else {
+      if (cImg) cImg.classList.add('hidden');
+      if (cSvg) cSvg.classList.remove('hidden');
+    }
+
+    stage.classList.remove('hidden');
+    curEl.classList.remove('hidden');
+    if (rad) rad.classList.toggle('hidden', !radialOpen);
+  }
+
+  function toggleTrackball(forceVal) {
+    var next = (typeof forceVal === 'boolean') ? forceVal : !trackballOpen;
+    trackballOpen = next;
+    if (next) {
+      var w = window.innerWidth || 360, h = window.innerHeight || 640;
+      if (!cursorX || cursorX < 12 || cursorX > w - 12) cursorX = Math.round(w * 0.5);
+      if (!cursorY || cursorY < 12 || cursorY > h - 12) cursorY = Math.round(h * 0.42);
+      playUiSound('trackball_tap');
+    } else {
+      radialOpen = false;
+      playUiSound('drawer_toggle');
+    }
+    syncTrackballUi();
+  }
+
+  function dispatchSyntheticPointerClick(doc, el, cx, cy) {
+    if (!el) return;
+    try {
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) el.focus();
+      if (doc && doc.defaultView && typeof MouseEvent === 'function') {
+        ['mousedown', 'mouseup', 'click'].forEach(function (tp) {
+          el.dispatchEvent(new MouseEvent(tp, { view: doc.defaultView, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        });
+      }
+      if (typeof el.click === 'function') el.click();
+    } catch (e) {
+      try { if (typeof el.click === 'function') el.click(); } catch (e2) { }
+    }
+  }
+
+  function triggerCursorClickAt(x, y) {
+    var curEl = $('#desktopCursor');
+    if (curEl) {
+      curEl.classList.add('clicking');
+      setTimeout(function () { if (curEl) curEl.classList.remove('clicking'); }, 180);
+      curEl.style.visibility = 'hidden';
+    }
+    var hit = document.elementFromPoint(x, y);
+    if (curEl) curEl.style.visibility = '';
+    if (!hit) return;
+    if (hit.id === 'pluginIframe') {
+      try {
+        var r = hit.getBoundingClientRect(), ix = x - r.left, iy = y - r.top;
+        var pDoc = hit.contentDocument || (hit.contentWindow && hit.contentWindow.document);
+        var pEl = pDoc ? pDoc.elementFromPoint(ix, iy) : null;
+        if (pEl) dispatchSyntheticPointerClick(pDoc, pEl, ix, iy);
+      } catch (e) { }
+      return;
+    }
+    dispatchSyntheticPointerClick(document, hit, x, y);
+  }
+
+  function syncPluginFullscreen() {
+    var scrim = $('#pluginViewerScrim'), hdr = $('.plugin-viewer-hdr'), btn = $('#pluginViewerFullscreenBtn');
+    if (!scrim) return;
+    scrim.classList.toggle('fullscreen', !!pluginFullscreen);
+    if (hdr) hdr.classList.toggle('compact-fs', !!pluginFullscreen);
+    if (btn) {
+      btn.classList.toggle('active', !!pluginFullscreen);
+      btn.setAttribute('title', pluginFullscreen ? 'Exit Fullscreen' : 'Fullscreen');
+    }
+    if (hasNative() && window.NativeNotes.setFullscreen) {
+      window.NativeNotes.setFullscreen(!!(pluginFullscreen || notepadFullscreen || state.prefs.appFullscreen));
+    }
+  }
+
+  function closeHtml5PluginViewer() {
+    var scrim = $('#pluginViewerScrim'), ifr = $('#pluginIframe');
+    if (ifr) ifr.src = 'about:blank';
+    if (scrim) scrim.classList.add('hidden');
+    document.body.classList.remove('plugin-open');
+    activePluginObj = null;
+    pluginFullscreen = false;
+    syncPluginFullscreen();
+    syncTrackballUi();
+  }
+
+  function openHtml5PluginViewer(plg) {
+    if (!plg || !plg.entryUrl) { showToast('Plugin entry file missing.'); return; }
+    closeDialog();
+    activePluginObj = plg;
+    pluginFullscreen = false;
+    if ($('#pluginViewerTitle')) $('#pluginViewerTitle').textContent = plg.name || 'HTML5 Plugin';
+    if ($('#pluginIframe')) $('#pluginIframe').src = plg.entryUrl;
+    if ($('#pluginViewerScrim')) $('#pluginViewerScrim').classList.remove('hidden');
+    document.body.classList.add('plugin-open');
+    syncPluginFullscreen();
+    syncTrackballUi();
+    playUiSound('plugin_open');
+  }
+
+  function ensureAssetNumbers(list) {
+    list = list || [];
+    var used = {}, nextN = 1;
+    for (var i = 0; i < list.length; i++) if (typeof list[i].assignedNumber === 'number' && list[i].assignedNumber > 0) used[list[i].assignedNumber] = true;
+    for (var j = 0; j < list.length; j++) if (typeof list[j].assignedNumber !== 'number' || list[j].assignedNumber <= 0) {
+      while (used[nextN]) nextN++;
+      list[j].assignedNumber = nextN; used[nextN] = true;
+    }
+  }
+
+  function swapAssetNumber(list, item, targetPos) {
+    if (!item || !targetPos || targetPos < 1) return;
+    ensureAssetNumbers(list);
+    var desired = Math.max(1, parseInt(targetPos, 10) || 1), oldNum = item.assignedNumber, holder = null;
+    for (var i = 0; i < list.length; i++) if (list[i] !== item && list[i].assignedNumber === desired) { holder = list[i]; break; }
+    item.assignedNumber = desired;
+    if (holder) holder.assignedNumber = (typeof oldNum === 'number' && oldNum > 0 && oldNum !== desired) ? oldNum : (list.length + 1);
+    playUiSound('reorder');
+  }
+
+  function openQuickPluginsDialog() {
+    state.plugins = state.plugins || [];
+    ensureAssetNumbers(state.plugins);
+    var sorted = state.plugins.slice().sort(function (a, b) { return (a.assignedNumber || 999) - (b.assignedNumber || 999); });
+    var rows = '';
+    for (var i = 0; i < sorted.length; i++) {
+      var p = sorted[i];
+      rows += '<div class="theme-studio-card" style="margin-bottom:6px">' +
+        '<div class="theme-card-head"><div class="swap-row-main"><span class="badge">#' + p.assignedNumber + '</span>' +
+        '<div><div class="swap-title">' + esc(p.name || 'HTML5 Plugin') + '</div>' +
+        '<div class="dialog-copy" style="margin:0">' + esc((p.category ? p.category : 'Game / Plugin') + (p.tags ? (' · #' + p.tags) : '')) + '</div></div></div>' +
+        '<button type="button" class="tax-act-btn primary" data-qplg-run="' + esc(p.id) + '">&#9654; Play</button></div></div>';
+    }
+    var body =
+      '<div class="studio-tabs-3" style="margin-bottom:8px">' +
+        '<button type="button" class="lock-tab-btn" id="qplgAddGameBtn">+ Game (HTML5 / ZIP)</button>' +
+        '<button type="button" class="lock-tab-btn" id="qplgMgrBtn">Plugins Manager</button>' +
+      '</div>' +
+      '<div class="trash-folder-list studio-card-list">' + (rows || '<p class="dialog-copy">No HTML5 games or plugins yet. Tap <b>+ Game</b> to import any offline <b>.html</b>, <b>.htm</b>, or <b>.zip</b> game bundle.</p>') + '</div>';
+    showDialog({
+      dialogId: 'quick-plugins',
+      reopen: openQuickPluginsDialog,
+      icon: '&#9654;', eyebrow: 'TRACKBALL + PLUGINS', title: '+ Plugins & Games', wide: true, body: body,
+      actions: [{ label: 'Close', onClick: closeDialog }]
+    });
+    if ($('#qplgAddGameBtn')) $('#qplgAddGameBtn').onclick = function () {
+      pendingAttachmentKind = 'plugin-html';
+      if (hasNative()) window.NativeNotes.chooseAttachment('plugin-html');
+      else showToast('Native file picker required.');
+    };
+    if ($('#qplgMgrBtn')) $('#qplgMgrBtn').onclick = function () { openTopPanelAssetManager('plugins'); };
+    var runs = $$('[data-qplg-run]'); for (var r = 0; r < runs.length; r++) runs[r].onclick = function () {
+      var id = this.getAttribute('data-qplg-run');
+      for (var k = 0; k < state.plugins.length; k++) if (state.plugins[k].id === id) { openHtml5PluginViewer(state.plugins[k]); return; }
+    };
+  }
+
+  function openReorderAssetListDialog(kind) {
+    var listKey = (kind === 'plugins') ? 'plugins' : (kind === 'cursors' ? 'cursors' : 'trackballs');
+    state[listKey] = state[listKey] || [];
+    ensureAssetNumbers(state[listKey]);
+    var sortKey = 'mgr:' + kind, sortDir = reorderSortDir[sortKey] || 'asc';
+    var list = state[listKey].slice().sort(function (a, b) {
+      return sortDir === 'desc' ? ((b.assignedNumber || 0) - (a.assignedNumber || 0)) : ((a.assignedNumber || 0) - (b.assignedNumber || 0));
+    });
+    var rows = '';
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i], pickedCls = swapPickedId === it.id ? ' swap-picked' : '';
+      rows += '<div class="swap-row' + pickedCls + '" data-mgrswap="' + esc(it.id) + '" data-rsearch="' + esc('#' + it.assignedNumber + ' ' + it.name) + '">' +
+        '<div class="swap-row-main"><span class="drag-grip" data-drag-grip="1">&#8942;&#8942;</span><span class="swap-rank">#' + it.assignedNumber + '</span>' +
+        '<input type="number" min="1" class="reorder-pos-inp" data-rpos-key="' + esc(it.id) + '" value="' + it.assignedNumber + '">' +
+        '<span class="swap-title">' + esc(it.name || 'Item') + '</span></div>' +
+        '<div class="swap-btns"><button type="button" data-mgrup="' + esc(it.id) + '">&#9650;</button><button type="button" data-mgrdn="' + esc(it.id) + '">&#9660;</button></div></div>';
+    }
+    showDialog({
+      dialogId: 'reorder-mgr-' + kind,
+      reopen: function () { openReorderAssetListDialog(kind); },
+      icon: '&#8645;', eyebrow: 'REORDER', title: 'Reorder ' + (kind === 'plugins' ? 'Plugins' : (kind === 'cursors' ? 'Cursors' : 'Trackballs')),
+      body: buildReorderToolbarHtml('mg', sortDir) + '<div class="trash-folder-list" id="mgrReorderList">' + (rows || '<p class="dialog-copy">Nothing to reorder.</p>') + '</div>',
+      actions: [{ label: 'Done', primary: true, onClick: function () { swapPickedId = null; closeDialog(); persist('Order updated.'); openTopPanelAssetManager(kind); } }]
+    });
+    function swp(aId, bId) {
+      var a = null, b = null;
+      for (var k = 0; k < list.length; k++) { if (list[k].id === aId) a = list[k]; if (list[k].id === bId) b = list[k]; }
+      if (!a || !b) return;
+      var t0 = a.assignedNumber; a.assignedNumber = b.assignedNumber; b.assignedNumber = t0;
+    }
+    wireDragReorder('#mgrReorderList', '[data-mgrswap]', function (fIdx, tIdx) {
+      var mv = list.splice(fIdx, 1)[0]; list.splice(tIdx, 0, mv);
+      for (var n = 0; n < list.length; n++) list[n].assignedNumber = n + 1;
+      reorderSortDir[sortKey] = 'asc'; swapPickedId = null; openReorderAssetListDialog(kind);
+    });
+    wireReorderToolbar('mg', '#mgrReorderList', '[data-mgrswap]', function (dir) {
+      reorderSortDir[sortKey] = dir; openReorderAssetListDialog(kind);
+    }, function (id, pos) {
+      for (var n = 0; n < list.length; n++) if (list[n].id === id) { swapAssetNumber(state[listKey], list[n], pos); break; }
+      reorderSortDir[sortKey] = 'asc'; openReorderAssetListDialog(kind);
+    });
+    var pks = $$('[data-mgrswap]'); for (var p = 0; p < pks.length; p++) pks[p].onclick = function (e) {
+      if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
+      var k = this.getAttribute('data-mgrswap');
+      swapPickedId = (!swapPickedId ? k : (swapPickedId === k ? null : (swp(swapPickedId, k), null)));
+      openReorderAssetListDialog(kind);
+    };
+    var ups = $$('[data-mgrup]'); for (var u = 0; u < ups.length; u++) ups[u].onclick = function (e) {
+      e.stopPropagation(); var k = this.getAttribute('data-mgrup');
+      for (var i = 1; i < list.length; i++) if (list[i].id === k) { swp(k, list[i - 1].id); break; }
+      openReorderAssetListDialog(kind);
+    };
+    var dns = $$('[data-mgrdn]'); for (var d = 0; d < dns.length; d++) dns[d].onclick = function (e) {
+      e.stopPropagation(); var k = this.getAttribute('data-mgrdn');
+      for (var i = 0; i < list.length - 1; i++) if (list[i].id === k) { swp(k, list[i + 1].id); break; }
+      openReorderAssetListDialog(kind);
+    };
+  }
+
+  function openTopPanelAssetManager(kind) {
+    var isPlug = (kind === 'plugins'), isCur = (kind === 'cursors');
+    var listKey = isPlug ? 'plugins' : (isCur ? 'cursors' : 'trackballs');
+    var secKey = isPlug ? 'plugins_mgr' : (isCur ? 'cursor_mgr' : 'trackball_mgr');
+    var priv = isPrivateActive();
+    state[listKey] = state[listKey] || [];
+    var allItems = state[listKey];
+    ensureAssetNumbers(allItems);
+
+    var subs = getSubsectionsFor(secKey, priv), actSub = getActiveSubFilter(secKey);
+    var flt = getSecTaxFilter(secKey), ql = String(managerQueryMap[kind] || '').trim().toLowerCase();
+    var subQ = String(activeSubSecSearch || '').trim().toLowerCase();
+
+    var catCounts = collectSecTaxCounts(secKey, allItems, 'categories', priv);
+    var tagCounts = collectSecTaxCounts(secKey, allItems, 'tags', priv);
+    var catObjs = ensureSecTaxNumbers(secKey, 'categories', catCounts, priv);
+    var tagObjs = ensureSecTaxNumbers(secKey, 'tags', tagCounts, priv);
+
+    function filterItems() {
+      var out = [];
+      for (var i = 0; i < allItems.length; i++) {
+        var it = allItems[i];
+        if (actSub === '__root__' && it.subSectionId) continue;
+        if (actSub && actSub !== '__all__' && actSub !== '__root__' && it.subSectionId !== actSub) continue;
+        if (flt.cat && (it.category || '').toLowerCase() !== flt.cat.toLowerCase()) continue;
+        if (flt.tag && splitTags(it.tags || '').map(function (x) { return x.toLowerCase(); }).indexOf(flt.tag.toLowerCase()) < 0) continue;
+        if (ql && ('#' + it.assignedNumber + ' ' + (it.name || '') + ' ' + (it.category || '') + ' ' + (it.tags || '')).toLowerCase().indexOf(ql) < 0) continue;
+        out.push(it);
+      }
+      out.sort(function (a, b) { return (a.assignedNumber || 999) - (b.assignedNumber || 999); });
+      return out;
+    }
+
+    function mkTaxReplica(mode, objs, counts, activeVal, qVal) {
+      var isCat = mode === 'categories', pfx = isCat ? 'mgrCat' : 'mgrTag', lbl = isCat ? 'Category' : 'Tag';
+      var pills = '<button type="button" class="subsec-chip' + (!activeVal ? ' active' : '') + '" data-mgrtax-' + mode + '="">All</button>';
+      for (var i = 0; i < objs.length; i++) {
+        var o = objs[i], on = activeVal && o.name.toLowerCase() === activeVal.toLowerCase();
+        pills += '<button type="button" class="subsec-chip' + (on ? ' active' : '') + '" data-mgrtax-' + mode + '="' + esc(o.name) + '"><b>#' + o.assignedNumber + '</b> ' + (isCat ? '' : '#') + esc(o.name) + ' (' + (counts[o.name] || 0) + ')</button>';
+      }
+      return '<div class="sec-tax-box">' +
+        '<div class="sec-tax-head">' +
+          '<span class="sec-tax-title">' + (isCat ? 'Section Categories' : 'Section Tags') + ' (' + objs.length + ')</span>' +
+          '<div style="display:flex;gap:5px;align-items:center">' +
+            '<button type="button" class="subsec-chip add-chip" id="' + pfx + 'AddBtn">+ ' + lbl + '</button>' +
+            (objs.length > 1 ? ('<button type="button" class="subsec-chip reorder-chip" id="' + pfx + 'ReoBtn">&#8645;</button>') : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="sec-tax-controls">' +
+          '<input class="dialog-input" id="' + pfx + 'SearchInp" placeholder="Search ' + lbl.toLowerCase() + '..." value="' + esc(qVal || '') + '" autocomplete="off">' +
+          '<select class="tax-select" id="' + pfx + 'Sel">' + buildSecTaxOptsHtml(mode, objs, counts, allItems.length, qVal) + '</select>' +
+        '</div>' +
+        '<div class="sec-tax-pills">' + pills + '</div>' +
+      '</div>';
+    }
+
+    var subPillsHtml = '<button type="button" class="subsec-chip' + (actSub === '__root__' ? ' active' : '') + '" data-mgrsub="__root__">Root</button>';
+    for (var s0 = 0; s0 < subs.length; s0++) {
+      var sb = subs[s0], slbl = '#' + (sb.order || (s0 + 1)) + ' ' + sb.name;
+      if (subQ && slbl.toLowerCase().indexOf(subQ) < 0) continue;
+      subPillsHtml += '<button type="button" class="subsec-chip' + (actSub === sb.id ? ' active' : '') + '" data-mgrsub="' + esc(sb.id) + '"><b>#' + (sb.order || (s0 + 1)) + '</b> ' + esc(sb.name) + '</button>';
+    }
+
+    var filtered = filterItems();
+    var topPanelHtml =
+      '<div class="top-edge-body stealth-block" style="max-height:none;margin-bottom:6px;border-radius:14px">' +
+        '<div class="content-heading"><div class="content-heading-left">' +
+          '<h2>' + (isPlug ? 'All Plugins' : (isCur ? 'All Cursors' : 'All Trackballs')) + '</h2>' +
+          '<button type="button" class="subtab-btn reorder-pill-btn" id="mgrReorderBtn" style="margin-left:7px">&#8645; Order</button>' +
+        '</div><span class="result-total" id="mgrResultTotal">' + filtered.length + ' items</span></div>' +
+        '<div class="subsec-quick-row">' +
+          '<input class="dialog-input" id="mgrSubQuickSearch" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
+          '<select class="tax-select" id="mgrSubQuickSel">' + buildSubsecQuickOptionsHtml(secKey, priv, actSub, subQ) + '</select>' +
+        '</div>' +
+        '<div class="subsec-bar-wrap">' +
+          '<div class="subsec-all-pinned"><button type="button" class="subsec-chip' + (actSub === '__all__' ? ' active' : '') + '" data-mgrsub="__all__">All</button></div>' +
+          '<div class="subsec-bar" id="mgrSubBar">' + subPillsHtml + '</div>' +
+          '<div class="subsec-fixed-btns"><button type="button" class="subsec-chip add-chip" id="mgrAddSubBtn">+</button><button type="button" class="subsec-chip reorder-chip" id="mgrReoSubBtn">&#8645;</button></div>' +
+        '</div>' +
+        '<div class="sec-tax-stack">' +
+          mkTaxReplica('categories', catObjs, catCounts, flt.cat, flt.catQ) +
+          mkTaxReplica('tags', tagObjs, tagCounts, flt.tag, flt.tagQ) +
+        '</div>' +
+      '</div>';
+
+    var headerBlock = '';
+    if (!isPlug) {
+      headerBlock += '<div class="studio-tabs-3">' +
+        '<button type="button" class="lock-tab-btn' + (!isCur ? ' active' : '') + '" id="mgrTabTb">Trackballs</button>' +
+        '<button type="button" class="lock-tab-btn' + (isCur ? ' active' : '') + '" id="mgrTabCur">Cursors</button>' +
+      '</div>' +
+      '<div class="stealth-block">' +
+        '<label class="toggle-row" style="margin-bottom:5px;padding:6px 8px"><span>Match Trackball &amp; Cursor to App Theme Color</span><input type="checkbox" id="mgrTbThemeChk"' + (state.prefs.trackballThemeColor !== false ? ' checked' : '') + '></label>' +
+        '<div class="row-2" style="margin-bottom:4px"><div><label class="dialog-label" style="margin:0 0 2px">Trackball Size (<span id="mgrTbSzVal">' + (state.prefs.trackballSize || 58) + 'px</span>)</label><input id="mgrTbSzRng" type="range" min="42" max="88" step="2" value="' + (state.prefs.trackballSize || 58) + '" style="width:100%"></div>' +
+        '<div><label class="dialog-label" style="margin:0 0 2px">Cursor Speed (<span id="mgrTbSpdVal">' + (state.prefs.trackballSensitivity || 2.2) + 'x</span>)</label><input id="mgrTbSpdRng" type="range" min="1.0" max="4.5" step="0.2" value="' + (state.prefs.trackballSensitivity || 2.2) + '" style="width:100%"></div></div>' +
+        '<div><label class="dialog-label" style="margin:0 0 2px">Cursor Size (<span id="mgrCurSzVal">' + (state.prefs.cursorSize || 26) + 'px</span>)</label><input id="mgrCurSzRng" type="range" min="18" max="48" step="2" value="' + (state.prefs.cursorSize || 26) + '" style="width:100%"></div>' +
+      '</div>';
+    }
+    headerBlock += '<div class="stealth-block"><div class="studio-dock-6" style="margin-bottom:6px">' +
+      '<button type="button" class="act5-btn primary" id="mgrPrimaryAddBtn">' + SVG_PLUS + '<span>' + (isPlug ? '+ Game' : (isCur ? '+ Cursor Image' : '+ Trackball Image')) + '</span></button>' +
+      (isPlug ? ('<button type="button" class="act5-btn" id="mgrSecBtn">' + SVG_PLAY + '<span>Quick Play</span></button>') : ('<button type="button" class="act5-btn" id="mgrResetDefBtn">' + SVG_RESTORE + '<span>Use Default</span></button>')) +
+      '<button type="button" class="act5-btn" id="mgrOrderActBtn">' + SVG_EDIT_SM + '<span>Reorder</span></button>' +
+    '</div><input class="dialog-input" id="mgrSearchInp" placeholder="Search ' + (isPlug ? 'plugin / game' : (isCur ? 'cursor' : 'trackball')) + ', #, keyword..." value="' + esc(managerQueryMap[kind] || '') + '"></div>';
+
+    function renderCards() {
+      var list = filterItems(), h = '';
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        var isAct = isPlug ? (activePluginObj && activePluginObj.id === it.id) : ((isCur ? state.prefs.activeCursorId : state.prefs.activeTrackballId) === it.id);
+        var thumbHtml = (!isPlug && it.path) ? ('<img src="' + esc(attachmentUrl(it)) + '" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,0.28);margin-right:6px">') : '';
+        var subNm = it.subSectionId && findSubsectionById(it.subSectionId) ? (' · ' + findSubsectionById(it.subSectionId).name) : '';
+        h += '<div class="theme-studio-card' + (isAct ? ' active' : '') + '">' +
+          '<div class="theme-card-head"><div class="swap-row-main">' + thumbHtml +
+          '<button type="button" class="badge num-btn" data-mgrnum="' + esc(it.id) + '" style="margin-right:6px">#' + it.assignedNumber + '</button>' +
+          '<div><div class="swap-title">' + esc(it.name || 'Item') + '</div>' +
+          '<div class="dialog-copy" style="margin:0">' + esc((it.category || (isPlug ? 'HTML5' : 'Custom')) + (it.tags ? (' · #' + it.tags) : '') + subNm) + '</div></div></div>' +
+          (isPlug ? ('<button type="button" class="tax-act-btn primary" data-mgruse="' + esc(it.id) + '">&#9654; Launch</button>') : renderApplyCheckboxBtn('data-mgruse', it.id, isAct)) + '</div>' +
+          '<div class="theme-card-acts">' +
+            '<button type="button" class="tax-act-btn" data-mgredit="' + esc(it.id) + '">Edit Info</button>' +
+            '<button type="button" class="tax-act-btn danger" data-mgrdel="' + esc(it.id) + '">Delete</button>' +
+          '</div></div>';
+      }
+      return h || '<p class="dialog-copy">No ' + listKey + ' yet. Tap <b>' + (isPlug ? '+ Game' : '+ Image') + '</b> above to import.</p>';
+    }
+
+    var body = '<div class="compact-form">' + headerBlock + topPanelHtml + '<div class="trash-folder-list studio-card-list" id="mgrCardsList">' + renderCards() + '</div></div>';
+    showDialog({
+      dialogId: 'mgr-' + kind,
+      reopen: function () { openTopPanelAssetManager(kind); },
+      icon: isPlug ? '&#9654;' : '&#9881;',
+      eyebrow: isPlug ? 'HTML5 PLUGINS STUDIO' : 'TRACKBALL & CURSOR STUDIO',
+      title: isPlug ? '+ Plugins Manager' : 'Trackball & Cursor Manager',
+      wide: true, body: body,
+      actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
+    });
+
+    function bindMgrCards() {
+      var uBtns = $$('[data-mgruse]'); for (var u = 0; u < uBtns.length; u++) uBtns[u].onclick = function () {
+        var id = this.getAttribute('data-mgruse');
+        for (var k = 0; k < allItems.length; k++) if (allItems[k].id === id) {
+          if (isPlug) { openHtml5PluginViewer(allItems[k]); return; }
+          if (isCur) state.prefs.activeCursorId = id; else state.prefs.activeTrackballId = id;
+          syncTrackballUi(); persist((isCur ? 'Cursor "' : 'Trackball "') + allItems[k].name + '" active.'); openTopPanelAssetManager(kind); return;
+        }
+      };
+      var nBtns = $$('[data-mgrnum]'); for (var n = 0; n < nBtns.length; n++) nBtns[n].onclick = function () {
+        var id = this.getAttribute('data-mgrnum'), ob = null;
+        for (var k = 0; k < allItems.length; k++) if (allItems[k].id === id) { ob = allItems[k]; break; }
+        if (!ob) return;
+        showDialog({
+          icon: '#', eyebrow: 'ASSIGN COUNT', title: 'Item # · ' + ob.name,
+          body: '<input class="dialog-input" id="mgrNumInp" type="number" min="1" value="' + ob.assignedNumber + '">',
+          actions: [{ label: 'Cancel', onClick: function () { openTopPanelAssetManager(kind); } }, { label: 'Swap', primary: true, onClick: function () {
+            var v = parseInt($('#mgrNumInp').value, 10); if (!v || v < 1) return;
+            swapAssetNumber(allItems, ob, v); closeDialog(); persist('Assigned #' + v + '.'); openTopPanelAssetManager(kind);
+          } }]
+        });
+      };
+      var eBtns = $$('[data-mgredit]'); for (var e0 = 0; e0 < eBtns.length; e0++) eBtns[e0].onclick = function () {
+        var id = this.getAttribute('data-mgredit'), ob = null;
+        for (var k = 0; k < allItems.length; k++) if (allItems[k].id === id) { ob = allItems[k]; break; }
+        if (!ob) return;
+        var sOpts = '<option value="">None (Root)</option>';
+        for (var si = 0; si < subs.length; si++) sOpts += '<option value="' + esc(subs[si].id) + '">#' + (subs[si].order || (si + 1)) + ' ' + esc(subs[si].name) + '</option>';
+        showDialog({
+          icon: '&#9998;', eyebrow: 'EDIT DETAILS', title: ob.name || 'Item',
+          body: '<input class="dialog-input" id="mgEdName" value="' + esc(ob.name || '') + '" placeholder="Name">' +
+                '<input class="dialog-input" id="mgEdCat" value="' + esc(ob.category || '') + '" placeholder="Category">' +
+                '<input class="dialog-input" id="mgEdTags" value="' + esc(ob.tags || '') + '" placeholder="Tags (comma separated)">' +
+                '<select class="tax-select" id="mgEdSub">' + sOpts + '</select>',
+          actions: [{ label: 'Cancel', onClick: function () { openTopPanelAssetManager(kind); } }, { label: 'Save', primary: true, onClick: function () {
+            ob.name = ($('#mgEdName').value || '').trim() || ob.name;
+            ob.category = ($('#mgEdCat').value || '').trim();
+            ob.tags = ($('#mgEdTags').value || '').trim();
+            ob.subSectionId = $('#mgEdSub').value || null;
+            ob.updatedAt = now();
+            closeDialog(); persist('Updated "' + ob.name + '".'); openTopPanelAssetManager(kind);
+          } }]
+        });
+        if ($('#mgEdSub')) $('#mgEdSub').value = ob.subSectionId || '';
+      };
+      var dBtns = $$('[data-mgrdel]'); for (var d0 = 0; d0 < dBtns.length; d0++) dBtns[d0].onclick = function () {
+        var id = this.getAttribute('data-mgrdel');
+        if (isPlug && hasNative() && window.NativeNotes.removeHtmlPluginPackage) window.NativeNotes.removeHtmlPluginPackage(id);
+        state[listKey] = allItems.filter(function (x) { return x.id !== id; });
+        if (!isPlug && !isCur && state.prefs.activeTrackballId === id) { state.prefs.activeTrackballId = ''; syncTrackballUi(); }
+        if (isCur && state.prefs.activeCursorId === id) { state.prefs.activeCursorId = ''; syncTrackballUi(); }
+        persist('Removed.'); openTopPanelAssetManager(kind);
+      };
+    }
+    bindMgrCards();
+
+    if ($('#mgrTabTb')) $('#mgrTabTb').onclick = function () { openTopPanelAssetManager('trackballs'); };
+    if ($('#mgrTabCur')) $('#mgrTabCur').onclick = function () { openTopPanelAssetManager('cursors'); };
+    if ($('#mgrTbThemeChk')) $('#mgrTbThemeChk').onchange = function () { state.prefs.trackballThemeColor = !!this.checked; syncTrackballUi(); persist(); };
+    if ($('#mgrTbSzRng')) $('#mgrTbSzRng').oninput = function () { state.prefs.trackballSize = parseInt(this.value, 10) || 58; if ($('#mgrTbSzVal')) $('#mgrTbSzVal').textContent = state.prefs.trackballSize + 'px'; syncTrackballUi(); };
+    if ($('#mgrTbSpdRng')) $('#mgrTbSpdRng').oninput = function () { state.prefs.trackballSensitivity = parseFloat(this.value) || 2.2; if ($('#mgrTbSpdVal')) $('#mgrTbSpdVal').textContent = state.prefs.trackballSensitivity + 'x'; };
+    if ($('#mgrCurSzRng')) $('#mgrCurSzRng').oninput = function () { state.prefs.cursorSize = parseInt(this.value, 10) || 26; if ($('#mgrCurSzVal')) $('#mgrCurSzVal').textContent = state.prefs.cursorSize + 'px'; syncTrackballUi(); };
+    if ($('#mgrResetDefBtn')) $('#mgrResetDefBtn').onclick = function () {
+      if (isCur) state.prefs.activeCursorId = ''; else state.prefs.activeTrackballId = '';
+      syncTrackballUi(); persist('Using default ' + (isCur ? 'cursor.' : 'trackball.')); openTopPanelAssetManager(kind);
+    };
+    if ($('#mgrPrimaryAddBtn')) $('#mgrPrimaryAddBtn').onclick = function () {
+      pendingAttachmentKind = isPlug ? 'plugin-html' : (isCur ? 'cursor-img' : 'trackball-img');
+      if (hasNative()) window.NativeNotes.chooseAttachment(pendingAttachmentKind);
+      else showToast('Native file picker unavailable.');
+    };
+    if ($('#mgrSecBtn')) $('#mgrSecBtn').onclick = openQuickPluginsDialog;
+    if ($('#mgrReorderBtn')) $('#mgrReorderBtn').onclick = function () { openReorderAssetListDialog(kind); };
+    if ($('#mgrOrderActBtn')) $('#mgrOrderActBtn').onclick = function () { openReorderAssetListDialog(kind); };
+    if ($('#mgrSearchInp')) $('#mgrSearchInp').oninput = function () {
+      managerQueryMap[kind] = this.value || '';
+      var l = filterItems();
+      if ($('#mgrResultTotal')) $('#mgrResultTotal').textContent = l.length + ' items';
+      if ($('#mgrCardsList')) { $('#mgrCardsList').innerHTML = renderCards(); bindMgrCards(); }
+    };
+    var subBtns = $$('[data-mgrsub]'); for (var sb0 = 0; sb0 < subBtns.length; sb0++) subBtns[sb0].onclick = function () {
+      activeSubSections[secKey] = this.getAttribute('data-mgrsub') || '__all__'; openTopPanelAssetManager(kind);
+    };
+    if ($('#mgrSubQuickSel')) { $('#mgrSubQuickSel').value = actSub; $('#mgrSubQuickSel').onchange = function () { activeSubSections[secKey] = this.value || '__all__'; openTopPanelAssetManager(kind); }; }
+    if ($('#mgrSubQuickSearch')) $('#mgrSubQuickSearch').oninput = function () { activeSubSecSearch = this.value || ''; openTopPanelAssetManager(kind); };
+    if ($('#mgrAddSubBtn')) $('#mgrAddSubBtn').onclick = function () { openCreateSubsectionDialog(secKey, function () { openTopPanelAssetManager(kind); }); };
+    if ($('#mgrReoSubBtn')) $('#mgrReoSubBtn').onclick = function () { openReorderSubsectionsDialog(secKey, function () { openTopPanelAssetManager(kind); }); };
+    var mcBtns = $$('[data-mgrtax-categories]'); for (var mc = 0; mc < mcBtns.length; mc++) mcBtns[mc].onclick = function () { flt.cat = this.getAttribute('data-mgrtax-categories') || ''; openTopPanelAssetManager(kind); };
+    var mtBtns = $$('[data-mgrtax-tags]'); for (var mt = 0; mt < mtBtns.length; mt++) mtBtns[mt].onclick = function () { flt.tag = this.getAttribute('data-mgrtax-tags') || ''; openTopPanelAssetManager(kind); };
+    if ($('#mgrCatSel')) { $('#mgrCatSel').value = flt.cat || ''; $('#mgrCatSel').onchange = function () { flt.cat = this.value || ''; openTopPanelAssetManager(kind); }; }
+    if ($('#mgrTagSel')) { $('#mgrTagSel').value = flt.tag || ''; $('#mgrTagSel').onchange = function () { flt.tag = this.value || ''; openTopPanelAssetManager(kind); }; }
+    if ($('#mgrCatSearchInp')) $('#mgrCatSearchInp').oninput = function () { flt.catQ = this.value || ''; if ($('#mgrCatSel')) { $('#mgrCatSel').innerHTML = buildSecTaxOptsHtml('categories', catObjs, catCounts, allItems.length, flt.catQ); $('#mgrCatSel').value = flt.cat || ''; } };
+    if ($('#mgrTagSearchInp')) $('#mgrTagSearchInp').oninput = function () { flt.tagQ = this.value || ''; if ($('#mgrTagSel')) { $('#mgrTagSel').innerHTML = buildSecTaxOptsHtml('tags', tagObjs, tagCounts, allItems.length, flt.tagQ); $('#mgrTagSel').value = flt.tag || ''; } };
+    if ($('#mgrCatAddBtn')) $('#mgrCatAddBtn').onclick = function () { openCreateSecTaxDialog(secKey, 'categories', priv, function () { openTopPanelAssetManager(kind); }); };
+    if ($('#mgrTagAddBtn')) $('#mgrTagAddBtn').onclick = function () { openCreateSecTaxDialog(secKey, 'tags', priv, function () { openTopPanelAssetManager(kind); }); };
+    if ($('#mgrCatReoBtn')) $('#mgrCatReoBtn').onclick = function () { openReorderSecTaxDialog(secKey, 'categories', priv, allItems, function () { openTopPanelAssetManager(kind); }); };
+    if ($('#mgrTagReoBtn')) $('#mgrTagReoBtn').onclick = function () { openReorderSecTaxDialog(secKey, 'tags', priv, allItems, function () { openTopPanelAssetManager(kind); }); };
+  }
+
+  function wireTrackballSystem() {
+    var orb = $('#trackballOrb'), core = $('#trackballCore'), pBtn = $('#radialPluginsBtn'), sBtn = $('#radialSettingsBtn');
+    var eBtn = $('#editorHandleBtn'), pvBack = $('#pluginViewerBack'), pvFs = $('#pluginViewerFullscreenBtn');
+    if (eBtn) eBtn.onclick = function (e) { e.preventDefault(); toggleTrackball(); };
+    if (pvBack) pvBack.onclick = closeHtml5PluginViewer;
+    if (pvFs) pvFs.onclick = function () { pluginFullscreen = !pluginFullscreen; syncPluginFullscreen(); playUiSound('plugin_fullscreen'); };
+    if (pBtn) {
+      bindTapAndLongPress(pBtn, function () {
+        radialOpen = false; syncTrackballUi(); playUiSound('radial_item'); openQuickPluginsDialog();
+      }, function () {
+        radialOpen = false; syncTrackballUi(); playUiSound('radial_item'); openTopPanelAssetManager('plugins');
+      });
+    }
+    if (sBtn) sBtn.onclick = function (e) {
+      e.preventDefault(); e.stopPropagation();
+      radialOpen = false; syncTrackballUi(); playUiSound('radial_item'); openTopPanelAssetManager('trackballs');
+    };
+    if (!orb) return;
+
+    var down = false, moved = false, lpFired = false, lpTimer = null;
+    var sx = 0, sy = 0, lx = 0, ly = 0;
+    function ptrXY(e) { return (e.touches && e.touches.length) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : { x: e.clientX || 0, y: e.clientY || 0 }; }
+    function onStart(e) {
+      var p = ptrXY(e);
+      down = true; moved = false; lpFired = false; sx = p.x; sy = p.y; lx = p.x; ly = p.y;
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(function () {
+        if (!down || moved) return;
+        lpFired = true;
+        radialOpen = !radialOpen;
+        syncTrackballUi();
+        playUiSound('trackball_longpress');
+      }, 430);
+    }
+    function onMove(e) {
+      if (!down) return;
+      var p = ptrXY(e), dxT = p.x - sx, dyT = p.y - sy;
+      if (!moved && (dxT * dxT + dyT * dyT) > 36) {
+        moved = true; clearTimeout(lpTimer);
+        if (radialOpen) { radialOpen = false; syncTrackballUi(); }
+        orb.classList.add('rolling');
+      }
+      if (!moved) return;
+      if (e.cancelable) e.preventDefault();
+      var spd = parseFloat(state.prefs.trackballSensitivity) || 2.2;
+      cursorX += (p.x - lx) * spd;
+      cursorY += (p.y - ly) * spd;
+      lx = p.x; ly = p.y;
+      if (core) {
+        var ox = Math.max(-11, Math.min(11, dxT * 0.28)), oy = Math.max(-11, Math.min(11, dyT * 0.28));
+        core.style.transform = 'translate(' + ox + 'px,' + oy + 'px)';
+      }
+      syncTrackballUi();
+    }
+    function onEnd() {
+      down = false; clearTimeout(lpTimer);
+      orb.classList.remove('rolling');
+      if (core) core.style.transform = '';
+    }
+    orb.addEventListener('touchstart', onStart, { passive: false });
+    orb.addEventListener('touchmove', onMove, { passive: false });
+    orb.addEventListener('touchend', onEnd);
+    orb.addEventListener('touchcancel', onEnd);
+    orb.addEventListener('mousedown', onStart);
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onEnd);
+    orb.onclick = function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (moved || lpFired) { moved = false; lpFired = false; return; }
+      if (radialOpen) { radialOpen = false; syncTrackballUi(); playUiSound('trackball_longpress'); return; }
+      playUiSound('trackball_tap');
+      triggerCursorClickAt(cursorX, cursorY);
+    };
+  }
+
   function wireHomeDrawer() {
     var drawerEl = $('#homeDrawer'), handleBtn = $('#homeHandleBtn');
-    if (!drawerEl || !handleBtn) return;
-    var sy = 0, swiped = false;
-    drawerEl.addEventListener('touchstart', function (e) { if (e.touches && e.touches.length) sy = e.touches[0].clientY; swiped = false; });
-    drawerEl.addEventListener('touchmove', function (e) {
-      if (!e.touches || !e.touches.length) return;
-      var dy = e.touches[0].clientY - sy;
-      if (dy < -18) { swiped = true; homeDrawerOpen = true; syncHomeDrawerState(); }
-      else if (dy > 18) { swiped = true; homeDrawerOpen = false; syncHomeDrawerState(); }
-    });
-    handleBtn.onclick = function (e) {
-      e.preventDefault();
-      if (swiped) { swiped = false; return; }
-      homeDrawerOpen = !homeDrawerOpen;
-      syncHomeDrawerState();
-    };
+    if (drawerEl && handleBtn) {
+      var sy = 0, swiped = false;
+      drawerEl.addEventListener('touchstart', function (e) { if (e.touches && e.touches.length) sy = e.touches[0].clientY; swiped = false; });
+      drawerEl.addEventListener('touchmove', function (e) {
+        if (!e.touches || !e.touches.length) return;
+        var dy = e.touches[0].clientY - sy;
+        if (dy < -18) { swiped = true; homeDrawerOpen = true; syncHomeDrawerState(); }
+        else if (dy > 18) { swiped = true; homeDrawerOpen = false; syncHomeDrawerState(); }
+      });
+      handleBtn.onclick = function (e) {
+        e.preventDefault();
+        if (swiped) { swiped = false; return; }
+        toggleTrackball();
+      };
+    }
+    wireTrackballSystem();
   }
 
   function splitTags(raw) {
@@ -4593,9 +5222,9 @@
       ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.9.6']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.9.7']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.9.6</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.9.7</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -7055,18 +7684,59 @@
     spObj.updatedAt = now();
   }
 
+  function normalizeAudioSlot(val, keyHint) {
+    if (!val) return null;
+    if (typeof val === 'string') {
+      var s = val.trim();
+      if (!s) return null;
+      if (s.indexOf('data:') === 0) return { dataUri: s, name: (keyHint || 'sound') + '.mp3', mimeType: 'audio/*' };
+      return { path: s, name: s.split('/').pop() || (keyHint || 'sound'), mimeType: 'audio/*' };
+    }
+    if (typeof val === 'object') {
+      var p = val.path || val.archivePath || val.file || '';
+      var d = val.dataUri || val.base64 || val.uri || val.src || val.url || '';
+      if (!p && d && String(d).indexOf('data:') !== 0) { p = d; d = ''; }
+      if (!p && !d) return null;
+      return {
+        path: String(p || ''),
+        dataUri: String(d || ''),
+        name: String(val.name || (p ? String(p).split('/').pop() : (keyHint || 'Audio'))),
+        mimeType: String(val.mimeType || 'audio/*')
+      };
+    }
+    return null;
+  }
+
   function extractAudioBundleFromImport(obj) {
-    var srcSnd = (obj && obj.sounds && typeof obj.sounds === 'object') ? clone(obj.sounds) : { enabled: true, preset: 'crystal', volume: 70, map: {} };
-    if (!srcSnd.map || typeof srcSnd.map !== 'object') srcSnd.map = {};
+    var rawSnd = (obj && obj.sounds && typeof obj.sounds === 'object') ? obj.sounds : {};
+    var srcSnd = {
+      enabled: rawSnd.enabled !== false,
+      preset: rawSnd.preset || 'crystal',
+      volume: typeof rawSnd.volume === 'number' ? rawSnd.volume : 70,
+      map: {},
+      defaultAudio: normalizeAudioSlot(rawSnd.defaultAudio || (obj && obj.defaultAudio), 'default'),
+      bgAudio: normalizeAudioSlot(rawSnd.bgAudio || (obj && obj.bgAudio), 'bg')
+    };
+    var sources = [rawSnd.map, obj && obj.elementSounds, obj && obj.soundMap, rawSnd];
+    var metaKeys = { enabled: 1, preset: 1, volume: 1, map: 1, defaultAudio: 1, bgAudio: 1, importedVideoMedia: 1 };
+    for (var s = 0; s < sources.length; s++) {
+      var mp = sources[s];
+      if (!mp || typeof mp !== 'object') continue;
+      Object.keys(mp).forEach(function (evKey) {
+        if (s === 3 && metaKeys[evKey]) return;
+        var norm = normalizeAudioSlot(mp[evKey], evKey);
+        if (norm) srcSnd.map[evKey] = norm;
+      });
+    }
     var med = obj && obj.media, ambAud = obj && obj.ambience && obj.ambience.audio;
     if (ambAud && (ambAud.path || ambAud.dataUri)) {
-      if (!srcSnd.bgAudio) srcSnd.bgAudio = clone(ambAud);
-      if (!srcSnd.defaultAudio) srcSnd.defaultAudio = clone(ambAud);
-      if (!srcSnd.map.notify) srcSnd.map.notify = clone(ambAud);
+      if (!srcSnd.bgAudio) srcSnd.bgAudio = normalizeAudioSlot(ambAud, 'ambient');
+      if (!srcSnd.defaultAudio) srcSnd.defaultAudio = clone(srcSnd.bgAudio);
+      if (!srcSnd.map.notify) srcSnd.map.notify = clone(srcSnd.bgAudio);
     }
     if (med && (med.path || med.dataUri)) {
       if (audioMimeOrExt(med)) {
-        if (!srcSnd.defaultAudio) srcSnd.defaultAudio = { path: med.path || '', dataUri: med.dataUri || '', name: med.name || 'Imported Audio', mimeType: med.mimeType || 'audio/*' };
+        if (!srcSnd.defaultAudio) srcSnd.defaultAudio = normalizeAudioSlot(med, 'media');
         if (!srcSnd.bgAudio) srcSnd.bgAudio = clone(srcSnd.defaultAudio);
         if (!srcSnd.map.tap) srcSnd.map.tap = clone(srcSnd.defaultAudio);
       } else if (med.kind === 'video') {
@@ -7135,38 +7805,39 @@
     var med = clone(base.media || (state.prefs && state.prefs.themeMedia) || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 });
     return {
       format: 'unique-select-notes-theme',
-      schemaVersion: 5,
-      appVersion: '2.9.6',
+      schemaVersion: 6,
+      appVersion: '2.9.7',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Unique Select Notes v2.9.6 Visual Theme Map. Covers every visual UI slot, icon, indicator, card, drawer, editor, widget style token & background media. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v2.9.7 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, trackball, desktop cursor, radial menu, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
-          'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, animation & background media',
-          'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, card, slide drawer, dock & dialog',
+          'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, elementAnimations, animation & background media',
+          'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
           'media/': 'Background wallpaper image (.png/.jpg/.webp), .gif, or looping .mp4/.webm'
         },
         baseModes: ['DARK', 'FROST', 'GLASS', 'BW', 'LIGHT'],
         animationPresets: ['none', 'pulse-glow', 'glass-shimmer', 'kinetic-float', 'neon-scan'],
+        animationTargets: 'Supply @keyframes + rules in animation.customCss or theme.css targeting any selector in designMap.locations or designMap.tinyElements',
         mediaKinds: ['none', 'image', 'gif', 'video']
       },
       designMap: {
         locations: {
           appRoot: { selector: 'html, body, #appShell', description: 'Root background, base font color & animation stage ([data-theme-anim])' },
           backgroundMedia: { selector: '#bgMediaLayer, #bgImageEl, #bgVideoEl, #bgMediaScrim, .glass-bg-orb', description: 'Wallpaper image/GIF/video ambience layer and glass caustics' },
-          topBar: { selector: '.topbar, .brand-mark, #brandCustomIconImg, #brandTitleText, #appVersionBadge, #spaceSubtitle, #btnAudioQuickToggle, #btnSpaceExit, #btnHomeFullscreen', description: 'Header logo marks, title/version pill, audio toggle & fullscreen button' },
-          overviewCard: { selector: '.overview-card, #overviewEyebrow, #greetingTitle, #spacePillBtn, #spacePillLabel, .stat-block', description: 'Top stats summary card, Space indicator pill (Standard/Private), Notes/Articles/Drafts/Folders/Files counters' },
-          mainContentArea: { selector: '#contentArea, .content-heading, #folderBack, .result-total', description: 'Section title bar, Folder Back button, Reorder pill (#btnReorderSection) & total item count badge' },
-          subsectionBar: { selector: '.subsec-quick-row, #subsecQuickSearch, #subsecQuickSel, .subsec-bar-wrap, .subsec-chip, #btnAddSubsec, #btnReorderSubsec', description: 'Quick search + select, All/Root/numbered subsection pills, Add (+) & Reorder buttons' },
-          sectionTaxonomy: { selector: '.sec-tax-stack, .sec-tax-box, #secCatSearchInp, #secCatSel, #secAddCatBtn, #secReorderCatBtn, #secTagSearchInp, #secTagSel, #secAddTagBtn, #secReorderTagBtn', description: 'Independent per-section Category & Tag search blocks, dropdowns, pills & reorder controls' },
-          folderWorkspace: { selector: '.folder-open-desc, .folder-subtabs, [data-subtab], .file-ext-bar', description: 'Opened Folder description, All/Folders/Notes/Articles/Files tabs & file extension filter strip' },
-          itemCards: { selector: '.note-card, .folder-card, .card-selected, .card-top, .card-menu, .sel-check, .card-image, .folder-cover, .note-preview, .card-bottom', description: 'Note, Article, Folder & File cards including cover thumbnails, selection ring & 3-dot card action trigger' },
-          badgesAndIndicators: { selector: '.badge.num-btn, .badge.type-badge, .badge.draft, .badge.priv, .badge.pin, .badge.notif, .badge.locked-badge, .chk-box, .chk-box.checked, .seg-cnt', description: 'All status badges, # assigned count pills, Private/Pinned/Notification/Locked badges, Checkbox ticks & slide-menu counters' },
+          topBar: { selector: '.topbar, .brand-lockup, .brand-mark, #brandCustomIconImg, #brandTitleText, #appVersionBadge, #spaceSubtitle, #btnAudioQuickToggle, #btnSpaceExit, #btnHomeFullscreen', description: 'Header logo dots/icon, title/version badge, subtitle, audio pill, exit private pill & fullscreen button' },
+          overviewCard: { selector: '.overview-card, #overviewEyebrow, #greetingTitle, #spacePillBtn, #spacePillLabel, .overview-bottom, .stat-block, #statNotes, #statArticles, #statDrafts, #statFolders, #statFiles, #overviewHint', description: 'Overview card, Space pill, dot indicator, all 5 stat blocks & hint' },
+          topSlidePanel: { selector: '#topDrawer, #topHandleBtn, #topDrawer .edge-grip, #topDrawerBody, .content-heading, #folderBack, #btnReorderSection, .result-total', description: 'Drag-down Top Slide Panel handle/grip, All Notes / active section heading, Reorder button & total badge' },
+          subsectionBar: { selector: '.subsec-quick-row, #subsecQuickSearch, #subsecQuickSel, .subsec-bar-wrap, .subsec-all-pinned .subsec-chip, #subsecBar .subsec-chip, #btnAddSubsec, #btnReorderSubsec', description: 'Quick search + select dropdown, All/Root/numbered subsection pills, + button & Reorder arrows button' },
+          sectionTaxonomy: { selector: '.sec-tax-stack, .sec-tax-box, .sec-tax-head, #secCatSearchInp, #secCatSel, #secAddCatBtn, #secReorderCatBtn, [data-sectax-categories], #secTagSearchInp, #secTagSel, #secAddTagBtn, #secReorderTagBtn, [data-sectax-tags]', description: 'Independent Section Categories & Section Tags boxes, inputs, dropdowns, + buttons, reorder buttons & scrollable pills' },
+          folderAndFileWorkspace: { selector: '.folder-open-desc, .folder-subtabs, [data-subtab], [data-pintab], [data-ftype], .file-ext-bar, #fileExtSearchInp, [data-fext], .pinned-group-head', description: 'Opened Folder description, Folders/Notes/Articles/Files tabs, Pinned sub-tabs, File Type tabs & File extension search/filter chips' },
+          itemCardsAndIndicators: { selector: '.note-card, .folder-card, .card-selected, .card-top, .card-badges, .badge.num-btn, .badge.type-badge, .badge.draft, .badge.priv, .badge.pin, .badge.notif, .badge.locked-badge, .badge.origin-badge, .card-menu, .sel-check, .card-image, .folder-cover, .card-bottom', description: 'All item cards plus EVERY tiny badge/indicator (# assign pill, Draft, Type, Locked, Private, Pin, Notification Bell, Origin badge, 3-dot card menu, Selection check)' },
           bottomActionDock: { selector: '#bottomDock, #bottomActions, #btnAddNote, #btnAddArticle, #btnAddFolder, #btnAddFile, #btnAddImport, .act5-btn', description: '5 balanced primary bottom buttons (+ Note, + Article, + Folder, + File, + Import)' },
-          selectionActionBar: { selector: '#selectActions, #selAllBtn, #selMoveBtn, #selExportBtn, #selActionsBtn, #selDeleteBtn, #selCancelBtn, .sel-btn', description: 'Multi/Single selection action bar (All, Move, Export, Actions, Delete, Done)' },
-          bottomSlideDesk: { selector: '#homeDrawer, #homeHandleBtn, #homeDrawerBody, .search-full, #universalSearchBtn, #searchInput, #searchScopeSel, #filterRow .filter-chip, .segmented .segment, #homeIconStrip .strip-icon-btn', description: 'Collapsible drawer handle, Full Search bar + Globe toggle + Scope selector, Filter chips (All/Drafts/Hidden/Archive/Trash), Section grid & Utility grid' },
-          notepadEditor: { selector: '#editorScrim, .editor-panel, .editor-header, #editorCancel, .ed-hdr-icon, #noteTitle, #editorDesc, .editor-top-meta, #noteContent, #noteHtmlSource, #textFloatBar, .format-bar, .editor-tools-dock', description: 'Notepad full editor: header controls, title/description, meta inputs, rich text / HTML source & formatting toolbar' },
-          scrollbar: { selector: '.ice-scrollbar, .ice-scrollbar-bar, .ice-thumb, .scroll-jump-btn', description: 'Custom edge scrollbar rail, thumb and Quick Top/Bottom jump icons' },
-          dialogsAndStudios: { selector: '.dialog-card, .stealth-block, .split-org-block, .theme-studio-card, .combined-studio-card, .sound-studio-card, .studio-tabs-3, .studio-tax-split, .studio-dock-6, .tax-act-btn, .apply-chk-btn, .action-hub-btn, .swap-row, .toggle-row, .lock-tile', description: 'Modals, Visual/Combined/Sounds Studios, Reorder rows, Move/Org cards, Locks grid & Settings tiles' }
+          selectionActionBar: { selector: '#selectActions, #selAllBtn, #selMoveBtn, #selExportBtn, #selActionsBtn, #selDeleteBtn, #selCancelBtn, .sel-btn', description: 'Selection action bar (All, Move, Export, Actions, Delete, Done)' },
+          bottomSlideDesk: { selector: '#homeDrawer, #homeHandleBtn, #homeDrawer .edge-grip, #homeDrawerBody, .search-full, #universalSearchBtn, #searchInput, #clearSearch, #searchScopeSel, #searchDoneBtn, #filterRow .filter-chip, #filterRow .filter-chip b, .segmented .segment, .seg-cnt, #homeIconStrip .strip-icon-btn', description: 'Collapsible handle (tap: Trackball, swipe: Desk), Search bar + Globe + Scope, Filter chips + counters, Section grid + corner .seg-cnt counters & Utility tools' },
+          notepadEditor: { selector: '#editorScrim, .editor-panel, .editor-header, #editorCancel, #editorKindLabel, #editorCount, #editorHeading, #editorFullscreenBtn, #exportCurrentBtn, #shareCurrent, #noteTitle, #editorDesc, #editorFolderBtn, #editorAssignNum, #editorCategory, #editorTags, #editorFeatureBar, #noteContent, #noteHtmlSource, #textFloatBar, #editorFormatBar .fmt-icon-btn, #editorBottomActions .ed-icon-pill, #saveNote, #editorDrawer, #editorHandleBtn', description: 'Notepad full editor: top bar, counters, metadata, rich editor/HTML, selection float bar, every format icon button, bottom tool icons, Check save button & persistent bottom slide handle' },
+          trackballCursorPlugins: { selector: '#trackballStage, #trackballOrb, .trackball-ring, .trackball-sphere, .trackball-core, .trackball-custom-img, #trackballRadial, #radialPluginsBtn, #radialSettingsBtn, #desktopCursor, #pluginViewerScrim, .plugin-viewer-header, #pluginViewerBack, #pluginViewerFullscreenBtn, #pluginIframe', description: 'Trackball orb/sphere/ring/custom image, Curved Radial Menu (+ Plugins & + Settings), Floating Desktop Cursor & HTML5 Plugin Fullscreen Viewer' },
+          scrollbar: { selector: '.ice-scroll-rail, .ice-jump-btn, .ice-scrollbar, .ice-thumb, .ice-scroll-pill', description: 'Top/Bottom jump icon buttons, custom scrollbar rail, thumb & scroll index pill' },
+          dialogsAndStudios: { selector: '#dialogScrim, .dialog-card, #dialogBackBtn, #dialogCloseX, .stealth-block, .split-org-block, .studio-tabs-3, .studio-tax-split, .studio-tax-block, .theme-studio-card, .combined-studio-card, .sound-studio-card, .studio-dock-6, .tax-act-btn, .apply-chk-btn, .chk-box, .action-hub-btn, .swap-row, .toggle-row, .lock-tile, #toast', description: 'Dialogs, Back/Close buttons, 3 Studios, Cards, Schedule buttons, Checkbox ticks, Action hubs, Reorder rows, Toggles, Lock tiles & Toasts' }
         },
         iconSlots: {
           note: 'Bottom + Note & card Note type badge (#btnAddNote svg)',
@@ -7175,19 +7846,21 @@
           file: 'Bottom + File & File attachment badge (#btnAddFile svg)',
           import: 'Bottom + Import button (#btnAddImport svg)',
           globe: 'Global search toggle inside Search bar (#universalSearchBtn svg)',
-          fullscreen: 'Topbar & Notepad Fullscreen buttons (#btnHomeFullscreen svg, #editorFullscreenBtn svg)',
-          lock: 'Tools Desk Lock & card Locked badge (#btnLockNow svg)',
-          refresh: 'Tools Desk Refresh icon (#btnRefresh svg)',
+          fullscreen: 'Topbar, Notepad & Plugin Viewer Fullscreen buttons (#btnHomeFullscreen svg, #editorFullscreenBtn svg, #pluginViewerFullscreenBtn svg)',
+          lock: 'Tools Desk Lock, Editor Lock & Locked badge (#btnLockNow svg)',
+          refresh: 'Tools Desk & Editor Refresh icon (#btnRefresh svg, #editorRefreshBtn svg)',
           actions: 'Tools Desk Actions 3-dot icon (#btnQuickActions svg)',
           filter: 'Tools Desk Filter icon (#sortButton svg)',
           categories: 'Tools Desk Categories icon (#btnCatSection svg)',
-          tags: 'Tools Desk Tags icon (#btnTagSection svg)'
+          tags: 'Tools Desk Tags icon (#btnTagSection svg)',
+          plugins: 'Curved Radial + Plugins button (#radialPluginsBtn svg)',
+          settings: 'Curved Radial + Settings button (#radialSettingsBtn svg)'
         }
       },
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 2.9.6 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 2.9.7 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -7227,10 +7900,11 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis._documentation.guide = 'Unique Select Notes v2.9.6 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/media + all 27 element sound mappings & ambient audio.';
-    vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to any of all 27 UI_SOUND_EVENTS + bgAudio';
+    vis.appVersion = '2.9.7';
+    vis._documentation.guide = 'Unique Select Notes v2.9.7 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL 73 tiny element sound mappings & ambient audio.';
+    vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL 73 UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
-    vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return ev[0]; });
+    vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
     vis.sounds = snd;
     return vis;
   }
@@ -7337,6 +8011,7 @@
       if (tags) ensureTaxInStore('tags', tags);
 
       var extractedSnd = extractAudioBundleFromImport(obj);
+      var hasImportedAudio = !!(extractedSnd && (Object.keys(extractedSnd.map || {}).length || extractedSnd.defaultAudio || extractedSnd.bgAudio || (obj.sounds && typeof obj.sounds === 'object')));
       if (mode === 'sounds' || (!looksLikeTheme && mode !== 'combined')) {
         var targetSndSub = (activeSoundSub && activeSoundSub !== '__all__' && activeSoundSub !== '__root__') ? activeSoundSub : null;
         var spDirect = upsertSoundPackFromSource(obj.name || 'Imported UI Sound', cat, tags, targetSndSub, extractedSnd, 'sound-import');
@@ -7347,15 +8022,43 @@
         return true;
       }
 
-      if (mode === 'combined' || obj.format === 'unique-select-notes-combined') {
-        var targetCmbSub = (activeCombinedSub && activeCombinedSub !== '__all__' && activeCombinedSub !== '__root__') ? activeCombinedSub : null;
-        var spSyncCmb = extractedSnd ? upsertSoundPackFromSource((obj.name || 'Combined') + ' Sounds', cat, tags, null, extractedSnd, 'combined-import') : null;
-        var cmb = {
-          id: 'cmb_' + uid(),
-          name: String(obj.name || 'Imported Combined Pack').slice(0, 50),
+      if (mode === 'combined' || obj.format === 'unique-select-notes-combined' || hasImportedAudio) {
+        var syncedSnd = hasImportedAudio ? upsertSoundPackFromSource((obj.name || 'Theme') + ' Sounds', cat, tags, null, extractedSnd, (mode === 'combined' || obj.format === 'unique-select-notes-combined') ? 'combined-import' : 'theme-import') : null;
+        if (syncedSnd) state.prefs.activeSoundPackId = syncedSnd.id;
+        if (mode === 'combined' || obj.format === 'unique-select-notes-combined') {
+          var targetCmbSub = (activeCombinedSub && activeCombinedSub !== '__all__' && activeCombinedSub !== '__root__') ? activeCombinedSub : null;
+          var cmb = {
+            id: 'cmb_' + uid(),
+            name: String(obj.name || 'Imported Combined Pack').slice(0, 50),
+            author: String(obj.author || 'Imported').slice(0, 40),
+            description: String(obj.description || '').slice(0, 120),
+            category: cat, tags: tags, subSectionId: targetCmbSub,
+            baseMode: (/^(DARK|FROST|GLASS|BW|LIGHT)$/.test(obj.baseMode) ? obj.baseMode : 'DARK'),
+            accentHex: validHex(obj.accentHex) || DEFAULT_HEX,
+            themeOpacity: Math.max(20, Math.min(100, parseInt(obj.themeOpacity || 82, 10) || 82)),
+            scrollWidth: Math.max(3, Math.min(12, parseInt(obj.scrollWidth || 5, 10) || 5)),
+            scrollOpacity: Math.max(20, Math.min(100, parseInt(obj.scrollOpacity || 55, 10) || 55)),
+            animation: obj.animation || { preset: 'none', speedSec: 4, customCss: '' },
+            media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
+            tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
+            sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
+            soundPackId: syncedSnd ? syncedSnd.id : '',
+            appVersion: obj.appVersion || '2.9.7', assignedNumber: null, createdAt: now(), updatedAt: now()
+          };
+          state.combinedThemes = state.combinedThemes || [];
+          ensureCombinedNumbers();
+          cmb.assignedNumber = state.combinedThemes.length + 1;
+          state.combinedThemes.unshift(cmb);
+          applyCombinedPackObj(cmb);
+          return true;
+        }
+        var targetSubWithSnd = (activeThemeSub && activeThemeSub !== '__all__' && activeThemeSub !== '__root__') ? activeThemeSub : null;
+        var thWithSnd = {
+          id: 'th_' + uid(),
+          name: String(obj.name || 'Imported Theme').slice(0, 50),
           author: String(obj.author || 'Imported').slice(0, 40),
           description: String(obj.description || '').slice(0, 120),
-          category: cat, tags: tags, subSectionId: targetCmbSub,
+          category: cat, tags: tags, subSectionId: targetSubWithSnd,
           baseMode: (/^(DARK|FROST|GLASS|BW|LIGHT)$/.test(obj.baseMode) ? obj.baseMode : 'DARK'),
           accentHex: validHex(obj.accentHex) || DEFAULT_HEX,
           themeOpacity: Math.max(20, Math.min(100, parseInt(obj.themeOpacity || 82, 10) || 82)),
@@ -7364,15 +8067,14 @@
           animation: obj.animation || { preset: 'none', speedSec: 4, customCss: '' },
           media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
           tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
-          sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
-          soundPackId: spSyncCmb ? spSyncCmb.id : '',
-          appVersion: obj.appVersion || '2.9.6', assignedNumber: null, createdAt: now(), updatedAt: now()
+          sounds: extractedSnd, soundPackId: syncedSnd ? syncedSnd.id : '',
+          appVersion: obj.appVersion || '2.9.7', assignedNumber: null, createdAt: now(), updatedAt: now()
         };
-        state.combinedThemes = state.combinedThemes || [];
-        ensureCombinedNumbers();
-        cmb.assignedNumber = state.combinedThemes.length + 1;
-        state.combinedThemes.unshift(cmb);
-        applyCombinedPackObj(cmb);
+        state.themes = state.themes || [];
+        ensureThemeNumbers();
+        thWithSnd.assignedNumber = state.themes.length + 1;
+        state.themes.unshift(thWithSnd);
+        applyThemePackObj(thWithSnd);
         return true;
       }
 
@@ -7397,7 +8099,7 @@
         animation: obj.animation || { preset: 'none', speedSec: 4, customCss: '' },
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
-        appVersion: obj.appVersion || '2.9.6', assignedNumber: null, createdAt: now(), updatedAt: now()
+        appVersion: obj.appVersion || '2.9.7', assignedNumber: null, createdAt: now(), updatedAt: now()
       };
       state.themes = state.themes || [];
       ensureThemeNumbers();
@@ -7411,17 +8113,49 @@
   }
 
   var UI_SOUND_EVENTS = [
-    ['tap', 'Tap / General Click'], ['open', 'Open Item'], ['save', 'Save / Persist'],
+    ['tap', 'Tap / General Click'], ['open', 'Open Item / File'], ['save', 'Save / Persist'],
     ['delete', 'Delete / Trash'], ['lock', 'Lock Engaged'], ['unlock', 'Unlocked'],
-    ['reorder', 'Reorder / Drop'], ['error', 'Error / Blocked'], ['notify', 'Alert / Timer'],
-    ['nav_tab', 'Section / Navigation Tab'], ['drawer_toggle', 'Slide Panel Handle'],
-    ['space_switch', 'Standard / Private Switch'], ['fullscreen_toggle', 'Fullscreen Toggle'],
-    ['add_note', '+ Note Action'], ['add_article', '+ Article Action'],
-    ['add_folder', '+ Folder Action'], ['add_file', '+ File Action'], ['add_import', '+ Import Action'],
-    ['select_toggle', 'Select Mode Toggle'], ['filter', 'Filter / Sort Action'],
-    ['search', 'Search Activation'], ['menu', 'Item Actions Menu'],
-    ['move', 'Move / Copy Item'], ['export', 'Export / Backup'], ['share', 'Share Item'],
-    ['editor_format', 'Notepad Text Format'], ['editor_html', 'Notepad HTML Toggle']
+    ['reorder', 'Reorder / Swap / Drop'], ['error', 'Error / Blocked'], ['notify', 'Alert / Timer / Reminder'],
+    ['topbar_brand', 'Topbar App Brand Mark'], ['audio_toggle', 'Topbar Ambience Audio Pill'],
+    ['space_exit', 'Topbar Private Exit Pill'], ['fullscreen_toggle', 'Home Fullscreen Icon'],
+    ['space_pill', 'Overview Standard/Private Pill'], ['overview_stats', 'Overview Stat Blocks'],
+    ['top_drawer_toggle', 'Top Slide Panel Handle'], ['folder_back', 'Folder Back Arrow Button'],
+    ['section_reorder', 'Section Reorder Pill'],
+    ['subsec_chip', 'Subsection Chip Pick'], ['subsec_add', 'Subsection + Add Button'],
+    ['subsec_reorder', 'Subsection Reorder Button'], ['subsec_search', 'Subsection Quick Search / Dropdown'],
+    ['sec_cat_chip', 'Section Category Pill'], ['sec_cat_add', 'Section + Category Button'], ['sec_cat_reorder', 'Section Category Reorder'],
+    ['sec_tag_chip', 'Section Tag Pill'], ['sec_tag_add', 'Section + Tag Button'], ['sec_tag_reorder', 'Section Tag Reorder'],
+    ['card_open', 'Card Body Tap'], ['card_menu', 'Card 3-Dot Menu Icon'], ['card_assign_num', 'Card # Count Pill'],
+    ['card_select_chk', 'Card Selection Checkbox'],
+    ['badge_pin', 'Pin Indicator Icon'], ['badge_notif', 'Notification Bell Badge'],
+    ['badge_lock', 'Locked Item Badge'], ['badge_priv', 'Private Space Badge'],
+    ['badge_draft', 'Draft Badge'], ['badge_type', 'Type / Extension / Origin Badge'],
+    ['add_note', 'Bottom Dock + Note'], ['add_article', 'Bottom Dock + Article'],
+    ['add_folder', 'Bottom Dock + Folder'], ['add_file', 'Bottom Dock + File'], ['add_import', 'Bottom Dock + Import'],
+    ['sel_all', 'Select Bar All'], ['sel_move', 'Select Bar Move'], ['sel_export', 'Select Bar Export'],
+    ['sel_actions', 'Select Bar Actions'], ['sel_delete', 'Select Bar Delete'], ['sel_done', 'Select Bar Done'],
+    ['select_toggle', 'Select Mode Toggle'], ['drawer_toggle', 'Bottom Slide Panel Handle'],
+    ['filter', 'Filter Chips (All/Drafts/Hidden/Archive/Trash)'], ['search', 'Search Bar Input / Clear / Done'],
+    ['search_global', 'Search Global Globe Button'], ['search_scope', 'Search Scope Dropdown'],
+    ['nav_tab', 'Section Tabs (Notes/Articles/Pinned/Folders/Files/Settings)'],
+    ['cat_section', 'Slide Desk Categories Tool'], ['tag_section', 'Slide Desk Tags Tool'],
+    ['sort_filter', 'Slide Desk Filter Tool'], ['refresh', 'Slide Desk Refresh Icon'], ['quick_actions', 'Slide Desk Actions Tool'],
+    ['menu', 'Action Hub Option Button'], ['move', 'Move / Folder Transfer'], ['export', 'Export / Backup Action'], ['share', 'Share Action'],
+    ['ed_back', 'Notepad Back Button'], ['ed_fullscreen', 'Notepad Fullscreen Icon'],
+    ['ed_export', 'Notepad Export Icon'], ['ed_share', 'Notepad Share Icon'],
+    ['ed_folder_pick', 'Notepad Folder Picker'],
+    ['ed_camera', 'Notepad Camera Icon'], ['ed_image', 'Notepad Image Icon'], ['ed_video', 'Notepad Video Icon'], ['ed_file', 'Notepad File Icon'],
+    ['editor_format', 'Notepad Text Style (B/I/U/S/H/List)'], ['ed_link', 'Notepad Hyperlink Icon'],
+    ['ed_paste_mode', 'Notepad Paste Rich/Plain Button'], ['editor_html', 'Notepad <> HTML Toggle'],
+    ['ed_space', 'Notepad Space Icon'], ['ed_pin', 'Notepad Pin Icon'], ['ed_timer', 'Notepad Timer Icon'],
+    ['ed_ambience', 'Notepad Ambience Icon'], ['ed_cover', 'Notepad Cover Icon'], ['ed_refresh', 'Notepad Refresh Icon'],
+    ['ed_lock', 'Notepad Lock Icon'], ['ed_more', 'Notepad More (...) Icon'], ['ed_save', 'Notepad Save Check Button'],
+    ['dialog_back', 'Dialog Back Arrow'], ['dialog_close', 'Dialog Close X'],
+    ['dialog_confirm', 'Dialog Confirm / Primary'], ['dialog_cancel', 'Dialog Cancel Button'],
+    ['scroll_jump', 'Scrollbar Top/Bottom Jump Icon'],
+    ['trackball_tap', 'Trackball Cursor Click'], ['trackball_longpress', 'Trackball Long-Press Curved Menu'],
+    ['radial_item', 'Curved Radial (+ Plugins / + Settings)'],
+    ['plugin_open', 'Launch HTML5 Plugin / Game'], ['plugin_fullscreen', 'Plugin Viewer Fullscreen Icon']
   ];
 
   function buildStudioFilterMeta(list, secKey, subFilterVal, catQuery, tagQuery) {
@@ -7504,14 +8238,14 @@
     };
     return {
       format: 'unique-select-notes-soundpack',
-      schemaVersion: 3,
-      appVersion: '2.9.6',
+      schemaVersion: 4,
+      appVersion: '2.9.7',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'UI Sounds Library & Studio Package Map for Unique Select Notes v2.9.6. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of the 27 UI element sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v2.9.7. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
-          'sounds/': 'Optional audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
+          'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
         },
         soundPresets: ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'],
         soundEvents: UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; })
@@ -7523,6 +8257,92 @@
       subSection: base.subSection || '',
       sounds: sndBlock
     };
+  }
+
+  function formatPackScheduleBadge(pack) {
+    var sc = pack && pack.schedule;
+    if (!sc || !sc.mode || sc.mode === 'off') return '';
+    if (sc.mode === 'daily') return ' · Auto Daily ' + (sc.time || '08:00');
+    if (sc.mode === 'once') return ' · Auto ' + (sc.date || '') + ' ' + (sc.time || '');
+    return '';
+  }
+
+  function openStudioScheduleDialog(kind, pack, onDone) {
+    if (!pack) return;
+    var sc = pack.schedule || { mode: 'off', date: todayDateKey(), time: '08:00', lastFiredKey: '' };
+    var body =
+      '<p class="dialog-copy">Automatically activate <b>' + esc(pack.name || 'Pack') + '</b> at a specific Date &amp; Time or Daily Schedule.</p>' +
+      '<label class="dialog-label">Schedule Mode</label>' +
+      '<select class="dialog-select" id="packSchedMode"><option value="off">Off (Manual Only)</option><option value="once">Specific Date &amp; Time</option><option value="daily">Daily at Time</option></select>' +
+      '<div class="row-2" id="packSchedDateRow">' +
+        '<div id="packSchedDateWrap"><label class="dialog-label">Date</label><input class="dialog-input" id="packSchedDate" type="date" value="' + esc(sc.date || todayDateKey()) + '"></div>' +
+        '<div><label class="dialog-label">Time (HH:MM)</label><input class="dialog-input" id="packSchedTime" type="time" value="' + esc(sc.time || '08:00') + '"></div>' +
+      '</div>';
+    showDialog({
+      dialogId: 'pack-sched:' + kind + ':' + pack.id,
+      icon: '&#9200;', eyebrow: 'AUTO ACTIVATE SCHEDULE', title: 'Schedule · ' + (pack.name || 'Pack'), body: body,
+      actions: [
+        { label: 'Cancel', onClick: function () { closeDialog(); if (onDone) onDone(); } },
+        { label: 'Save Schedule', primary: true, onClick: function () {
+          var m = $('#packSchedMode').value || 'off';
+          var d = ($('#packSchedDate') ? $('#packSchedDate').value : '') || todayDateKey();
+          var tVal = ($('#packSchedTime') ? $('#packSchedTime').value : '') || '08:00';
+          pack.schedule = { mode: m, date: d, time: tVal, lastFiredKey: '' };
+          pack.updatedAt = now();
+          closeDialog();
+          persist(m === 'off' ? 'Schedule cleared.' : ('Scheduled ' + (m === 'daily' ? ('daily at ' + tVal) : (d + ' ' + tVal)) + '.'));
+          if (onDone) onDone();
+        } }
+      ]
+    });
+    function syncSchedVis() {
+      var v = $('#packSchedMode').value;
+      if ($('#packSchedDateRow')) $('#packSchedDateRow').classList.toggle('hidden', v === 'off');
+      if ($('#packSchedDateWrap')) $('#packSchedDateWrap').classList.toggle('hidden', v !== 'once');
+    }
+    $('#packSchedMode').value = sc.mode || 'off';
+    syncSchedVis();
+    $('#packSchedMode').onchange = syncSchedVis;
+  }
+
+  function padTwoDigits(n) { return n < 10 ? ('0' + n) : String(n); }
+
+  function checkThemeSchedules() {
+    var dObj = new Date();
+    var yyyy = dObj.getFullYear(), mm = padTwoDigits(dObj.getMonth() + 1), dd = padTwoDigits(dObj.getDate());
+    var todayStr = yyyy + '-' + mm + '-' + dd;
+    var hh = padTwoDigits(dObj.getHours()), mi = padTwoDigits(dObj.getMinutes());
+    var curHm = hh + ':' + mi;
+
+    function scan(list, applyFn) {
+      if (!list || !list.length) return;
+      for (var i = 0; i < list.length; i++) {
+        var pk = list[i], sc = pk && pk.schedule;
+        if (!sc || !sc.mode || sc.mode === 'off') continue;
+        var tTarget = sc.time || '00:00';
+        if (sc.mode === 'once') {
+          var targetKey = (sc.date || '') + 'T' + tTarget;
+          if (!sc.date || sc.date > todayStr) continue;
+          if (sc.date === todayStr && curHm < tTarget) continue;
+          if (sc.lastFiredKey === targetKey) continue;
+          sc.lastFiredKey = targetKey;
+          sc.mode = 'off';
+          applyFn(pk);
+          return;
+        }
+        if (sc.mode === 'daily') {
+          var dayKey = todayStr + '@' + tTarget;
+          if (curHm === tTarget && sc.lastFiredKey !== dayKey) {
+            sc.lastFiredKey = dayKey;
+            applyFn(pk);
+            return;
+          }
+        }
+      }
+    }
+    scan(state.combinedThemes, function (cb) { applyCombinedPackObj(cb); });
+    scan(state.themes, function (th) { applyThemePackObj(th); });
+    scan(state.soundPacks, function (sp) { applySoundPackObj(sp, false); });
   }
 
   function openSoundPackEditorDialog(spObj) {
@@ -7538,14 +8358,18 @@
     for (var si = 0; si < subs.length; si++) subOpts += '<option value="' + esc(subs[si].id) + '">#' + (subs[si].order || (si + 1)) + ' ' + esc(subs[si].name) + '</option>';
 
     spObj.map = spObj.map || {};
-    var mapRows = '';
-    for (var i = 0; i < UI_SOUND_EVENTS.length; i++) {
-      var k = UI_SOUND_EVENTS[i][0], lbl = UI_SOUND_EVENTS[i][1], cur = spObj.map[k];
-      mapRows += '<div class="swap-row"><div class="swap-row-main"><span class="swap-title">' + esc(lbl) +
-        (cur && cur.name ? (' <b style="opacity:0.8">(' + esc(cur.name) + ')</b>') : ' (Synth Preset)') + '</span></div>' +
-        '<div class="swap-btns"><button type="button" data-spev-test="' + k + '">&#9654;</button>' +
-        '<button type="button" data-spev-pick="' + k + '">File</button>' +
-        (cur ? '<button type="button" class="danger" data-spev-clr="' + k + '">&times;</button>' : '') + '</div></div>';
+    function renderSpeRows(q) {
+      var ql = String(q || '').trim().toLowerCase(), mr = '';
+      for (var i = 0; i < UI_SOUND_EVENTS.length; i++) {
+        var k = UI_SOUND_EVENTS[i][0], lbl = UI_SOUND_EVENTS[i][1], cur = spObj.map[k];
+        if (ql && (k + ' ' + lbl + ' ' + (cur && cur.name ? cur.name : '')).toLowerCase().indexOf(ql) < 0) continue;
+        mr += '<div class="swap-row"><div class="swap-row-main"><span class="swap-title">' + esc(lbl) +
+          (cur && cur.name ? (' <b style="opacity:0.8">(' + esc(cur.name) + ')</b>') : ' (Synth Preset)') + '</span></div>' +
+          '<div class="swap-btns"><button type="button" data-spev-test="' + k + '">&#9654;</button>' +
+          '<button type="button" data-spev-pick="' + k + '">File</button>' +
+          (cur ? '<button type="button" class="danger" data-spev-clr="' + k + '">&times;</button>' : '') + '</div></div>';
+      }
+      return mr || '<p class="dialog-copy">No matching UI element sound.</p>';
     }
     var bgLbl = (spObj.bgAudio && spObj.bgAudio.name) ? spObj.bgAudio.name : 'None';
 
@@ -7558,8 +8382,9 @@
       '<input class="dialog-input" id="speTags" value="' + esc(spObj.tags || '') + '" placeholder="Tags (comma separated)">' +
       '<div class="row-2"><select class="tax-select" id="spePresetSel"><option value="crystal">Crystal Glass</option><option value="mechanical">Mechanical Tactile</option><option value="soft">Soft Minimal</option><option value="sci-fi">Sci-Fi Synth</option><option value="retro">Retro Chime</option><option value="none">Silent</option></select>' +
       '<input class="dialog-input" id="speVolInp" type="number" min="10" max="100" step="5" value="' + esc(spObj.volume || 70) + '" placeholder="Volume %"></div>' +
-      '<div class="split-org-block"><div class="split-org-head"><span>PER-EVENT &amp; BACKGROUND AUDIO</span><span>BG: ' + esc(bgLbl) + '</span></div>' +
-        '<div class="trash-folder-list" style="max-height:28vh">' + mapRows + '</div>' +
+      '<div class="split-org-block"><div class="split-org-head"><span>ELEMENT &amp; BG AUDIO (' + Object.keys(spObj.map).length + '/' + UI_SOUND_EVENTS.length + ')</span><span>BG: ' + esc(bgLbl) + '</span></div>' +
+        '<input class="dialog-input" id="speEvSearchInp" placeholder="Search all ' + UI_SOUND_EVENTS.length + ' UI elements, icons, indicators..." style="margin-bottom:5px">' +
+        '<div class="trash-folder-list" id="speRowsList" style="max-height:28vh">' + renderSpeRows('') + '</div>' +
       '</div></div>';
 
     showDialog({
@@ -7588,22 +8413,29 @@
     if ($('#speSubSel')) $('#speSubSel').value = spObj.subSectionId || '';
     if ($('#spePresetSel')) $('#spePresetSel').value = spObj.preset || 'crystal';
     if ($('#speCatQuick')) $('#speCatQuick').onchange = function () { if (this.value) $('#speCat').value = this.value; };
-    var evT = $$('[data-spev-test]'); for (var t0 = 0; t0 < evT.length; t0++) evT[t0].onclick = function () {
-      var evK = this.getAttribute('data-spev-test');
-      var prevSnd = clone(state.prefs.sounds || {});
-      state.prefs.sounds = { enabled: true, preset: $('#spePresetSel').value || 'crystal', volume: parseInt($('#speVolInp').value, 10) || 70, map: spObj.map || {}, defaultAudio: spObj.defaultAudio || null };
-      playUiSound(evK);
-      state.prefs.sounds = prevSnd;
-    };
-    var evP = $$('[data-spev-pick]'); for (var p0 = 0; p0 < evP.length; p0++) evP[p0].onclick = function () {
-      pendingSoundEventKey = this.getAttribute('data-spev-pick');
-      pendingSoundAttachPackId = spObj.id;
-      pendingAttachmentKind = 'theme-audio';
-      if (hasNative()) window.NativeNotes.chooseAttachment('theme-audio');
-    };
-    var evC = $$('[data-spev-clr]'); for (var c0 = 0; c0 < evC.length; c0++) evC[c0].onclick = function () {
-      if (spObj.map) delete spObj.map[this.getAttribute('data-spev-clr')];
-      openSoundPackEditorDialog(spObj);
+    function bindSpeRowButtons() {
+      var evT = $$('[data-spev-test]'); for (var t0 = 0; t0 < evT.length; t0++) evT[t0].onclick = function () {
+        var evK = this.getAttribute('data-spev-test');
+        var prevSnd = clone(state.prefs.sounds || {});
+        state.prefs.sounds = { enabled: true, preset: $('#spePresetSel').value || 'crystal', volume: parseInt($('#speVolInp').value, 10) || 70, map: spObj.map || {}, defaultAudio: spObj.defaultAudio || null };
+        playUiSound(evK);
+        state.prefs.sounds = prevSnd;
+      };
+      var evP = $$('[data-spev-pick]'); for (var p0 = 0; p0 < evP.length; p0++) evP[p0].onclick = function () {
+        pendingSoundEventKey = this.getAttribute('data-spev-pick');
+        pendingSoundAttachPackId = spObj.id;
+        pendingAttachmentKind = 'theme-audio';
+        if (hasNative()) window.NativeNotes.chooseAttachment('theme-audio');
+      };
+      var evC = $$('[data-spev-clr]'); for (var c0 = 0; c0 < evC.length; c0++) evC[c0].onclick = function () {
+        if (spObj.map) delete spObj.map[this.getAttribute('data-spev-clr')];
+        openSoundPackEditorDialog(spObj);
+      };
+    }
+    bindSpeRowButtons();
+    if ($('#speEvSearchInp')) $('#speEvSearchInp').oninput = function () {
+      var rl = $('#speRowsList');
+      if (rl) { rl.innerHTML = renderSpeRows(this.value); bindSpeRowButtons(); }
     };
   }
 
@@ -7679,7 +8511,7 @@
         if (ql && searchBlob.indexOf(ql) < 0) continue;
         var isAct = state.prefs.activeSoundPackId === sp.id;
         var evCount = sp.map ? Object.keys(sp.map).length : 0;
-        var extraLbl = (evCount ? (' · ' + evCount + ' SFX') : '') + (sp.bgAudio ? ' · Audio Media' : (sp.defaultAudio ? ' · Default Audio' : ''));
+        var extraLbl = (evCount ? (' · ' + evCount + ' SFX') : '') + (sp.bgAudio ? ' · Audio Media' : (sp.defaultAudio ? ' · Default Audio' : '')) + formatPackScheduleBadge(sp);
         h += '<div class="sound-studio-card' + (isAct ? ' active' : '') + '">' +
           '<div class="theme-card-head"><div class="swap-row-main">' +
           '<button type="button" class="badge num-btn" data-sp-num="' + esc(sp.id) + '" style="margin-right:6px">#' + sp.assignedNumber + '</button>' +
@@ -7688,11 +8520,12 @@
           '<div class="theme-card-acts">' +
             '<button type="button" class="tax-act-btn" data-sp-test="' + esc(sp.id) + '">&#9654; Test</button>' +
             '<button type="button" class="tax-act-btn" data-sp-edit="' + esc(sp.id) + '">Edit / Audio</button>' +
+            '<button type="button" class="tax-act-btn" data-sp-sched="' + esc(sp.id) + '">&#9200; Schedule</button>' +
             '<button type="button" class="tax-act-btn" data-sp-exp="' + esc(sp.id) + '">Export Pack</button>' +
             '<button type="button" class="tax-act-btn danger" data-sp-del="' + esc(sp.id) + '">Delete</button>' +
           '</div></div>';
       }
-      return h || '<p class="dialog-copy">No saved UI sound packs yet. Tap Save, Import a sound theme, or tap Events to map any of 27 UI elements.</p>';
+      return h || '<p class="dialog-copy">No saved UI sound packs yet. Tap Save, Import a sound theme, or tap Elements to map any of ' + UI_SOUND_EVENTS.length + ' UI elements.</p>';
     }
 
     var curCustomCount = snd.map ? Object.keys(snd.map).length : 0;
@@ -7712,7 +8545,7 @@
         '<label class="toggle-row" style="margin-bottom:5px;padding:6px 8px"><span>Enable App UI Sounds</span><input type="checkbox" id="sndOnChk"' + (snd.enabled ? ' checked' : '') + '></label>' +
         '<div class="row-2" style="margin-bottom:0">' +
           '<select class="tax-select" id="sndPresetSel" style="margin:0"><option value="crystal">Crystal Glass</option><option value="mechanical">Mechanical Tactile</option><option value="soft">Soft Minimal</option><option value="sci-fi">Sci-Fi Synth</option><option value="retro">Retro Chime</option><option value="none">Silent</option></select>' +
-          '<div class="reorder-toolbar" style="margin:0"><input id="sndVolRng" type="range" min="10" max="100" step="5" value="' + (snd.volume || 70) + '" style="flex:1"><button type="button" class="tax-act-btn" id="sndEngineEditBtn" style="flex:0 0 auto;min-height:31px;padding:0 8px">&#9654; 27 Events (' + curCustomCount + ')</button></div>' +
+          '<div class="reorder-toolbar" style="margin:0"><input id="sndVolRng" type="range" min="10" max="100" step="5" value="' + (snd.volume || 70) + '" style="flex:1"><button type="button" class="tax-act-btn" id="sndEngineEditBtn" style="flex:0 0 auto;min-height:31px;padding:0 8px">&#9654; ' + UI_SOUND_EVENTS.length + ' Elements (' + curCustomCount + ')</button></div>' +
         '</div>' +
       '</div>' +
       '<div class="stealth-block"><div class="reorder-toolbar" style="margin-bottom:5px">' +
@@ -7727,7 +8560,7 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v2.9.6', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v2.9.7', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
@@ -7757,6 +8590,10 @@
       var spEd = $$('[data-sp-edit]'); for (var e0 = 0; e0 < spEd.length; e0++) spEd[e0].onclick = function () {
         var id = this.getAttribute('data-sp-edit');
         for (var i = 0; i < state.soundPacks.length; i++) if (state.soundPacks[i].id === id) { openSoundPackEditorDialog(state.soundPacks[i]); return; }
+      };
+      var spSc = $$('[data-sp-sched]'); for (var s0 = 0; s0 < spSc.length; s0++) spSc[s0].onclick = function () {
+        var id = this.getAttribute('data-sp-sched');
+        for (var i = 0; i < state.soundPacks.length; i++) if (state.soundPacks[i].id === id) { openStudioScheduleDialog('sound', state.soundPacks[i], openThemeSoundsDialog); return; }
       };
       var spNum = $$('[data-sp-num]'); for (var n0 = 0; n0 < spNum.length; n0++) spNum[n0].onclick = function () {
         var id = this.getAttribute('data-sp-num'), sobj = null;
@@ -7851,9 +8688,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v2.9.6-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v2.9.7-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v2.9.6-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v2.9.7-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -7968,13 +8805,14 @@
         if (ql && searchBlob.indexOf(ql) < 0) continue;
         var isAct = state.prefs.activeCombinedId === cb.id;
         var evCnt = (cb.sounds && cb.sounds.map) ? Object.keys(cb.sounds.map).length : 0;
-        var infoStr = (cb.baseMode || 'DARK') + ' + ' + ((cb.sounds && cb.sounds.preset) || 'crystal') + (evCnt ? (' (' + evCnt + ' SFX)') : '') + (cb.category ? (' · ' + cb.category) : '');
+        var infoStr = (cb.baseMode || 'DARK') + ' + ' + ((cb.sounds && cb.sounds.preset) || 'crystal') + (evCnt ? (' (' + evCnt + ' SFX)') : '') + (cb.category ? (' · ' + cb.category) : '') + formatPackScheduleBadge(cb);
         h += '<div class="combined-studio-card' + (isAct ? ' active' : '') + '">' +
           '<div class="theme-card-head"><div class="swap-row-main"><div class="theme-card-swatch" style="background:' + esc(cb.accentHex || DEFAULT_HEX) + '"></div>' +
           '<button type="button" class="badge num-btn" data-cb-num="' + esc(cb.id) + '" style="margin:0 6px">#' + cb.assignedNumber + '</button>' +
           '<div><div class="swap-title">' + esc(cb.name) + '</div><div class="dialog-copy" style="margin:0">' + esc(infoStr) + '</div></div></div>' +
           renderApplyCheckboxBtn('data-cb-apply', cb.id, isAct) + '</div>' +
           '<div class="theme-card-acts">' +
+            '<button type="button" class="tax-act-btn" data-cb-sched="' + esc(cb.id) + '">&#9200; Schedule</button>' +
             '<button type="button" class="tax-act-btn" data-cb-exp="' + esc(cb.id) + '">Export Pack</button>' +
             '<button type="button" class="tax-act-btn danger" data-cb-del="' + esc(cb.id) + '">Delete</button>' +
           '</div></div>';
@@ -8006,7 +8844,7 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v2.9.6', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v2.9.7', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -8037,6 +8875,10 @@
           else if (hasNative() && window.NativeNotes.exportRawFile) window.NativeNotes.exportRawFile(json, cleanNm + '.usntheme.json', 'application/json', 'save');
           return;
         }
+      };
+      var cs = $$('[data-cb-sched]'); for (var sc = 0; sc < cs.length; sc++) cs[sc].onclick = function () {
+        var id = this.getAttribute('data-cb-sched');
+        for (var i = 0; i < state.combinedThemes.length; i++) if (state.combinedThemes[i].id === id) { openStudioScheduleDialog('combined', state.combinedThemes[i], openCombinedStudioDialog); return; }
       };
       var dl = $$('[data-cb-del]'); for (var d = 0; d < dl.length; d++) dl[d].onclick = function () {
         var id = this.getAttribute('data-cb-del');
@@ -8091,9 +8933,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v2.9.6-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v2.9.7-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v2.9.6-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v2.9.7-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -8135,7 +8977,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '2.9.6', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '2.9.7', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -8297,10 +9139,11 @@
         h += '<div class="theme-studio-card' + (isAct ? ' active' : '') + '">' +
           '<div class="theme-card-head"><div class="swap-row-main"><div class="theme-card-swatch" style="background:' + esc(th.accentHex || DEFAULT_HEX) + '"></div>' +
           '<button type="button" class="badge num-btn" data-th-num="' + esc(th.id) + '" style="margin:0 6px">#' + th.assignedNumber + '</button>' +
-          '<div><div class="swap-title">' + esc(th.name) + '</div><div class="dialog-copy" style="margin:0">' + esc((th.baseMode || 'DARK') + (th.category ? ' · ' + th.category : '') + (th.tags ? ' · #' + th.tags : '') + animInfo + medInfo) + '</div></div></div>' +
+          '<div><div class="swap-title">' + esc(th.name) + '</div><div class="dialog-copy" style="margin:0">' + esc((th.baseMode || 'DARK') + (th.category ? ' · ' + th.category : '') + (th.tags ? ' · #' + th.tags : '') + animInfo + medInfo + formatPackScheduleBadge(th)) + '</div></div></div>' +
           renderApplyCheckboxBtn('data-th-apply', th.id, isAct) + '</div>' +
           '<div class="theme-card-acts">' +
             '<button type="button" class="tax-act-btn" data-th-edit="' + esc(th.id) + '">Edit / Media</button>' +
+            '<button type="button" class="tax-act-btn" data-th-sched="' + esc(th.id) + '">&#9200; Schedule</button>' +
             '<button type="button" class="tax-act-btn" data-th-exp="' + esc(th.id) + '">Export Pack</button>' +
             '<button type="button" class="tax-act-btn danger" data-th-del="' + esc(th.id) + '">Delete</button>' +
           '</div></div>';
@@ -8332,7 +9175,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v2.9.6', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v2.9.7', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -8344,6 +9187,10 @@
       var editBtns = $$('[data-th-edit]'); for (var edb = 0; edb < editBtns.length; edb++) editBtns[edb].onclick = function () {
         var id = this.getAttribute('data-th-edit');
         for (var i = 0; i < state.themes.length; i++) if (state.themes[i].id === id) { openThemePackEditorDialog(state.themes[i]); return; }
+      };
+      var thSchedBtns = $$('[data-th-sched]'); for (var sb = 0; sb < thSchedBtns.length; sb++) thSchedBtns[sb].onclick = function () {
+        var id = this.getAttribute('data-th-sched');
+        for (var i = 0; i < state.themes.length; i++) if (state.themes[i].id === id) { openStudioScheduleDialog('theme', state.themes[i], openThemeStudioDialog); return; }
       };
       var numBtns = $$('[data-th-num]'); for (var nb = 0; nb < numBtns.length; nb++) numBtns[nb].onclick = function () {
         var id = this.getAttribute('data-th-num'), tobj = null;
@@ -8425,9 +9272,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.9.6-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.9.7-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v2.9.6-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v2.9.7-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -8473,7 +9320,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '2.9.6', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '2.9.7', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -8919,13 +9766,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external File Manager directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v2.9.6)', 'Switch cleanly between exclusive Visual Theme Studio, Combined Studio, and UI Sounds Studio. Search Categories & Tags separately in each studio or section, assign any of 27 per-element UI sounds, bundle .usntheme packages, or download the dedicated Visual, Combined, or UI Sounds v2.9.6 Map.'],
-      ['8. Notification Bar Copy/Share, Reminders & KitKat Calculator', 'Pinned notifications support direct Copy, Share & Unpin. Schedule exact Date/Time Reminders across all sections, and configure KitKat Calculator Disguise safely with Confirmation & Lockout Protection.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v2.9.7)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v2.9.7 Maps.'],
+      ['8. Trackball, Desktop Cursor & HTML5 Plugins (v2.9.7)', 'Tap the bottom slide handle to toggle Trackball & Desktop Cursor (swipe up/down still opens/closes the bottom slide panel). Long-press the Trackball for curved + Plugins (import HTML5/ZIP games with top-right Fullscreen, long-press for full Plugins Manager) & + Settings (Trackballs & Cursors with custom image import).']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.9.6', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.9.7', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -8941,7 +9788,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.9.6</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.9.7</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -9390,6 +10237,7 @@
       num: $('#editorAssignNum').value, priv: !!fileObj.isPrivate
     });
     $('#editorScrim').classList.remove('hidden');
+    document.body.classList.add('editor-open');
     notepadFullscreen = false;
     syncFullscreenMode();
     syncAmbienceDom();
@@ -9490,6 +10338,7 @@
       num: $('#editorAssignNum').value, priv: !!editorNote.isPrivate
     });
     $('#editorScrim').classList.remove('hidden');
+    document.body.classList.add('editor-open');
     notepadFullscreen = false;
     syncFullscreenMode();
     syncAmbienceDom();
@@ -9667,6 +10516,7 @@
     setNotepadLock(false, false);
     if ($('#textFloatBar')) $('#textFloatBar').classList.add('hidden');
     $('#editorScrim').classList.add('hidden');
+    document.body.classList.remove('editor-open');
     notepadFullscreen = false;
     syncFullscreenMode();
     editingId = null; editorNote = null; editorFileTarget = null; editorOrigNote = null; editorExistedBeforeOpen = false;
@@ -10639,6 +11489,48 @@
         showToast('Could not import package.');
         return;
       }
+      if (pendingAttachmentKind === 'plugin-html' && items[0]) {
+        if (!hasNative() || !window.NativeNotes.installHtmlPluginPackage) { showToast('Native plugin installer unavailable.'); return; }
+        var pRes = JSON.parse(window.NativeNotes.installHtmlPluginPackage(items[0].path, items[0].name || 'HTML5 Plugin') || '{}');
+        if (!pRes.ok || !pRes.entryUrl) { showToast(pRes.error || 'Could not install HTML5 plugin.'); return; }
+        state.plugins = state.plugins || [];
+        var plgObj = {
+          id: pRes.id || ('plg_' + uid()), name: pRes.name || items[0].name || 'HTML5 Game',
+          entryPath: pRes.entryPath || items[0].path, entryUrl: pRes.entryUrl,
+          category: getSecTaxFilter('plugins_mgr').cat || 'HTML5',
+          tags: getSecTaxFilter('plugins_mgr').tag || 'game, plugin',
+          subSectionId: activeRealSubId('plugins_mgr'), assignedNumber: null,
+          createdAt: now(), updatedAt: now()
+        };
+        state.plugins.unshift(plgObj);
+        ensureAssetNumbers(state.plugins);
+        var fromPlugMgr = !!(currentDialogSpec && currentDialogSpec.dialogId === 'mgr-plugins');
+        persist('Installed plugin "' + plgObj.name + '".');
+        if (fromPlugMgr) openTopPanelAssetManager('plugins'); else openQuickPluginsDialog();
+        return;
+      }
+      if ((pendingAttachmentKind === 'trackball-img' || pendingAttachmentKind === 'cursor-img') && items[0]) {
+        var isCurImg = (pendingAttachmentKind === 'cursor-img');
+        var lstK = isCurImg ? 'cursors' : 'trackballs', sKeyM = isCurImg ? 'cursor_mgr' : 'trackball_mgr';
+        state[lstK] = state[lstK] || [];
+        var customObj = {
+          id: (isCurImg ? 'cur_' : 'tb_') + uid(),
+          name: (items[0].name || (isCurImg ? 'Custom Cursor' : 'Custom Trackball')).replace(/\.[a-z0-9]+$/i, ''),
+          path: items[0].path, mimeType: items[0].mimeType || 'image/png',
+          category: getSecTaxFilter(sKeyM).cat || 'Custom',
+          tags: getSecTaxFilter(sKeyM).tag || '',
+          subSectionId: activeRealSubId(sKeyM), assignedNumber: null,
+          createdAt: now(), updatedAt: now()
+        };
+        state[lstK].unshift(customObj);
+        ensureAssetNumbers(state[lstK]);
+        if (isCurImg) state.prefs.activeCursorId = customObj.id;
+        else state.prefs.activeTrackballId = customObj.id;
+        syncTrackballUi();
+        persist((isCurImg ? 'Cursor "' : 'Trackball "') + customObj.name + '" applied.');
+        openTopPanelAssetManager(lstK);
+        return;
+      }
       if (pendingAttachmentKind === 'custom-app-icon' && items[0]) {
         if (pendingStealthDraft) {
           pendingStealthDraft.customIconPath = items[0].path;
@@ -10919,6 +11811,14 @@
   window.handleBackFromAndroid = function () {
     if ($('#calcDisguiseScreen') && !$('#calcDisguiseScreen').classList.contains('hidden')) return false;
     if (!$('#lockScrim').classList.contains('hidden')) return lockCancelable ? (closeLockScreen(), true) : true;
+    if (radialOpen) { radialOpen = false; syncTrackballUi(); return true; }
+    if ($('#pluginViewerScrim') && !$('#pluginViewerScrim').classList.contains('hidden')) {
+      if (!$('#dialogScrim').classList.contains('hidden')) {
+        if (modalStack.length > 0) goDialogBack(); else closeDialog();
+        return true;
+      }
+      closeHtml5PluginViewer(); return true;
+    }
     if (!$('#editorScrim').classList.contains('hidden')) {
       if (!$('#dialogScrim').classList.contains('hidden')) {
         if (modalStack.length > 0) goDialogBack(); else closeDialog();
@@ -11049,33 +11949,96 @@
     while (cur && cur !== document && cur.nodeType === 1) {
       if (cur.hasAttribute('data-sp-test') || cur.hasAttribute('data-spev-test') || cur.hasAttribute('data-snd-test')) return '';
       var id = cur.id || '';
+      if (id === 'trackballOrb') return 'trackball_tap';
+      if (id === 'radialPluginsBtn' || id === 'radialSettingsBtn') return 'radial_item';
+      if (id === 'pluginViewerFullscreenBtn') return 'plugin_fullscreen';
+      if (id === 'pluginViewerBack') return 'ed_back';
       if (id === 'btnAddNote') return 'add_note';
       if (id === 'btnAddArticle') return 'add_article';
       if (id === 'btnAddFolder') return 'add_folder';
       if (id === 'btnAddFile') return 'add_file';
       if (id === 'btnAddImport') return 'add_import';
-      if (id === 'homeHandleBtn') return 'drawer_toggle';
-      if (id === 'spacePillBtn' || id === 'btnSpaceExit') return 'space_switch';
-      if (id === 'btnHomeFullscreen' || id === 'editorFullscreenBtn') return 'fullscreen_toggle';
-      if (id === 'universalSearchBtn' || id === 'searchDoneBtn' || id === 'clearSearch') return 'search';
-      if (id === 'saveNote') return 'save';
+      if (id === 'selAllBtn') return 'sel_all';
+      if (id === 'selMoveBtn') return 'sel_move';
+      if (id === 'selExportBtn') return 'sel_export';
+      if (id === 'selActionsBtn') return 'sel_actions';
+      if (id === 'selDeleteBtn') return 'sel_delete';
+      if (id === 'selCancelBtn') return 'sel_done';
+      if (id === 'homeHandleBtn' || id === 'editorHandleBtn') return 'drawer_toggle';
+      if (id === 'topHandleBtn') return 'top_drawer_toggle';
+      if (id === 'audioPillBtn') return 'audio_toggle';
+      if (id === 'spacePillBtn') return 'space_pill';
+      if (id === 'btnSpaceExit') return 'space_exit';
+      if (id === 'btnHomeFullscreen') return 'fullscreen_toggle';
+      if (id === 'folderBackBtn') return 'folder_back';
+      if (id === 'btnReorderSection') return 'section_reorder';
+      if (id === 'btnAddSubsec') return 'subsec_add';
+      if (id === 'btnReorderSubsec') return 'subsec_reorder';
+      if (id === 'subsecQuickSearch' || id === 'subsecQuickSel') return 'subsec_search';
+      if (id === 'secAddCatBtn') return 'sec_cat_add';
+      if (id === 'secReorderCatBtn') return 'sec_cat_reorder';
+      if (id === 'secAddTagBtn') return 'sec_tag_add';
+      if (id === 'secReorderTagBtn') return 'sec_tag_reorder';
+      if (id === 'universalSearchBtn') return 'search_global';
+      if (id === 'searchScopeSel') return 'search_scope';
+      if (id === 'searchDoneBtn' || id === 'clearSearch') return 'search';
+      if (id === 'btnNavCats') return 'cat_section';
+      if (id === 'btnNavTags') return 'tag_section';
+      if (id === 'btnFilterSort') return 'sort_filter';
+      if (id === 'btnRefresh') return 'refresh';
+      if (id === 'btnQuickActions') return 'quick_actions';
+      if (id === 'btnSelectToggle') return 'select_toggle';
+      if (id === 'btnLockNow') return 'lock';
+      if (id === 'editorBack' || id === 'editorCancel') return 'ed_back';
+      if (id === 'editorFullscreenBtn') return 'ed_fullscreen';
+      if (id === 'exportCurrentBtn') return 'ed_export';
+      if (id === 'shareCurrent') return 'ed_share';
+      if (id === 'editorFolderBtn') return 'ed_folder_pick';
+      if (id === 'attachCamera') return 'ed_camera';
+      if (id === 'attachImage') return 'ed_image';
+      if (id === 'attachVideo') return 'ed_video';
+      if (id === 'attachFile') return 'ed_file';
+      if (id === 'editorLink') return 'ed_link';
+      if (id === 'editorPasteModeBtn') return 'ed_paste_mode';
       if (id === 'editorHtmlToggleBtn') return 'editor_html';
-      if (id === 'btnLockNow' || id === 'editorLockBtn') return 'lock';
-      if (id === 'exportCurrentBtn' || id === 'selExportBtn') return 'export';
-      if (id === 'shareCurrent') return 'share';
-      if (id === 'selMoveBtn') return 'move';
-      if (id === 'selDeleteBtn') return 'delete';
-      if (id === 'selAllBtn' || id === 'selCancelBtn' || id === 'selActionsBtn') return 'select_toggle';
-      if (id === 'btnQuickActions') return 'menu';
+      if (id === 'editorPrivate') return 'ed_space';
+      if (id === 'editorPin') return 'ed_pin';
+      if (id === 'editorTimer') return 'ed_timer';
+      if (id === 'editorAmbience') return 'ed_ambience';
+      if (id === 'editorCover') return 'ed_cover';
+      if (id === 'editorRefreshBtn') return 'ed_refresh';
+      if (id === 'editorLockBtn') return 'ed_lock';
+      if (id === 'editorMoreBtn') return 'ed_more';
+      if (id === 'saveNote') return 'ed_save';
+      if (id === 'dialogBackBtn') return 'dialog_back';
+      if (id === 'dialogCloseX') return 'dialog_close';
       var cls = cur.classList;
       if (cls) {
+        if (cls.contains('topbar-brand')) return 'topbar_brand';
+        if (cls.contains('overview-stats') || cls.contains('stat-pill')) return 'overview_stats';
+        if (cls.contains('ice-jump-btn')) return 'scroll_jump';
+        if (cls.contains('card-check')) return 'card_select_chk';
+        if (cls.contains('badge')) {
+          if (cls.contains('num-btn')) return 'card_assign_num';
+          if (cls.contains('pin')) return 'badge_pin';
+          if (cls.contains('notif')) return 'badge_notif';
+          if (cls.contains('locked-badge')) return 'badge_lock';
+          if (cls.contains('priv')) return 'badge_priv';
+          if (cls.contains('draft')) return 'badge_draft';
+          return 'badge_type';
+        }
+        if (cur.hasAttribute && cur.hasAttribute('data-sectax-categories')) return 'sec_cat_chip';
+        if (cur.hasAttribute && cur.hasAttribute('data-sectax-tags')) return 'sec_tag_chip';
+        if (cls.contains('subsec-chip')) return 'subsec_chip';
         if (cls.contains('danger')) return 'delete';
         if (cls.contains('segment')) return 'nav_tab';
-        if (cls.contains('filter-chip') || cls.contains('subsec-chip') || cls.contains('subtab-btn')) return 'filter';
-        if (cls.contains('card-menu')) return 'menu';
+        if (cls.contains('filter-chip') || cls.contains('subtab-btn')) return 'filter';
+        if (cls.contains('card-menu')) return 'card_menu';
         if (cls.contains('reorder-pill-btn') || cls.contains('reorder-sort-btn')) return 'reorder';
         if (cls.contains('ed-icon-pill') || cls.contains('fmt-icon-btn')) return 'editor_format';
-        if (cls.contains('note-card') || cls.contains('folder-card')) return 'open';
+        if (cls.contains('primary') && cur.closest && cur.closest('.dialog-actions')) return 'dialog_confirm';
+        if (cur.closest && cur.closest('.dialog-actions')) return 'dialog_cancel';
+        if (cls.contains('note-card') || cls.contains('folder-card')) return 'card_open';
         if (cls.contains('apply-chk-btn') || cls.contains('tax-act-btn') || cls.contains('action-hub-btn') || cls.contains('act5-btn') || cls.contains('sel-btn') || cls.contains('strip-icon-btn') || cls.contains('more-card') || cls.contains('pill-btn')) return 'tap';
       }
       if (cur.tagName === 'BUTTON') return 'tap';
@@ -11665,7 +12628,7 @@
       $('#lockSecretInput').value = '';
     };
 
-    setInterval(function () { processExpiredItems(); }, 1000);
+    setInterval(function () { processExpiredItems(); checkThemeSchedules(); }, 1000);
   }
 
   function syncCalculatorDisguise() {
@@ -11883,14 +12846,26 @@
           state.files = Array.isArray(stored.files) ? stored.files : [];
           state.subsections = Array.isArray(stored.subsections) ? stored.subsections : [];
           state.themes = Array.isArray(stored.themes) ? stored.themes : [];
+          state.combinedThemes = Array.isArray(stored.combinedThemes) ? stored.combinedThemes : [];
           state.soundPacks = Array.isArray(stored.soundPacks) ? stored.soundPacks : [];
+          state.plugins = Array.isArray(stored.plugins) ? stored.plugins : [];
+          state.trackballs = Array.isArray(stored.trackballs) ? stored.trackballs : [];
+          state.cursors = Array.isArray(stored.cursors) ? stored.cursors : [];
           if (stored.taxMeta) state.taxMeta = stored.taxMeta;
+          if (stored.sectionTaxMeta) state.sectionTaxMeta = stored.sectionTaxMeta;
           if (stored.prefs) {
             state.prefs.sort = stored.prefs.sort || 'recent';
             state.prefs.theme = stored.prefs.theme || 'DARK';
             state.prefs.themeHex = stored.prefs.themeHex || DEFAULT_HEX;
             if (typeof stored.prefs.activeThemeId === 'string') state.prefs.activeThemeId = stored.prefs.activeThemeId;
+            if (typeof stored.prefs.activeCombinedId === 'string') state.prefs.activeCombinedId = stored.prefs.activeCombinedId;
             if (typeof stored.prefs.activeSoundPackId === 'string') state.prefs.activeSoundPackId = stored.prefs.activeSoundPackId;
+            if (typeof stored.prefs.activeTrackballId === 'string') state.prefs.activeTrackballId = stored.prefs.activeTrackballId;
+            if (typeof stored.prefs.activeCursorId === 'string') state.prefs.activeCursorId = stored.prefs.activeCursorId;
+            if (typeof stored.prefs.trackballThemeColor === 'boolean') state.prefs.trackballThemeColor = stored.prefs.trackballThemeColor;
+            if (typeof stored.prefs.trackballSize === 'number') state.prefs.trackballSize = stored.prefs.trackballSize;
+            if (typeof stored.prefs.trackballSensitivity === 'number') state.prefs.trackballSensitivity = stored.prefs.trackballSensitivity;
+            if (typeof stored.prefs.cursorSize === 'number') state.prefs.cursorSize = stored.prefs.cursorSize;
             if (typeof stored.prefs.themeOpacity === 'number') state.prefs.themeOpacity = stored.prefs.themeOpacity;
             state.prefs.timeFormat = stored.prefs.timeFormat || '12h';
             state.prefs.timezone = stored.prefs.timezone || 'auto';
@@ -11929,6 +12904,7 @@
           }
         });
         if ((!lockConfig.appLock || sessionUnlocked.app) && (!stdWholeLocked || sessionUnlocked.std_whole)) {
+          checkThemeSchedules();
           render(); processExpiredItems();
         }
       });

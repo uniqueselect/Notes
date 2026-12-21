@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#081322">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src 'self' data: blob:; object-src 'none'">
   <title>Notes</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.9.6</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.9.7</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -366,7 +366,53 @@
         <button class="save-button ed-save-btn" id="editorLockedSave" type="button">Save</button>
         <button class="ed-act-btn active-lock-btn" id="editorUnlockBtn" type="button">&#128275; Unlock</button>
       </div>
+      <div class="home-drawer editor-drawer" id="editorDrawer">
+        <button class="edge-handle" id="editorHandleBtn" type="button" aria-label="Toggle trackball in Notepad">
+          <span class="edge-grip"></span>
+        </button>
+      </div>
     </section>
+  </div>
+
+  <!-- HTML5 Plugin / Game Fullscreen Sandbox Viewer -->
+  <div class="scrim hidden" id="pluginViewerScrim">
+    <section class="plugin-viewer-panel" id="pluginViewerPanel" role="dialog" aria-modal="true" aria-labelledby="pluginViewerTitle">
+      <header class="plugin-viewer-header">
+        <button class="text-button" id="pluginViewerBack" type="button">Back</button>
+        <div class="editor-heading-wrap">
+          <div class="eyebrow" id="pluginViewerMeta">HTML5 PLUGIN</div>
+          <h2 id="pluginViewerTitle">Plugin</h2>
+        </div>
+        <button class="ed-hdr-icon" id="pluginViewerFullscreenBtn" type="button" title="Fullscreen" aria-label="Fullscreen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+        </button>
+      </header>
+      <iframe id="pluginIframe" class="plugin-iframe" sandbox="allow-scripts allow-forms allow-pointer-lock allow-modals" title="HTML5 Plugin Sandbox"></iframe>
+    </section>
+  </div>
+
+  <!-- World-Class Trackball + Curved Radial Menu (+ Plugins & + Settings) + Desktop Cursor -->
+  <div class="trackball-stage hidden" id="trackballStage">
+    <div class="trackball-radial hidden" id="trackballRadial" role="menu">
+      <button type="button" class="radial-arc-btn radial-left" id="radialPluginsBtn" title="Tap: Launch/Import Game · Long-press: Plugins Manager">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+        <span>+ Plugins</span>
+      </button>
+      <button type="button" class="radial-arc-btn radial-right" id="radialSettingsBtn" title="Trackball &amp; Cursor Manager">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.02 7.02 0 0 0-1.62-.94l-.36-2.54A.484.484 0 0 0 14 2h-4c-.25 0-.45.17-.49.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.47a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.48.48 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.25.41.49.41h4c.25 0 .45-.17.49-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+        <span>+ Settings</span>
+      </button>
+    </div>
+    <button type="button" class="trackball-orb" id="trackballOrb" aria-label="Trackball navigation">
+      <span class="trackball-ring"></span>
+      <span class="trackball-sphere" id="trackballSphere"></span>
+      <img class="trackball-custom-img hidden" id="trackballCustomImg" alt="">
+      <span class="trackball-core" id="trackballCore"></span>
+    </button>
+  </div>
+  <div class="desktop-cursor hidden" id="desktopCursor" aria-hidden="true">
+    <svg id="desktopCursorSvg" viewBox="0 0 24 24"><path d="M4 2l16 10.5-7 1.5 3.6 7-2.4 1.2-3.6-7L5 20.5z" stroke="#041527" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    <img id="desktopCursorImg" class="hidden" alt="">
   </div>
 
   <!-- General Dialog Modal -->
