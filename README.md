@@ -5,21 +5,21 @@
 [![Offline](https://img.shields.io/badge/Privacy-100%25%20Offline-0F52BA?style=flat-square)](#specifications)
 [![License](https://img.shields.io/badge/License-Proprietary%20All%20Rights%20Reserved-red?style=flat-square)](#license)
 
-Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — Top & Bottom Slide Panels, Standard & Private AES-256 Spaces, Native Zero-Latency UI Audio, 3 Exclusive UI Sounds / Themes / Combined Studios, Isolated Section Taxonomy, Sticky Notification Tile & In-Widget Capture, and KitKat Calculator Disguise across Android **4.4–17 (API 19–37)**.
+Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — Trackball & Desktop Cursor, Curved Radial HTML5 Plugins, 97-Element Theme/UI Sounds/Combined Studios with Date & Time Auto-Activation, Top & Bottom Slide Panels, Standard & Private Spaces, Sticky Notification Tile, In-Widget Capture, and KitKat Calculator Disguise across Android **4.4–17 (API 19–37)**.
 
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`2.9.6`** *(Current)*: `v2.9.6` (`versionCode 52`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.9.6)
-> * **Prior Versions**: `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`2.9.7`** *(Current)*: `v2.9.7` (`versionCode 53`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.9.7)
+> * **Prior Versions**: `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Top Slide Navigation & Filtering Panel**: Drag down from anywhere to access `All Notes` / active section controls, `Reorder`, `Quick Search`, `Subsections`, `Section Categories`, and `Section Tags` as-is with immediate live results on screen.
-* **Native 27-Element UI Sounds & Studios**: Zero-latency `AudioTrack`/`MediaPlayer` SFX playback across 27 UI elements, ordered **UI Sounds**, **Themes**, **Combined** studios, separate Category/Tag search blocks, and 3 dedicated `v2.9.6` schema maps.
-* **Offline Tile, Click-Only Widget & Privacy Disguise**: Sticky `specialUse` Notification Tile, non-preset Home Screen Widget highlights, per-item & KitKat Calculator lock modes, and zero `INTERNET` permission.
+* **Trackball, Cursor & HTML5 Plugins**: Tap bottom slide handle (Home or Notepad) to toggle Trackball + Cursor (swipe still opens bottom slide panel). Long-press Trackball for curved **`+ Plugins`** (import `.html`/`.zip` offline games, fullscreen toggle, long-press for full Top-Slide-Panel Plugins Manager) and **`+ Settings`** (custom Trackball/Cursor images & tuning).
+* **97-Element Studios, v2.9.7 Maps & Auto-Scheduler**: Complete Visual, Combined & UI Sounds Studios (`v2.9.7`, `schemaVersion 6`), full combined element audio import + live search, and automated Date/Time theme/sound activation.
+* **Slide Navigation, Tile, Widget & Privacy**: Instant Top Slide Navigation (`All Notes`, `Reorder`, `Quick Search`, `Subsections`, isolated Section Categories/Tags), sticky `specialUse` Notification Tile, in-widget capture, KitKat Calculator Disguise, and zero `INTERNET` permission.
 
 ---
 
@@ -28,18 +28,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v2.9.6` (`versionCode 52`) |
+| **Current Release** | `v2.9.7` (`versionCode 53`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
-| **Storage & Security** | Local IndexedDB + App-Private Encrypted Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v2.9.6.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.9.6) |
+| **Storage & Security** | Local IndexedDB + App-Private Storage + Keystore Credentials |
+| **Download APK** | [`Unique-Select-Notes-v2.9.7.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.9.7) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`2.9.6`)
+## Build From Source (`2.9.7`)
 
 ```bash
-git clone -b 2.9.6 https://github.com/uniqueselect/Notes.git
+git clone -b 2.9.7 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
