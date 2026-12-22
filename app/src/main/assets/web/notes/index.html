@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.3</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.4</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -75,15 +75,12 @@
 
     <!-- Bottom Dock: Balanced Primary Actions ABOVE Blank Slide-Up Tool Desk -->
     <div class="bottom-dock" id="bottomDock">
-      <!-- Auto-Appearing Multi/Single-Select Bar (Matching Bottom Dock Style, Icons & Clear Selected State) -->
+      <div class="right-float-ops hidden" id="rightFloatOps" aria-label="Quick clipboard, paste, and archive actions"></div>
+      <!-- Auto-Appearing Multi/Single-Select Bar (All, Export, Actions, Delete, Done) -->
       <footer class="select-actions five-action-dock hidden" id="selectActions">
         <button class="sel-btn" id="selAllBtn" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/></svg>
           <span>All</span>
-        </button>
-        <button class="sel-btn" id="selMoveBtn" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z"/></svg>
-          <span>Move</span>
         </button>
         <button class="sel-btn" id="selExportBtn" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
@@ -311,6 +308,7 @@
             <span class="mt-resize-grip"></span>
           </div>
           <div class="mini-theatre-fs-bottom hidden" id="miniTheatreFsBottom">
+            <div class="editor-tools-slot" id="mtToolsSlot"></div>
             <div class="home-bottom-slot" id="mtDockSlot"></div>
           </div>
         </div>
@@ -366,7 +364,8 @@
         <button class="ed-act-btn active-lock-btn" id="editorUnlockBtn" type="button">&#128275; Unlock</button>
       </div>
       <!-- Collapsible Minimal Ice-Frost Notepad Tools Slide Panel (10 Balanced Buttons: 5 + 5) -->
-      <div class="editor-tools-drawer" id="editorToolsDrawer">
+      <div class="editor-tools-slot" id="editorToolsHost">
+        <div class="editor-tools-drawer" id="editorToolsDrawer">
         <div class="edge-body editor-tools-body hidden" id="editorToolsBody">
           <div class="editor-tools-grid" id="editorBottomActions">
             <div class="five-action-dock">
@@ -420,6 +419,7 @@
           <svg class="ed-ice-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg>
           <span class="ed-ice-line"></span>
         </button>
+        </div>
       </div>
       <div class="home-bottom-slot editor-dock-slot" id="editorDockSlot"></div>
     </section>

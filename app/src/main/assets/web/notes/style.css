@@ -1300,6 +1300,113 @@ body.is-fullscreen .editor-panel {
 .sel-btn.danger { background: rgba(190, 40, 62, 0.30); border-color: rgba(248, 113, 113, 0.55); color: #fecaca; }
 .sel-btn.accent-fill { background: #4F8EF7; border-color: #4F8EF7; color: #ffffff; }
 
+/* Right-Edge Contextual Floating Action Stack (Copy/Move/Extract/Unarchive/Paste/Clipboard) */
+.right-float-ops {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 7px);
+  z-index: 38;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: flex-end;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+  max-width: 170px;
+}
+.right-float-ops.hidden { display: none !important; }
+body.searching .right-float-ops,
+body.editor-open .right-float-ops { display: none !important; }
+.float-op-btn {
+  pointer-events: auto;
+  position: relative;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(125, 211, 252, 0.52);
+  background: rgba(10, 26, 48, 0.94);
+  color: #e6f4ff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.float-op-btn:active { -webkit-transform: scale(0.94); transform: scale(0.94); }
+.float-op-btn svg { width: 15px; height: 15px; fill: currentColor; -webkit-flex: 0 0 auto; flex: 0 0 auto; }
+.float-op-btn.primary {
+  background: #38BDF8;
+  border-color: #ffffff;
+  color: #041527;
+  font-weight: 900;
+  box-shadow: 0 4px 16px rgba(56, 189, 248, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.float-op-btn.extract {
+  background: rgba(20, 83, 45, 0.92);
+  border-color: rgba(74, 222, 128, 0.65);
+  color: #dcfce7;
+}
+.float-op-btn.unarchive {
+  background: rgba(120, 53, 15, 0.92);
+  border-color: rgba(251, 191, 36, 0.72);
+  color: #fef3c7;
+}
+.float-op-btn.clipboard-fab {
+  background: rgba(17, 36, 66, 0.96);
+  border-color: rgba(125, 211, 252, 0.72);
+  color: #bae6fd;
+}
+.float-badge {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #38BDF8;
+  color: #041527;
+  font-size: 9px;
+  font-weight: 900;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+body[data-theme="light"] .float-op-btn {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #38bdf8;
+  color: #0369a1;
+  box-shadow: 0 4px 14px rgba(14, 116, 144, 0.22);
+}
+body[data-theme="light"] .float-op-btn.primary {
+  background: #0ea5e9;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+body[data-theme="bw"] .float-op-btn {
+  background: #141414;
+  border-color: rgba(255, 255, 255, 0.65);
+  color: #ffffff;
+}
+body[data-theme="bw"] .float-op-btn.primary {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #000000;
+}
+body[data-theme="glass"] .float-op-btn {
+  background: linear-gradient(142deg, rgba(255, 255, 255, 0.26) 0%, rgba(16, 20, 30, 0.85) 100%);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
 /* Modals & Editor */
 .scrim {
   position: fixed;
@@ -2428,6 +2535,8 @@ body[data-theme="bw"] .drag-grip { background: #1c1c1c; border-color: rgba(255, 
   flex: 0 0 auto;
   display: -webkit-flex;
   display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
   -webkit-justify-content: flex-end;
   justify-content: flex-end;
   -webkit-align-items: center;
@@ -5136,9 +5245,21 @@ body.editor-ime-active #editorPanel #editorDockSlot {
 .mini-theatre-fs-bottom {
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
-  padding-top: 4px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
   position: relative;
-  z-index: 28;
+  z-index: 30;
+  overflow: visible;
+}
+.editor-tools-slot {
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 32;
   overflow: visible;
 }
 .home-bottom-host,
@@ -5154,7 +5275,21 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   overflow: visible;
 }
 .editor-dock-slot {
-  margin-top: 4px;
+  margin-top: 6px;
+}
+/* Non-colliding Slide Panel Trays inside Notepad & Fullscreen */
+body.editor-open #homeDrawer > .edge-body,
+.mini-theatre-fs-bottom #homeDrawer > .edge-body {
+  bottom: calc(100% + 44px);
+  max-height: calc(var(--usn-stable-vh, 100vh) - 210px);
+}
+.mini-theatre-fs-bottom .editor-tools-body,
+body.editor-open .editor-tools-body {
+  max-height: calc(var(--usn-stable-vh, 100vh) - 210px);
+  overflow-y: auto;
+}
+.mini-theatre-fs-bottom .editor-tools-drawer {
+  margin-top: 0;
 }
 /* Clean Minimal Immersed Ice-Frost Notepad Tools Slide Panel */
 .editor-tools-drawer {
