@@ -19,7 +19,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -58,6 +60,8 @@ public class MainActivity extends Activity {
     private static final int REQUEST_NOTIF_PERM = 4306;
     private static final int REQUEST_CAMERA = 4307;
     private static final int REQUEST_FOLDER_TREE = 4308;
+    private static final int REQUEST_STORAGE_PERMS = 4309;
+    private static final int REQUEST_MANAGE_ALL_FILES = 4310;
 
     private static volatile WeakReference<MainActivity> liveRef = new WeakReference<>(null);
 
@@ -310,6 +314,47 @@ public class MainActivity extends Activity {
         }
     }
 
+    boolean hasAllStorageAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { return Environment.isExternalStorageManager(); } catch (Exception ignored) { return false; }
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    void requestAllStorageAccess() {
+        if (hasAllStorageAccess()) {
+            evalJs("window.onStoragePermissionChanged&&window.onStoragePermissionChanged(true)");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                internalActivityPending = true;
+                startActivityForResult(intent, REQUEST_MANAGE_ALL_FILES);
+                return;
+            } catch (Exception ignored) {
+                try {
+                    Intent fallback = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                    internalActivityPending = true;
+                    startActivityForResult(fallback, REQUEST_MANAGE_ALL_FILES);
+                    return;
+                } catch (Exception ignored2) { }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            internalActivityPending = true;
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }, REQUEST_STORAGE_PERMS);
+        }
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -317,6 +362,8 @@ public class MainActivity extends Activity {
             boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             if (granted) NoteNotificationHelper.showQuickCapture(this);
             evalJs("window.onNotifPermissionResult&&window.onNotifPermissionResult(" + granted + ")");
+        } else if (requestCode == REQUEST_STORAGE_PERMS) {
+            evalJs("window.onStoragePermissionChanged&&window.onStoragePermissionChanged(" + hasAllStorageAccess() + ")");
         }
     }
 
@@ -555,6 +602,10 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_DEVICE_CREDENTIAL) {
             notifyBiometric(resultCode == RESULT_OK, resultCode == RESULT_OK ? "ok" : "cancelled");
+            return;
+        }
+        if (requestCode == REQUEST_MANAGE_ALL_FILES) {
+            evalJs("window.onStoragePermissionChanged&&window.onStoragePermissionChanged(" + hasAllStorageAccess() + ")");
             return;
         }
         if (requestCode == REQUEST_SAVE_EXPORT) {
@@ -852,6 +903,20 @@ public class MainActivity extends Activity {
                 String mime = uri.getQueryParameter("mime");
                 return new WebResourceResponse(mime == null || mime.isEmpty() ? "application/octet-stream" : mime,
                         null, stream);
+            } catch (Exception error) {
+                return notFound();
+            }
+        }
+        if ("/device-file".equals(uri.getPath())) {
+            try {
+                String path = uri.getQueryParameter("path");
+                File target = bridge.resolveReadableDeviceFile(path);
+                if (target == null || !target.isFile()) return notFound();
+                String mime = uri.getQueryParameter("mime");
+                String finalMime = (mime == null || mime.isEmpty()) ? mimeType(target.getName()) : mime;
+                return new WebResourceResponse(finalMime,
+                        finalMime.startsWith("text/") || "application/json".equals(finalMime) ? "UTF-8" : null,
+                        new FileInputStream(target));
             } catch (Exception error) {
                 return notFound();
             }

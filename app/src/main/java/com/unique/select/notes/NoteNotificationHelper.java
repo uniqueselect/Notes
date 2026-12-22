@@ -732,7 +732,7 @@ final class NoteNotificationHelper {
             snippet.append("Target: ").append(targetStr);
         }
         if (snippet.length() == 0) {
-            snippet.append("Tap Title to capture anytime. Works offline even when app is closed.");
+            snippet.append("Tap to capture anytime. Works even when app is closed.");
         }
         String compactText = snippet.toString().replace("\n", " | ");
 

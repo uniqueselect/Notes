@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.9.7</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">2.9.8</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -199,10 +199,10 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>
               <span data-seg="pinned">Pinned</span>
             </button>
-            <button class="segment" data-view="folders" type="button">
+            <button class="segment" id="navFoldersSeg" data-view="folders" type="button" title="Tap: Folders · Double-tap: Standard / Private File Manager">
               <b class="seg-cnt" id="segCntFolders">0</b>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
-              <span data-seg="folders">Folders</span>
+              <svg id="navFoldersSvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+              <span data-seg="folders" id="navFoldersLabel">Folders</span>
             </button>
             <button class="segment" data-view="files" type="button">
               <b class="seg-cnt" id="segCntFiles">0</b>
@@ -285,6 +285,46 @@
         <img id="editorFeaturePreview" alt="Feature image">
         <span id="editorFeatureBadge" class="feature-auto-tag">Cover Image</span>
         <button class="meta-toggle" id="editorFeatureRemove" type="button">Remove</button>
+      </div>
+
+      <!-- Mini Theatre Slide Panel Right Above Write-Here Area -->
+      <div class="top-drawer mini-theatre-drawer" id="miniTheatreDrawer">
+        <button class="edge-handle" id="miniTheatreHandleBtn" type="button" aria-expanded="false" aria-label="Slide or tap to toggle Mini Theatre">
+          <span class="edge-grip"></span>
+        </button>
+        <div class="mini-theatre-panel hidden" id="miniTheatrePanel">
+          <div class="top-edge-body hidden" id="miniTheatreTopReplica"></div>
+          <div class="mini-theatre-bar" id="miniTheatreBar">
+            <span class="mt-title" id="mtTitleLbl">Mini Theatre</span>
+            <div class="mt-bar-btns">
+              <button type="button" class="mt-pill-btn primary" id="mtSetBtn">Set Content</button>
+              <button type="button" class="mt-icon-btn" id="mtMinBtn" title="Minimize" aria-label="Minimize">&minus;</button>
+              <button type="button" class="mt-icon-btn" id="mtFsBtn" title="Fullscreen" aria-label="Fullscreen">&#9974;</button>
+              <button type="button" class="mt-icon-btn danger" id="mtCloseBtn" title="Close Mini Theatre" aria-label="Close">&times;</button>
+            </div>
+          </div>
+          <div class="mini-theatre-stage" id="miniTheatreStage">
+            <p class="dialog-copy" style="margin:6px 0;text-align:center">Mini Theatre ready — tap <b>Set Content</b> for Quote, Image, Audio, Video, File, or App Item while writing below.</p>
+          </div>
+          <div class="mini-theatre-resize" id="miniTheatreResizeBar" title="Drag up or down to resize Mini Theatre">
+            <span class="mt-resize-grip"></span>
+          </div>
+          <div class="mini-theatre-fs-bottom hidden" id="miniTheatreFsBottom">
+            <footer class="bottom-bar five-action-dock" id="mtDock5">
+              <button class="act5-btn primary" id="mtAddNote" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg><span>+ Note</span></button>
+              <button class="act5-btn" id="mtAddArticle" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg><span>+ Article</span></button>
+              <button class="act5-btn" id="mtAddFolder" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg><span>+ Folder</span></button>
+              <button class="act5-btn" id="mtAddFile" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/></svg><span>+ File</span></button>
+              <button class="act5-btn" id="mtAddImport" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg><span>+ Import</span></button>
+            </footer>
+            <div class="home-drawer" id="mtBottomDrawer">
+              <button class="edge-handle" id="mtBottomHandleBtn" type="button" aria-expanded="false" aria-label="Toggle Mini Theatre bottom panel">
+                <span class="edge-grip"></span>
+              </button>
+              <div class="edge-body hidden" id="mtBottomDrawerBody"></div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="editor-scroll" id="editorScroll">

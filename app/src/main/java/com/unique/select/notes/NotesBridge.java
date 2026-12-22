@@ -14,6 +14,9 @@ import android.media.AudioTrack;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
 import android.text.Html;
 import android.util.Base64;
@@ -37,6 +40,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -53,8 +57,8 @@ public final class NotesBridge {
     private static final String DEFAULT_THEME_HEX = "#38BDF8";
     private static final String[] SCOPES = {
         "app", "whole", "std_whole", "notepad",
-        "all", "articles", "drafts", "folders", "files", "pinned", "categories", "tags", "hidden", "archived", "trash",
-        "std_all", "std_articles", "std_drafts", "std_folders", "std_files", "std_pinned", "std_categories", "std_tags", "std_hidden", "std_archived", "std_trash"
+        "all", "articles", "drafts", "folders", "files", "pinned", "categories", "tags", "hidden", "archived", "trash", "filemanager",
+        "std_all", "std_articles", "std_drafts", "std_folders", "std_files", "std_pinned", "std_categories", "std_tags", "std_hidden", "std_archived", "std_trash", "std_filemanager"
     };
 
     private final MainActivity activity;
@@ -150,7 +154,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "2.9.7")
+                    .put("versionName", "2.9.8")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1856,6 +1860,424 @@ public final class NotesBridge {
         File[] ch = f.listFiles();
         if (ch != null) for (File c : ch) deleteRec(c);
         f.delete();
+    }
+
+    // ---- File Manager Mode: Permissions, Volumes (Internal / External SD / OTG / Private) & Operations ----
+
+    private File getPrivateFmRoot() {
+        File r = new File(activity.getFilesDir(), "fm_private_vault");
+        if (!r.exists()) r.mkdirs();
+        return r;
+    }
+
+    private List<String> collectCanonicalRoots(boolean includeExternal) {
+        List<String> roots = new ArrayList<>();
+        try { roots.add(getPrivateFmRoot().getCanonicalPath()); } catch (Exception ignored) { }
+        if (!includeExternal) return roots;
+        try {
+            File ext = Environment.getExternalStorageDirectory();
+            if (ext != null && ext.exists()) {
+                String cp = ext.getCanonicalPath();
+                if (!roots.contains(cp)) roots.add(cp);
+            }
+        } catch (Exception ignored) { }
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                StorageManager sm = (StorageManager) activity.getSystemService(Context.STORAGE_SERVICE);
+                if (sm != null) {
+                    for (StorageVolume vol : sm.getStorageVolumes()) {
+                        File dir = resolveVolumeDir(vol);
+                        if (dir != null && dir.exists() && dir.isDirectory()) {
+                            String cp = dir.getCanonicalPath();
+                            if (!roots.contains(cp)) roots.add(cp);
+                        }
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        String[] scanDirs = {"/storage", "/mnt/media_rw"};
+        for (String sd : scanDirs) {
+            File d = new File(sd);
+            File[] kids = d.listFiles();
+            if (kids == null) continue;
+            for (File k : kids) {
+                String n = k.getName();
+                if ("emulated".equals(n) || "self".equals(n)) continue;
+                if (k.isDirectory() && k.canRead()) {
+                    try {
+                        String cp = k.getCanonicalPath();
+                        if (!roots.contains(cp)) roots.add(cp);
+                    } catch (Exception ignored) { }
+                }
+            }
+        }
+        return roots;
+    }
+
+    @SuppressWarnings("deprecation")
+    private File resolveVolumeDir(StorageVolume vol) {
+        if (vol == null) return null;
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { return vol.getDirectory(); } catch (Exception ignored) { }
+        }
+        try {
+            java.lang.reflect.Method m = vol.getClass().getMethod("getPathFile");
+            Object res = m.invoke(vol);
+            if (res instanceof File) return (File) res;
+        } catch (Exception ignored) { }
+        try {
+            if (Build.VERSION.SDK_INT >= 24) {
+                if (vol.isPrimary()) return Environment.getExternalStorageDirectory();
+                String uuid = vol.getUuid();
+                if (uuid != null && !uuid.isEmpty()) return new File("/storage/" + uuid);
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private File safeDevicePath(String rawPath, boolean allowPrivate, boolean requireAccess) throws Exception {
+        if (rawPath == null || rawPath.trim().isEmpty()) throw new IllegalArgumentException("Empty path.");
+        File f = new File(rawPath).getCanonicalFile();
+        String cp = f.getPath();
+        String privRoot = getPrivateFmRoot().getCanonicalPath();
+        if (allowPrivate && (cp.equals(privRoot) || cp.startsWith(privRoot + File.separator))) return f;
+        if (requireAccess && !activity.hasAllStorageAccess()) {
+            throw new SecurityException("Storage permission required.");
+        }
+        List<String> roots = collectCanonicalRoots(true);
+        for (String r : roots) {
+            if (cp.equals(r) || cp.startsWith(r + File.separator)) return f;
+        }
+        throw new SecurityException("Path outside mounted storage volumes.");
+    }
+
+    File resolveReadableDeviceFile(String rawPath) {
+        try {
+            return safeDevicePath(rawPath, true, true);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @JavascriptInterface
+    public boolean hasStorageAccess() {
+        return activity.hasAllStorageAccess();
+    }
+
+    @JavascriptInterface
+    public void requestStorageAccess() {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { activity.requestAllStorageAccess(); }
+        });
+    }
+
+    @JavascriptInterface
+    public String getStorageVolumes() {
+        try {
+            boolean hasPerm = activity.hasAllStorageAccess();
+            JSONArray vols = new JSONArray();
+            List<String> seen = new ArrayList<>();
+            File privDir = getPrivateFmRoot().getCanonicalFile();
+            if (hasPerm) {
+                File primary = Environment.getExternalStorageDirectory();
+                if (primary != null && primary.exists()) {
+                    String cp = primary.getCanonicalPath();
+                    seen.add(cp);
+                    vols.put(new JSONObject()
+                            .put("id", "vol_internal")
+                            .put("kind", "internal")
+                            .put("name", "Internal Storage")
+                            .put("path", cp)
+                            .put("totalBytes", primary.getTotalSpace())
+                            .put("freeBytes", primary.getUsableSpace())
+                            .put("writable", primary.canWrite()));
+                }
+                if (Build.VERSION.SDK_INT >= 24) {
+                    StorageManager sm = (StorageManager) activity.getSystemService(Context.STORAGE_SERVICE);
+                    if (sm != null) {
+                        for (StorageVolume vol : sm.getStorageVolumes()) {
+                            File dir = resolveVolumeDir(vol);
+                            if (dir == null || !dir.exists() || !dir.isDirectory()) continue;
+                            String cp = dir.getCanonicalPath();
+                            if (seen.contains(cp)) continue;
+                            seen.add(cp);
+                            String desc = "";
+                            try { desc = vol.getDescription(activity); } catch (Exception ignored) { }
+                            String low = (cp + " " + desc).toLowerCase();
+                            boolean isOtg = low.contains("usb") || low.contains("otg");
+                            vols.put(new JSONObject()
+                                    .put("id", "vol_" + cp.hashCode())
+                                    .put("kind", isOtg ? "otg" : "sdcard")
+                                    .put("name", blank(desc, isOtg ? "USB OTG" : "External Storage"))
+                                    .put("path", cp)
+                                    .put("totalBytes", dir.getTotalSpace())
+                                    .put("freeBytes", dir.getUsableSpace())
+                                    .put("writable", dir.canWrite()));
+                        }
+                    }
+                }
+                String[] extraDirs = {"/storage", "/mnt/media_rw"};
+                for (String sd : extraDirs) {
+                    File[] kids = new File(sd).listFiles();
+                    if (kids == null) continue;
+                    for (File k : kids) {
+                        String nm = k.getName();
+                        if ("emulated".equals(nm) || "self".equals(nm) || !k.isDirectory() || !k.canRead()) continue;
+                        String cp = k.getCanonicalPath();
+                        if (seen.contains(cp)) continue;
+                        seen.add(cp);
+                        String low = (cp + " " + nm).toLowerCase();
+                        boolean isOtg = low.contains("usb") || low.contains("otg") || sd.contains("media_rw");
+                        vols.put(new JSONObject()
+                                .put("id", "vol_" + cp.hashCode())
+                                .put("kind", isOtg ? "otg" : "sdcard")
+                                .put("name", (isOtg ? "USB / OTG · " : "External · ") + nm)
+                                .put("path", cp)
+                                .put("totalBytes", k.getTotalSpace())
+                                .put("freeBytes", k.getUsableSpace())
+                                .put("writable", k.canWrite()));
+                    }
+                }
+            }
+            return new JSONObject()
+                    .put("ok", true)
+                    .put("hasPermission", hasPerm)
+                    .put("volumes", vols)
+                    .put("privateRoot", privDir.getPath())
+                    .toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String listDeviceDir(final String dirPath) {
+        try {
+            File dir = safeDevicePath(dirPath, true, true);
+            if (!dir.isDirectory()) throw new IllegalArgumentException("Not a folder.");
+            File[] kids = dir.listFiles();
+            JSONArray entries = new JSONArray();
+            if (kids != null) {
+                for (File f : kids) {
+                    String name = f.getName();
+                    boolean isDir = f.isDirectory();
+                    String ext = "";
+                    int dot = name.lastIndexOf('.');
+                    if (!isDir && dot > 0 && dot < name.length() - 1) ext = name.substring(dot + 1).toLowerCase();
+                    entries.put(new JSONObject()
+                            .put("name", name)
+                            .put("path", f.getCanonicalPath())
+                            .put("isDir", isDir)
+                            .put("size", isDir ? 0L : f.length())
+                            .put("updatedAt", f.lastModified())
+                            .put("ext", ext)
+                            .put("mimeType", isDir ? "inode/directory" : guessMimeFromName(name))
+                            .put("hiddenDot", name.startsWith(".")));
+                }
+            }
+            return new JSONObject()
+                    .put("ok", true)
+                    .put("path", dir.getPath())
+                    .put("name", dir.getName())
+                    .put("parent", dir.getParent())
+                    .put("entries", entries)
+                    .toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String createDeviceFolder(final String parentPath, final String rawName) {
+        try {
+            File parent = safeDevicePath(parentPath, true, true);
+            String clean = blank(rawName, "New Folder").replaceAll("[/\\\\:*?\"<>|]", "_").trim();
+            File dst = new File(parent, clean).getCanonicalFile();
+            if (!dst.getPath().startsWith(parent.getPath() + File.separator)) throw new SecurityException("Invalid name.");
+            if (!dst.exists() && !dst.mkdirs()) throw new IllegalStateException("Could not create folder.");
+            return new JSONObject().put("ok", true).put("path", dst.getPath()).put("name", dst.getName()).toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String createDeviceTextFile(final String parentPath, final String rawName, final String content) {
+        try {
+            File parent = safeDevicePath(parentPath, true, true);
+            String clean = blank(rawName, "untitled.txt").replaceAll("[/\\\\:*?\"<>|]", "_").trim();
+            File dst = new File(parent, clean).getCanonicalFile();
+            if (!dst.getPath().startsWith(parent.getPath() + File.separator)) throw new SecurityException("Invalid name.");
+            try (FileOutputStream fos = new FileOutputStream(dst)) {
+                fos.write((content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+            }
+            return new JSONObject()
+                    .put("ok", true)
+                    .put("path", dst.getPath())
+                    .put("name", dst.getName())
+                    .put("size", dst.length())
+                    .put("mimeType", guessMimeFromName(dst.getName()))
+                    .toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String readDeviceTextFile(final String path) {
+        try {
+            File f = safeDevicePath(path, true, true);
+            if (!f.isFile()) throw new IllegalArgumentException("File not found.");
+            if (f.length() > 2 * 1024 * 1024) throw new IllegalArgumentException("File too large for in-app text editor (>2 MB).");
+            try (FileInputStream fis = new FileInputStream(f)) {
+                return new JSONObject().put("ok", true).put("text", readUtf8(fis, 2 * 1024 * 1024)).toString();
+            }
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String writeDeviceTextFile(final String path, final String text) {
+        try {
+            File f = safeDevicePath(path, true, true);
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write((text == null ? "" : text).getBytes(StandardCharsets.UTF_8));
+            }
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String renameDeviceEntry(final String path, final String newName) {
+        try {
+            File f = safeDevicePath(path, true, true);
+            String clean = blank(newName, "").replaceAll("[/\\\\:*?\"<>|]", "_").trim();
+            if (clean.isEmpty()) throw new IllegalArgumentException("Invalid name.");
+            File parent = f.getParentFile();
+            if (parent == null) throw new IllegalArgumentException("Cannot rename root volume.");
+            File dst = new File(parent, clean).getCanonicalFile();
+            if (dst.exists()) throw new IllegalStateException("A file or folder with that name already exists.");
+            if (!f.renameTo(dst)) throw new IllegalStateException("Rename failed.");
+            return new JSONObject().put("ok", true).put("path", dst.getPath()).put("name", dst.getName()).toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String copyOrMoveDeviceEntry(final String srcPath, final String destDirPath, final boolean isMove) {
+        try {
+            File src = safeDevicePath(srcPath, true, true);
+            File destDir = safeDevicePath(destDirPath, true, true);
+            if (!destDir.isDirectory()) throw new IllegalArgumentException("Destination must be a folder.");
+            File dst = new File(destDir, src.getName()).getCanonicalFile();
+            if (dst.equals(src)) return new JSONObject().put("ok", true).put("path", dst.getPath()).toString();
+            if (src.isDirectory() && (dst.getPath().equals(src.getPath()) || dst.getPath().startsWith(src.getPath() + File.separator))) {
+                throw new IllegalArgumentException("Cannot copy/move a folder inside itself.");
+            }
+            if (isMove && src.renameTo(dst)) {
+                return new JSONObject().put("ok", true).put("path", dst.getPath()).toString();
+            }
+            copyRecDevice(src, dst);
+            if (isMove) deleteRec(src);
+            return new JSONObject().put("ok", true).put("path", dst.getPath()).toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    private static void copyRecDevice(File src, File dst) throws Exception {
+        if (src.isDirectory()) {
+            if (!dst.exists() && !dst.mkdirs()) throw new IllegalStateException("Cannot create target folder.");
+            File[] kids = src.listFiles();
+            if (kids != null) for (File k : kids) copyRecDevice(k, new File(dst, k.getName()));
+        } else {
+            File p = dst.getParentFile();
+            if (p != null && !p.exists()) p.mkdirs();
+            try (FileInputStream in = new FileInputStream(src); FileOutputStream out = new FileOutputStream(dst)) {
+                byte[] buf = new byte[32 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+        }
+    }
+
+    @JavascriptInterface
+    public String deleteDeviceEntry(final String path) {
+        try {
+            File f = safeDevicePath(path, true, true);
+            String cp = f.getCanonicalPath();
+            for (String root : collectCanonicalRoots(true)) {
+                if (cp.equals(root)) throw new SecurityException("Cannot delete a storage volume root.");
+            }
+            deleteRec(f);
+            if (f.exists()) throw new IllegalStateException("Could not delete item.");
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String openDeviceFileExternal(final String path, final String mimeType) {
+        try {
+            File f = safeDevicePath(path, true, true);
+            if (!f.isFile()) throw new IllegalArgumentException("File not found.");
+            Uri uri = NativeFileProvider.exposeWritable(activity, f);
+            String mime = blank(mimeType, guessMimeFromName(f.getName()));
+            final Intent view = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            try { view.putExtra(Intent.EXTRA_TITLE, f.getName()); } catch (Exception ignored) { }
+            if (Build.VERSION.SDK_INT >= 16) view.setClipData(ClipData.newUri(activity.getContentResolver(), f.getName(), uri));
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { activity.startActivity(Intent.createChooser(view, "Open with")); }
+            });
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String shareDeviceFile(final String path, final String mimeType) {
+        try {
+            File f = safeDevicePath(path, true, true);
+            if (!f.isFile()) throw new IllegalArgumentException("File not found.");
+            Uri uri = NativeFileProvider.expose(activity, f);
+            String mime = blank(mimeType, guessMimeFromName(f.getName()));
+            final Intent send = new Intent(Intent.ACTION_SEND)
+                    .setType(mime)
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { activity.startActivity(Intent.createChooser(send, "Share file")); }
+            });
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String importAttachmentIntoDeviceDir(final String destDirPath, final String attPath, final String fileName) {
+        try {
+            File destDir = safeDevicePath(destDirPath, true, true);
+            if (!destDir.isDirectory()) throw new IllegalArgumentException("Target directory missing.");
+            String safeAtt = safeAttachmentPath(attPath);
+            byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safeAtt);
+            String clean = blank(fileName, new File(safeAtt).getName()).replaceAll("[/\\\\:*?\"<>|]", "_");
+            File dst = new File(destDir, clean).getCanonicalFile();
+            try (FileOutputStream fos = new FileOutputStream(dst)) {
+                fos.write(raw);
+            }
+            return new JSONObject().put("ok", true).put("path", dst.getPath()).put("name", dst.getName()).toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
     }
 
     private static String blank(String value, String fallback) { return value == null || value.trim().isEmpty() ? fallback : value; }
