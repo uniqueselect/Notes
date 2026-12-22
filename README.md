@@ -10,15 +10,15 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.2`** *(Latest)*: `v3.0.2` (`versionCode 58`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.2)
-> * **Prior Versions**: `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.3`** *(Latest)*: `v3.0.3` (`versionCode 59`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.3)
+> * **Prior Versions**: `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
 * **Files + & Device Storage**: Double-tap **Files** for **Files +** and **Private Files +** across Internal Storage, External SD & USB OTG with format/extension filters, `#` counts, Subsections, isolated Section Categories/Tags, full Notepad/Move/Copy/Export/Archive/Hide actions, and lock protection.
-* **Notepad, Blank Mini Theatre & Unified Dock**: Unified Home 5-button dock and Bottom Slide Panel across Home, Notepad, and Mini Theatre Fullscreen; keyboard-aware Notepad preserves bottom menus; **Mini Theatre** adds blank direct editing, resizable media playback, and dedicated PIN/Password + Biometric lock.
+* **Notepad Ice-Frost Slide Panel & Blank Mini Theatre**: Minimal ice-frost arrow handle in Notepad reveals 10 uniform tool buttons (including direct Fullscreen **Mini Theatre** launch and Done); Home's 5-action dock sits inside the Bottom Slide Panel above Search across Notepad & Mini Theatre Fullscreen; Mini Theatre supports blank direct entry, Pick Folder/File/Note/Media, full-width Clear Theatre, and dedicated PIN/Password + Biometric lock.
 * **Biometric-First Security & Calculator Disguise**: Standard/Private App, Notepad, and Per-Section locks defaulting to **Biometric** (with PIN/Password options and per-scope Reset), plus KitKat Calculator Disguise.
 * **Trackball, Curved Radial, Studios & Quick Capture**: Long-press the slide handle for movable Floating Trackball + Cursor and curved **`+ Plugins`** (HTML5/ZIP runner) & **`+ Settings`**, alongside 97-element Theme/UI Sounds/Combined Studios, Date/Time scheduler, Notification Tile & Home Widget.
 
@@ -29,18 +29,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.2` (`versionCode 58`) |
+| **Current Release** | `v3.0.3` (`versionCode 59`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private & Scoped Device Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v3.0.2.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.2) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.3.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.3) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.2`)
+## Build From Source (`3.0.3`)
 
 ```bash
-git clone -b 3.0.2 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.3 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
