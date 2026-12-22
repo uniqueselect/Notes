@@ -1527,6 +1527,7 @@ body.is-fullscreen .editor-panel {
 .editor-locked .editor-top-meta,
 .editor-locked .editor-feature-bar,
 .editor-locked .format-bar,
+.editor-locked #editorToolsDrawer,
 .editor-locked #editorBottomActions,
 .editor-locked #editorDockSlot,
 .editor-locked #editorCancel,
@@ -3109,6 +3110,9 @@ body[data-theme="bw"] .bg-media-scrim {
 }
 .action-hub-btn.full-span {
   width: calc(100% - 8px);
+  -webkit-justify-content: center;
+  justify-content: center;
+  text-align: center;
 }
 .action-hub-btn svg {
   width: 16px;
@@ -4395,6 +4399,9 @@ body[data-theme="bw"] .strip-icon-btn.active {
 }
 .stealth-mode-row .action-hub-btn.full-span {
   width: calc(100% - 8px);
+  -webkit-justify-content: center;
+  justify-content: center;
+  text-align: center;
 }
 .stealth-block .tax-tools-row .tax-act-btn {
   -webkit-flex: 1 1 42%;
@@ -4872,9 +4879,9 @@ body.plugin-fullscreen .plugin-viewer-header {
   margin-bottom: 0;
 }
 
-/* Notepad Writing Mode: Keep Bottom Menu Down Below Keyboard (Max Writing Area) */
+/* Notepad Writing Mode: Keep Bottom Slide Menus Hidden Below Keyboard */
 body.editor-ime-active #editorPanel #editorFormatBar,
-body.editor-ime-active #editorPanel #editorBottomActions,
+body.editor-ime-active #editorPanel #editorToolsDrawer,
 body.editor-ime-active #editorPanel #editorLockedBar,
 body.editor-ime-active #editorPanel #editorDockSlot {
   display: none !important;
@@ -5148,6 +5155,112 @@ body.editor-ime-active #editorPanel #editorDockSlot {
 }
 .editor-dock-slot {
   margin-top: 4px;
+}
+/* Clean Minimal Immersed Ice-Frost Notepad Tools Slide Panel */
+.editor-tools-drawer {
+  position: relative;
+  z-index: 29;
+  overflow: visible;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  margin-top: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.18);
+  background: rgba(56, 189, 248, 0.045);
+  touch-action: pan-y;
+}
+.editor-tools-body {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 32;
+  padding: 7px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: rgba(11, 24, 44, 0.98);
+  box-shadow: 0 -14px 28px rgba(0, 0, 0, 0.58);
+}
+.editor-tools-grid .act5-btn {
+  font-size: 8.8px;
+  line-height: 1.08;
+  padding: 4px 2px;
+}
+.editor-tools-grid .act5-btn.priv-on {
+  border-color: #f59e0b !important;
+  background: rgba(245, 158, 11, 0.22) !important;
+  color: #fde68a !important;
+}
+.ed-ice-handle {
+  width: 100%;
+  padding: 4px 12px;
+  background: transparent;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.ed-ice-line {
+  width: 34px;
+  height: 1px;
+  background: -webkit-linear-gradient(left, transparent, rgba(125, 211, 252, 0.52), transparent);
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.52), transparent);
+  border-radius: 99px;
+}
+.ed-ice-arrow {
+  width: 16px;
+  height: 16px;
+  fill: rgba(147, 224, 255, 0.92);
+  -webkit-filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.45));
+  filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.45));
+  -webkit-transition: -webkit-transform 0.16s ease, fill 0.16s ease;
+  transition: transform 0.16s ease, fill 0.16s ease;
+}
+.ed-ice-handle[aria-expanded="true"] .ed-ice-arrow {
+  -webkit-transform: rotate(180deg);
+  transform: rotate(180deg);
+  fill: #38BDF8;
+}
+.ed-ice-handle:active .ed-ice-arrow {
+  fill: #ffffff;
+}
+#homeDrawerBody > #bottomActions {
+  margin-bottom: 7px;
+}
+body[data-theme="light"] .editor-tools-drawer {
+  background: rgba(14, 165, 233, 0.06);
+  border-color: rgba(14, 165, 233, 0.24);
+}
+body[data-theme="light"] .editor-tools-body {
+  background: #f5faff;
+  border-color: #7dd3fc;
+}
+body[data-theme="light"] .ed-ice-arrow {
+  fill: #0284c7;
+  -webkit-filter: drop-shadow(0 0 4px rgba(14, 165, 233, 0.25));
+  filter: drop-shadow(0 0 4px rgba(14, 165, 233, 0.25));
+}
+body[data-theme="light"] .ed-ice-line {
+  background: linear-gradient(90deg, transparent, rgba(2, 132, 199, 0.42), transparent);
+}
+body[data-theme="bw"] .editor-tools-drawer {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+body[data-theme="bw"] .editor-tools-body {
+  background: #0d0d0d;
+  border-color: rgba(255, 255, 255, 0.38);
+}
+body[data-theme="bw"] .ed-ice-arrow {
+  fill: #ffffff;
+  filter: none;
+}
+body[data-theme="bw"] .ed-ice-line {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
 }
 .mini-pill {
   height: 29px;

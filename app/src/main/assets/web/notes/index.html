@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.2</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.3</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -360,40 +360,66 @@
         <button id="editorHtmlToggleBtn" class="fmt-icon-btn" type="button" title="Toggle Visual Compose / Raw HTML View">&lt;&gt; HTML</button>
       </div>
 
-      <!-- Bottom Balanced Action Icons Row: Standard/Private, Pin, Timer, Ambience, Cover, Refresh, Lock, ..., Save -->
-      <div class="editor-bottom-actions editor-bottom-icons" id="editorBottomActions">
-        <button class="ed-icon-pill" id="editorPrivate" type="button" title="Standard / Private Space" aria-label="Space">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
-        </button>
-        <button class="ed-icon-pill" id="editorPin" type="button" title="Pin Options" aria-label="Pin">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>
-        </button>
-        <button class="ed-icon-pill" id="editorTimer" type="button" title="Set Exact Timer" aria-label="Timer">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9a8.994 8.994 0 0 0 7.03-14.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
-        </button>
-        <button class="ed-icon-pill" id="editorAmbienceBtn" type="button" title="Note Ambience" aria-label="Ambience">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-        </button>
-        <button class="ed-icon-pill" id="editorFeatureBtn" type="button" title="Cover Image" aria-label="Cover">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
-        </button>
-        <button class="ed-icon-pill" id="editorRefreshBtn" type="button" title="Refresh Notepad" aria-label="Refresh">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-        </button>
-        <button class="ed-icon-pill" id="editorPadLock" type="button" title="Focus Lock" aria-label="Lock">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 1 1 4 0v2h-4V7zm3 8.73V17h-2v-1.27a1.5 1.5 0 1 1 2 0z"/></svg>
-        </button>
-        <button class="ed-icon-pill" id="editorMoreActions" type="button" title="Note Actions" aria-label="More Actions">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
-        </button>
-        <button class="save-button ed-save-icon" id="saveNote" type="button" title="Save Note" aria-label="Save">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
-        </button>
-      </div>
       <div class="editor-bottom-actions hidden" id="editorLockedBar">
         <button class="ed-act-btn" id="editorLockModeBadge" type="button">Mode</button>
         <button class="save-button ed-save-btn" id="editorLockedSave" type="button">Save</button>
         <button class="ed-act-btn active-lock-btn" id="editorUnlockBtn" type="button">&#128275; Unlock</button>
+      </div>
+      <!-- Collapsible Minimal Ice-Frost Notepad Tools Slide Panel (10 Balanced Buttons: 5 + 5) -->
+      <div class="editor-tools-drawer" id="editorToolsDrawer">
+        <div class="edge-body editor-tools-body hidden" id="editorToolsBody">
+          <div class="editor-tools-grid" id="editorBottomActions">
+            <div class="five-action-dock">
+              <button class="act5-btn" id="editorPrivate" type="button" title="Standard / Private Space" aria-label="Private Space">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
+                <span>Private</span>
+              </button>
+              <button class="act5-btn" id="editorPin" type="button" title="Pin Options" aria-label="Pin">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>
+                <span>Pin</span>
+              </button>
+              <button class="act5-btn" id="editorTimer" type="button" title="Set Exact Timer" aria-label="Note Timer">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9a8.994 8.994 0 0 0 7.03-14.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
+                <span>Note Timer</span>
+              </button>
+              <button class="act5-btn" id="editorAmbienceBtn" type="button" title="Note Background &amp; Ambience" aria-label="Note Background">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                <span>Note Background</span>
+              </button>
+              <button class="act5-btn" id="editorFeatureBtn" type="button" title="Cover Art" aria-label="Cover Art">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+                <span>Cover Art</span>
+              </button>
+            </div>
+            <div class="five-action-dock" style="margin-bottom:0">
+              <button class="act5-btn" id="editorRefreshBtn" type="button" title="Refresh Notepad" aria-label="Refresh">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                <span>Refresh</span>
+              </button>
+              <button class="act5-btn" id="editorPadLock" type="button" title="Focus Lock" aria-label="Lock">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 1 1 4 0v2h-4V7zm3 8.73V17h-2v-1.27a1.5 1.5 0 1 1 2 0z"/></svg>
+                <span>Lock</span>
+              </button>
+              <button class="act5-btn" id="editorMtFsBtn" type="button" title="Open Mini Theatre Fullscreen" aria-label="Mini Theatre">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zM9.5 16l6.5-4-6.5-4v8z"/></svg>
+                <span>Mini Theatre</span>
+              </button>
+              <button class="act5-btn" id="editorMoreActions" type="button" title="Note Actions" aria-label="Actions">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+                <span>Actions</span>
+              </button>
+              <button class="act5-btn primary" id="saveNote" type="button" title="Done / Save Note" aria-label="Done">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
+                <span>Done</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <button class="ed-ice-handle" id="editorToolsHandleBtn" type="button" aria-expanded="false" aria-label="Toggle Notepad tools slide panel">
+          <span class="ed-ice-line"></span>
+          <svg class="ed-ice-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg>
+          <span class="ed-ice-line"></span>
+        </button>
       </div>
       <div class="home-bottom-slot editor-dock-slot" id="editorDockSlot"></div>
     </section>
