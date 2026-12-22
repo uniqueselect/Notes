@@ -3674,6 +3674,7 @@
   }
 
   var trackballOpen = false, radialOpen = false, dragLocked = false;
+  var trackballFloatPos = null, trackballFloatDragReady = false;
   var cursorX = 180, cursorY = 300;
   var activePluginObj = null, pluginFullscreen = false;
   var managerQueryMap = { plugins: '', trackballs: '', cursors: '' };
@@ -3682,16 +3683,14 @@
     var stage = $('#trackballStage'), orb = $('#trackballOrb'), rad = $('#trackballRadial');
     var curEl = $('#desktopCursor'), cSvg = $('#desktopCursorSvg'), cImg = $('#desktopCursorImg');
     var sph = $('#trackballSphere'), tImg = $('#trackballCustomImg'), core = $('#trackballCore');
-    var hh = $('#homeHandleBtn'), eh = $('#editorHandleBtn'), dSlot = $('#dialogTrackSlot');
-    var dlgOpen = $('#dialogScrim') && !$('#dialogScrim').classList.contains('hidden');
+    var hh = $('#homeHandleBtn'), eh = $('#editorHandleBtn'), fBtn = $('#radialFloatBtn');
     if (hh) hh.classList.toggle('active', !!trackballOpen);
     if (eh) eh.classList.toggle('active', !!trackballOpen);
     if (!stage || !curEl) return;
+    if (stage.parentNode && stage.parentNode !== document.body) document.body.appendChild(stage);
+    stage.classList.remove('track-docked');
     if (!trackballOpen) {
-      radialOpen = false; dragLocked = false;
-      if (dSlot) dSlot.classList.add('hidden');
-      if (stage.parentNode && stage.parentNode !== document.body) document.body.appendChild(stage);
-      stage.classList.remove('track-docked');
+      radialOpen = false; dragLocked = false; trackballFloatDragReady = false;
       stage.classList.add('hidden');
       if (rad) rad.classList.add('hidden');
       curEl.classList.add('hidden');
@@ -3700,25 +3699,30 @@
     var w = window.innerWidth || 360, h = window.innerHeight || 640;
     cursorX = Math.max(8, Math.min(w - 8, cursorX || Math.round(w * 0.5)));
     cursorY = Math.max(8, Math.min(h - 8, cursorY || Math.round(h * 0.42)));
-    var dockInDialog = !!(dlgOpen && dSlot);
-    if (dockInDialog) {
-      if (stage.parentNode !== dSlot) dSlot.appendChild(stage);
-      dSlot.classList.remove('hidden');
-      stage.classList.add('track-docked');
-    } else {
-      if (dSlot) dSlot.classList.add('hidden');
-      if (stage.parentNode !== document.body) document.body.appendChild(stage);
-      stage.classList.remove('track-docked');
-    }
-    var rawTbSz = Math.max(42, Math.min(88, parseInt(state.prefs.trackballSize, 10) || 58));
-    var tbSz = dockInDialog ? 38 : rawTbSz;
+    var tbSz = Math.max(42, Math.min(88, parseInt(state.prefs.trackballSize, 10) || 58));
     var curSz = Math.max(18, Math.min(48, parseInt(state.prefs.cursorSize, 10) || 26));
+    if (trackballFloatPos) {
+      var fx = Math.max(24, Math.min(w - 24, trackballFloatPos.x));
+      var fy = Math.max(36, Math.min(h - 24, trackballFloatPos.y));
+      trackballFloatPos.x = fx; trackballFloatPos.y = fy;
+      stage.classList.add('floating-active');
+      stage.style.left = fx + 'px';
+      stage.style.top = fy + 'px';
+      stage.style.bottom = 'auto';
+    } else {
+      stage.classList.remove('floating-active');
+      stage.style.left = '';
+      stage.style.top = '';
+      stage.style.bottom = '';
+    }
     if (orb) {
       orb.style.width = tbSz + 'px';
       orb.style.height = tbSz + 'px';
       orb.classList.toggle('theme-tinted', state.prefs.trackballThemeColor !== false);
       orb.classList.toggle('drag-locked', !!dragLocked);
+      orb.classList.toggle('float-moving', !!trackballFloatDragReady);
     }
+    if (fBtn) fBtn.classList.toggle('active', !!(trackballFloatDragReady || trackballFloatPos));
     curEl.style.left = cursorX + 'px';
     curEl.style.top = cursorY + 'px';
     curEl.style.width = curSz + 'px';
@@ -3763,7 +3767,7 @@
       if (!cursorY || cursorY < 12 || cursorY > h - 12) cursorY = Math.round(h * 0.42);
       playUiSound('trackball_tap');
     } else {
-      radialOpen = false; dragLocked = false;
+      radialOpen = false; dragLocked = false; trackballFloatDragReady = false;
       playUiSound('drawer_toggle');
     }
     syncTrackballUi();
@@ -4071,7 +4075,7 @@
       '<div class="top-edge-body stealth-block" style="max-height:none;margin-bottom:6px;border-radius:14px">' +
         '<div class="content-heading"><div class="content-heading-left">' +
           '<h2>' + (isPlug ? 'All Plugins' : (isCur ? 'All Cursors' : 'All Trackballs')) + '</h2>' +
-          '<button type="button" class="subtab-btn reorder-pill-btn" id="mgrReorderBtn" style="margin-left:7px">&#8645; Order</button>' +
+          '<button type="button" class="subtab-btn reorder-pill-btn" id="mgrReorderBtn" style="margin-left:7px">&#8645; ' + esc(t('reorder')) + '</button>' +
         '</div><span class="result-total" id="mgrResultTotal">' + filtered.length + ' items</span></div>' +
         '<div class="subsec-quick-row">' +
           '<input class="dialog-input" id="mgrSubQuickSearch" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
@@ -4094,7 +4098,7 @@
         '<button type="button" class="lock-tab-btn' + (!isCur ? ' active' : '') + '" id="mgrTabTb">Trackballs</button>' +
         '<button type="button" class="lock-tab-btn' + (isCur ? ' active' : '') + '" id="mgrTabCur">Cursors</button>' +
       '</div>' +
-      '<div class="stealth-block" style="padding:5px 7px;margin-bottom:5px">' +
+      '<div class="stealth-block">' +
         '<div class="mgr-compact-tune">' +
           '<div><label class="dialog-label" style="margin:0;font-size:9.5px">Ball <span id="mgrTbSzVal">' + (state.prefs.trackballSize || 58) + 'px</span></label><input id="mgrTbSzRng" type="range" min="42" max="88" step="2" value="' + (state.prefs.trackballSize || 58) + '" style="width:100%"></div>' +
           '<div><label class="dialog-label" style="margin:0;font-size:9.5px">Speed <span id="mgrTbSpdVal">' + (state.prefs.trackballSensitivity || 2.2) + 'x</span></label><input id="mgrTbSpdRng" type="range" min="1.0" max="4.5" step="0.2" value="' + (state.prefs.trackballSensitivity || 2.2) + '" style="width:100%"></div>' +
@@ -4103,12 +4107,11 @@
         '<label class="toggle-row" style="margin:4px 0 0;padding:4px 7px;font-size:10.5px"><span>Theme Color Match</span><input type="checkbox" id="mgrTbThemeChk"' + (state.prefs.trackballThemeColor !== false ? ' checked' : '') + '></label>' +
       '</div>';
     }
-    headerBlock += '<div class="stealth-block" style="padding:5px 7px;margin-bottom:5px"><div class="studio-tabs-3" style="margin-bottom:4px">' +
-      '<button type="button" class="lock-tab-btn primary" id="mgrPrimaryAddBtn">' + (isPlug ? '+ Game' : (isCur ? '+ Cursor' : '+ Trackball')) + '</button>' +
-      (isPlug ? ('<button type="button" class="lock-tab-btn" id="mgrSecBtn">Quick Play</button>') : ('<button type="button" class="lock-tab-btn" id="mgrResetDefBtn">Default</button>')) +
-      '<button type="button" class="lock-tab-btn" id="mgrOrderActBtn">&#8645; Order</button>' +
-      '<button type="button" class="lock-tab-btn' + (mgrShowFilters ? ' active' : '') + '" id="mgrToggleFiltBtn">Filters</button>' +
-    '</div><input class="dialog-input" id="mgrSearchInp" style="margin-bottom:0;height:32px" placeholder="Search ' + (isPlug ? 'plugin / game' : (isCur ? 'cursor' : 'trackball')) + ', #..." value="' + esc(managerQueryMap[kind] || '') + '"></div>';
+    headerBlock += '<div class="stealth-block"><div class="studio-dock-6" style="margin-bottom:6px">' +
+      '<button type="button" class="act5-btn primary" id="mgrPrimaryAddBtn">' + SVG_PLUS + '<span>' + (isPlug ? '+ Game' : (isCur ? '+ Cursor Image' : '+ Trackball Image')) + '</span></button>' +
+      (isPlug ? ('<button type="button" class="act5-btn" id="mgrSecBtn">' + SVG_PLAY + '<span>Quick Play</span></button>') : ('<button type="button" class="act5-btn" id="mgrResetDefBtn">' + SVG_RESTORE + '<span>Use Default</span></button>')) +
+      '<button type="button" class="act5-btn" id="mgrOrderActBtn">' + SVG_EDIT_SM + '<span>' + esc(t('reorder')) + '</span></button>' +
+    '</div><input class="dialog-input" id="mgrSearchInp" style="margin-bottom:0" placeholder="Search ' + (isPlug ? 'plugin / game' : (isCur ? 'cursor' : 'trackball')) + ', #, keyword..." value="' + esc(managerQueryMap[kind] || '') + '"></div>';
 
     function renderCards() {
       var list = filterItems(), h = '';
@@ -4131,8 +4134,7 @@
       return h || '<p class="dialog-copy">No ' + listKey + ' yet. Tap <b>' + (isPlug ? '+ Game' : '+ Image') + '</b> above to import.</p>';
     }
 
-    var showPanel = isPlug || mgrShowFilters;
-    var body = '<div class="compact-form">' + headerBlock + (showPanel ? topPanelHtml : '') + '<div class="trash-folder-list" id="mgrCardsList" style="max-height:' + (isPlug ? '28vh' : '32vh') + ';min-height:84px">' + renderCards() + '</div></div>';
+    var body = '<div class="compact-form">' + headerBlock + topPanelHtml + '<div class="trash-folder-list studio-card-list" id="mgrCardsList">' + renderCards() + '</div></div>';
     showDialog({
       dialogId: 'mgr-' + kind,
       reopen: function () { openTopPanelAssetManager(kind); },
@@ -4244,7 +4246,7 @@
   }
 
   function wireTrackballSystem() {
-    var orb = $('#trackballOrb'), core = $('#trackballCore'), pBtn = $('#radialPluginsBtn'), sBtn = $('#radialSettingsBtn');
+    var orb = $('#trackballOrb'), core = $('#trackballCore'), pBtn = $('#radialPluginsBtn'), sBtn = $('#radialSettingsBtn'), fBtn = $('#radialFloatBtn');
     var eDrw = $('#editorDrawer'), eBtn = $('#editorHandleBtn'), eBody = $('#editorDrawerBody');
     var pvBack = $('#pluginViewerBack'), pvFs = $('#pluginViewerFullscreenBtn');
     if (eBtn && eDrw && eBody) {
@@ -4294,6 +4296,24 @@
       e.preventDefault(); e.stopPropagation();
       radialOpen = false; syncTrackballUi(); playUiSound('radial_item'); openTopPanelAssetManager('trackballs');
     };
+    if (fBtn) {
+      bindTapAndLongPress(fBtn, function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        radialOpen = false;
+        trackballFloatDragReady = !trackballFloatDragReady;
+        syncTrackballUi();
+        playUiSound('radial_item');
+        if (trackballFloatDragReady) showToast('Drag Trackball anywhere on screen — release to place.');
+      }, function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        radialOpen = false;
+        trackballFloatDragReady = false;
+        trackballFloatPos = null;
+        syncTrackballUi();
+        playUiSound('radial_item');
+        showToast('Trackball reset to default position.');
+      });
+    }
     if (!orb) return;
 
     var down = false, moved = false, lpFired = false, lpTimer = null, lastTapTs = 0;
@@ -4335,6 +4355,12 @@
       }
       if (!moved) return;
       if (e.cancelable) e.preventDefault();
+      if (trackballFloatDragReady) {
+        trackballFloatPos = { x: p.x, y: p.y };
+        lx = p.x; ly = p.y;
+        syncTrackballUi();
+        return;
+      }
       var spd = parseFloat(state.prefs.trackballSensitivity) || 2.2;
       var stepDx = (p.x - lx) * spd, stepDy = (p.y - ly) * spd;
       cursorX += stepDx;
@@ -4361,9 +4387,15 @@
       if (dragLocked) triggerCursorEventAt('mousemove', cursorX, cursorY);
     }
     function onEnd() {
+      var wasFloatingMove = !!(down && moved && trackballFloatDragReady);
       down = false; clearTimeout(lpTimer);
       orb.classList.remove('rolling');
       if (core) core.style.transform = '';
+      if (wasFloatingMove) {
+        trackballFloatDragReady = false;
+        syncTrackballUi();
+        showToast('Trackball positioned.');
+      }
     }
     orb.addEventListener('touchstart', onStart, { passive: false });
     orb.addEventListener('touchmove', onMove, { passive: false });
@@ -5544,13 +5576,20 @@
       (!entry.isDir ? ['preview', SVG_COVER, 'Preview', ''] : null),
       (!entry.isDir ? ['open_ext', SVG_UPLOAD, 'Other App', ''] : null),
       (!entry.isDir ? ['to_mt', SVG_PLAY, 'Mini Theatre', ''] : null),
+      ['pin', SVG_PIN, m.pinned ? 'Unpin' : 'Pin', m.pinned ? 'active-opt' : ''],
       ['assign', SVG_EDIT_SM, 'Assign # (' + (m.assignedNumber || '-') + ')', ''],
-      ['rename', SVG_EDIT_SM, 'Rename', ''],
+      ['subsec', SVG_CAT, 'Subsection', m.subSectionId ? 'active-opt' : ''],
+      ['category', SVG_TAG, 'Category', m.category ? 'active-opt' : ''],
+      ['tags', SVG_TAG, 'Tags', m.tags ? 'active-opt' : ''],
       ['move', SVG_MOVE, 'Move', ''],
       ['copy', SVG_COPY, 'Copy', ''],
-      ['pin', SVG_PIN, m.pinned ? 'Unpin' : 'Pin', m.pinned ? 'active-opt' : ''],
-      ['meta', SVG_CAT, 'Cat / Tag / Subsec', ''],
-      ['delete', SVG_DEL, 'Delete', 'danger'],
+      (!entry.isDir ? ['export', SVG_EXP, 'Export', ''] : null),
+      ['priv', SVG_SPACE, priv ? 'To Standard' : 'To Private', ''],
+      ['archive', SVG_ARCHIVE, m.archived ? 'Unarchive' : 'Archive', m.archived ? 'active-opt' : ''],
+      ['hide', SVG_HIDE, m.hidden ? 'Unhide' : 'Hide', m.hidden ? 'active-opt' : ''],
+      ['rename', SVG_EDIT_SM, 'Rename', ''],
+      (!entry.isDir ? ['import_app', SVG_UPLOAD, 'Save Into Notes', ''] : null),
+      ['delete', SVG_DEL, 'Delete Permanently', 'danger'],
       (!entry.isDir ? ['share', SVG_SHARE, 'Share', ''] : null)
     ];
     var html = '<p class="dialog-copy" style="word-break:break-all">' + esc(entry.path) + (entry.isDir ? '' : (' · ' + fmFormatBytes(entry.size))) + '</p><div class="action-hub-grid">';
@@ -5558,6 +5597,7 @@
     html += '</div>';
     showDialog({
       dialogId: 'fm-act:' + entry.path,
+      reopen: function () { openDeviceEntryActions(entry); },
       icon: entry.isDir ? '&#128193;' : '&#128196;', eyebrow: fmMode === 'private' ? 'PRIVATE FILES +' : 'FILES +', title: entry.name, body: html,
       actions: [{ label: 'Cancel', onClick: closeDialog }]
     });
@@ -5576,6 +5616,48 @@
       }
       if (act === 'move') { openDeviceMoveCopyDialog([entry.path], true); return; }
       if (act === 'copy') { openDeviceMoveCopyDialog([entry.path], false); return; }
+      if (act === 'export') {
+        closeDialog();
+        if (hasNative() && window.NativeNotes.saveAttachmentToDevice) window.NativeNotes.saveAttachmentToDevice(entry.path, entry.name, entry.mimeType || 'application/octet-stream');
+        else showToast('Export unavailable.');
+        return;
+      }
+      if (act === 'import_app') {
+        var appDest = (fmVolumes[0] && fmVolumes[0].path);
+        closeDialog();
+        var tName = entry.name || 'Imported', tMime = entry.mimeType || inferMimeFromName(tName);
+        if (isTextBasedFile(entry) && hasNative() && window.NativeNotes.readDeviceTextFile && window.NativeNotes.createLocalFile) {
+          try {
+            var rd = JSON.parse(window.NativeNotes.readDeviceTextFile(entry.path) || '{}');
+            var cr = JSON.parse(window.NativeNotes.createLocalFile(tName, rd.text || '', tMime) || '{}');
+            if (cr.ok && cr.path) {
+              var sObj = { id: uid(), kind: 'file', path: cr.path, name: cr.name || tName, mimeType: cr.mimeType || tMime, description: '', category: m.category || '', tags: m.tags || '', originSection: 'files', subSectionId: null, createdAt: now(), updatedAt: now(), pinned: !!m.pinned, pinnedNotif: false, notifSticky: true, pinOrder: m.pinned ? nextPinOrder() : 999, archived: false, hidden: false, isPrivate: priv, trashedAt: null, assignedNumber: null };
+              var sbk = getItemBucket(sObj, 'sfile');
+              insertIntoBucketAt(sObj, sbk, nextFreeNumberInBucket(sbk));
+              state.files = state.files || []; state.files.unshift(sObj);
+              persist('Saved "' + tName + '" into Notes Files.');
+              return;
+            }
+          } catch (e) { }
+        }
+        if (hasNative() && window.NativeNotes.shareDeviceFile) window.NativeNotes.shareDeviceFile(entry.path, tMime);
+        else if (appDest) showToast('Share/Import to Notes ready.');
+        return;
+      }
+      if (act === 'priv') {
+        fmLoadVolumes();
+        var destRoot = priv ? ((fmVolumes[0] && fmVolumes[0].path) || '') : fmPrivateRoot;
+        if (!destRoot) { showToast(priv ? 'Grant Standard Storage access first.' : 'Private Vault unavailable.'); return; }
+        if (hasNative() && window.NativeNotes.copyOrMoveDeviceEntry) {
+          var mr = JSON.parse(window.NativeNotes.copyOrMoveDeviceEntry(entry.path, destRoot, true) || '{}');
+          closeDialog();
+          if (mr.ok) { render(); showToast(priv ? 'Moved to Standard Storage.' : 'Moved to Private Files +.'); }
+          else showToast(mr.error || 'Could not move between spaces.');
+        }
+        return;
+      }
+      if (act === 'archive') { m.archived = !m.archived; if (m.archived) m.hidden = false; closeDialog(); persist(m.archived ? 'Archived in Files +.' : 'Unarchived.'); return; }
+      if (act === 'hide') { m.hidden = !m.hidden; if (m.hidden) m.archived = false; closeDialog(); persist(m.hidden ? 'Hidden in Files +.' : 'Unhidden.'); return; }
       if (act === 'share') { closeDialog(); if (hasNative() && window.NativeNotes.shareDeviceFile) window.NativeNotes.shareDeviceFile(entry.path, entry.mimeType || ''); return; }
       if (act === 'pin') { m.pinned = !m.pinned; closeDialog(); persist(m.pinned ? 'Pinned.' : 'Unpinned.'); return; }
       if (act === 'assign') {
@@ -5603,23 +5685,38 @@
         });
         return;
       }
-      if (act === 'meta') {
+      if (act === 'subsec') {
         var subs = getSubsectionsFor('filemanager', priv);
-        var sOpts = '<option value="">None (Root)</option>';
-        for (var si = 0; si < subs.length; si++) sOpts += '<option value="' + esc(subs[si].id) + '">#' + (subs[si].order || (si + 1)) + ' ' + esc(subs[si].name) + '</option>';
+        var sOpts = '<option value="">Root (No Subsection)</option>';
+        for (var si = 0; si < subs.length; si++) sOpts += '<option value="' + esc(subs[si].id) + '"' + (m.subSectionId === subs[si].id ? ' selected' : '') + '>#' + (subs[si].order || (si + 1)) + ' ' + esc(subs[si].name) + '</option>';
         showDialog({
-          icon: '&#9998;', eyebrow: 'FILES + METADATA', title: entry.name,
-          body: '<input class="dialog-input" id="fmMetaCat" value="' + esc(m.category || '') + '" placeholder="Category">' +
-                '<input class="dialog-input" id="fmMetaTags" value="' + esc(m.tags || '') + '" placeholder="Tags">' +
-                '<select class="tax-select" id="fmMetaSub">' + sOpts + '</select>',
+          icon: '&#9635;', eyebrow: 'FILES + SUBSECTION', title: entry.name,
+          body: '<select class="tax-select" id="fmSubSel" style="width:100%">' + sOpts + '</select>',
+          actions: [
+            { label: 'New Subsection', onClick: function () { openCreateSubsectionDialog('filemanager', function (ns) { if (ns) { m.subSectionId = ns.id; persist('Assigned Subsection.'); } }, priv); } },
+            { label: 'Save', primary: true, onClick: function () { m.subSectionId = ($('#fmSubSel') && $('#fmSubSel').value) || null; closeDialog(); persist('Subsection updated.'); } }
+          ]
+        });
+        return;
+      }
+      if (act === 'category') {
+        showDialog({
+          icon: '&#9635;', eyebrow: 'FILES + CATEGORY', title: entry.name,
+          body: '<input class="dialog-input" id="fmCatOnlyInp" maxlength="40" value="' + esc(m.category || '') + '" placeholder="Category">',
           actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Save', primary: true, onClick: function () {
-            m.category = ($('#fmMetaCat').value || '').trim();
-            m.tags = ($('#fmMetaTags').value || '').trim();
-            m.subSectionId = ($('#fmMetaSub') && $('#fmMetaSub').value) || null;
-            closeDialog(); persist('Metadata updated.');
+            m.category = ($('#fmCatOnlyInp').value || '').trim(); closeDialog(); persist('Category updated.');
           } }]
         });
-        if ($('#fmMetaSub')) $('#fmMetaSub').value = m.subSectionId || '';
+        return;
+      }
+      if (act === 'tags') {
+        showDialog({
+          icon: '#', eyebrow: 'FILES + TAGS', title: entry.name,
+          body: '<input class="dialog-input" id="fmTagsOnlyInp" maxlength="80" value="' + esc(m.tags || '') + '" placeholder="Tags (comma separated)">',
+          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Save', primary: true, onClick: function () {
+            m.tags = ($('#fmTagsOnlyInp').value || '').trim(); closeDialog(); persist('Tags updated.');
+          } }]
+        });
         return;
       }
       if (act === 'delete') {
@@ -5722,8 +5819,7 @@
     // 2. Non-Scrolling Volumes Grid (Internal, External SD, USB OTG, Private Vault all immediately visible)
     var volBar = document.createElement('div');
     volBar.className = 'fm-volumes-grid';
-    var vHtml = '<button type="button" class="fm-vol-chip' + (priv ? ' active' : '') + '" id="fmSwitchModeBtn">' + (priv ? 'Private Files + &#8644; Std' : 'Files + &#8644; Priv') + '</button>' +
-      '<button type="button" class="fm-vol-chip" id="fmExitModeBtn">Exit Files +</button>';
+    var vHtml = '';
     if (priv && fmPrivateRoot) {
       vHtml += '<button type="button" class="fm-vol-chip' + (fmCurrentPath.indexOf(fmPrivateRoot) === 0 ? ' active' : '') + '" data-fm-vol="' + esc(fmPrivateRoot) + '">' + SVG_SPACE + 'Private Vault</button>';
     }
@@ -5754,8 +5850,6 @@
 
     var volBtns = $$('[data-fm-vol]', area);
     for (var vb = 0; vb < volBtns.length; vb++) volBtns[vb].onclick = function () { fmCurrentPath = this.getAttribute('data-fm-vol'); clearSelection(); render(); };
-    if ($('#fmSwitchModeBtn')) $('#fmSwitchModeBtn').onclick = function () { enterFileManagerMode(priv ? 'standard' : 'private'); };
-    if ($('#fmExitModeBtn')) $('#fmExitModeBtn').onclick = function () { fmMode = 'off'; view = 'files'; clearSelection(); render(); showToast('Returned to Files'); };
     if ($('#fmUpDirBtn')) $('#fmUpDirBtn').onclick = function () {
       var idx = fmCurrentPath.lastIndexOf('/');
       if (idx > 0) fmCurrentPath = fmCurrentPath.slice(0, idx);
@@ -5973,9 +6067,9 @@
       ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 2.9.9']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.0']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 2.9.9</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.0</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -8687,10 +8781,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '2.9.9',
+      appVersion: '3.0.0',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v2.9.9 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, trackball, desktop cursor, radial menu, Files + mode, Mini Theatre in Notepad (with Dedicated Lock), HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.0 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, movable floating trackball, desktop cursor, radial menu, Files + mode, Mini Theatre in Notepad (with Dedicated Lock), HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, elementAnimations, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -8741,7 +8835,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 2.9.9 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.0 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -8781,8 +8875,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '2.9.9';
-    vis._documentation.guide = 'Unique Select Notes v2.9.9 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.0';
+    vis._documentation.guide = 'Unique Select Notes v3.0.0 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -8924,7 +9018,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '2.9.9', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.0', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -8949,7 +9043,7 @@
           media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
           tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
           sounds: extractedSnd, soundPackId: syncedSnd ? syncedSnd.id : '',
-          appVersion: obj.appVersion || '2.9.9', assignedNumber: null, createdAt: now(), updatedAt: now()
+          appVersion: obj.appVersion || '3.0.0', assignedNumber: null, createdAt: now(), updatedAt: now()
         };
         state.themes = state.themes || [];
         ensureThemeNumbers();
@@ -8980,7 +9074,7 @@
         animation: obj.animation || { preset: 'none', speedSec: 4, customCss: '' },
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
-        appVersion: obj.appVersion || '2.9.9', assignedNumber: null, createdAt: now(), updatedAt: now()
+        appVersion: obj.appVersion || '3.0.0', assignedNumber: null, createdAt: now(), updatedAt: now()
       };
       state.themes = state.themes || [];
       ensureThemeNumbers();
@@ -9120,10 +9214,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '2.9.9',
+      appVersion: '3.0.0',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v2.9.9. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.0. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -9441,7 +9535,7 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v2.9.9', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.0', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
@@ -9569,9 +9663,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v2.9.9-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.0-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v2.9.9-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.0-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -9725,7 +9819,7 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v2.9.9', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.0', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -9814,9 +9908,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v2.9.9-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.0-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v2.9.9-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.0-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -9858,7 +9952,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '2.9.9', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.0', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -10056,7 +10150,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v2.9.9', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.0', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -10153,9 +10247,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v2.9.9-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.0-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v2.9.9-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.0-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -10201,7 +10295,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '2.9.9', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.0', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -10647,13 +10741,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v2.9.9)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v2.9.9 Maps.'],
-      ['8. Trackball, Files + Mode & Mini Theatre (v2.9.9)', 'Tap bottom slide handle for beneath menu or long-press for Trackball + Cursor (docks beside Back/Cancel in dialogs). Double-tap the Files tab for Files + / Private Files + (Internal, SD Card, OTG + Format filters + PIN/Password). Tap Mini Theatre above Notepad for blank direct editing, per-Notepad dedicated lock, and independent fullscreen workspace.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v3.0.0)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v3.0.0 Maps.'],
+      ['8. Floating Trackball, Files + Mode & Mini Theatre (v3.0.0)', 'Tap bottom slide handle for beneath menu or long-press for Trackball + Cursor (long-press Trackball & tap the center move icon beside + Plugins/+ Settings to float it anywhere on screen). Double-tap the Files tab for Files + / Private Files + (Internal, SD Card, OTG + Format filters + full item actions). Tap Mini Theatre above Notepad for blank direct editing, per-Notepad dedicated lock, and independent fullscreen workspace.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v2.9.9', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.0', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -10669,7 +10763,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v2.9.9</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.0</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
