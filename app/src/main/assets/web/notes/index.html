@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.1</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.2</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -75,30 +75,6 @@
 
     <!-- Bottom Dock: Balanced Primary Actions ABOVE Blank Slide-Up Tool Desk -->
     <div class="bottom-dock" id="bottomDock">
-      <!-- Balanced 5-Button Dock (+ Note, + Article, + Folder, + File, + Import) -->
-      <footer class="bottom-actions five-action-dock" id="bottomActions">
-        <button class="act5-btn" id="btnAddNote" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 14h-2v-3H8v-2h3V8h2v3h3v2h-3v3z"/></svg>
-          <span>+ Note</span>
-        </button>
-        <button class="act5-btn" id="btnAddArticle" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
-          <span>+ Article</span>
-        </button>
-        <button class="act5-btn" id="btnAddFolder" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-2 8h-2v2h-2v-2h-2v-2h2v-2h2v2h2v2z"/></svg>
-          <span>+ Folder</span>
-        </button>
-        <button class="act5-btn" id="btnAddFile" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-5-7v-2h-2v2H9v2h2v2h2v-2h2v-2h-2z"/></svg>
-          <span>+ File</span>
-        </button>
-        <button class="act5-btn" id="btnAddImport" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
-          <span>+ Import</span>
-        </button>
-      </footer>
-
       <!-- Auto-Appearing Multi/Single-Select Bar (Matching Bottom Dock Style, Icons & Clear Selected State) -->
       <footer class="select-actions five-action-dock hidden" id="selectActions">
         <button class="sel-btn" id="selAllBtn" type="button">
@@ -127,11 +103,36 @@
         </button>
       </footer>
 
-      <div class="home-drawer" id="homeDrawer">
-        <button class="edge-handle" id="homeHandleBtn" type="button" aria-expanded="false" aria-label="Toggle tools desk">
-          <span class="edge-grip"></span>
-        </button>
-        <div class="edge-body hidden" id="homeDrawerBody">
+      <div class="home-bottom-host" id="homeBottomHost">
+        <!-- Balanced 5-Button Dock (+ Note, + Article, + Folder, + File, + Import) -->
+        <footer class="bottom-actions five-action-dock" id="bottomActions">
+          <button class="act5-btn" id="btnAddNote" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 14h-2v-3H8v-2h3V8h2v3h3v2h-3v3z"/></svg>
+            <span>+ Note</span>
+          </button>
+          <button class="act5-btn" id="btnAddArticle" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+            <span>+ Article</span>
+          </button>
+          <button class="act5-btn" id="btnAddFolder" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-2 8h-2v2h-2v-2h-2v-2h2v-2h2v2h2v2z"/></svg>
+            <span>+ Folder</span>
+          </button>
+          <button class="act5-btn" id="btnAddFile" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-5-7v-2h-2v2H9v2h2v2h2v-2h2v-2h-2z"/></svg>
+            <span>+ File</span>
+          </button>
+          <button class="act5-btn" id="btnAddImport" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
+            <span>+ Import</span>
+          </button>
+        </footer>
+
+        <div class="home-drawer" id="homeDrawer">
+          <button class="edge-handle" id="homeHandleBtn" type="button" aria-expanded="false" aria-label="Toggle tools desk">
+            <span class="edge-grip"></span>
+          </button>
+          <div class="edge-body hidden" id="homeDrawerBody">
           <!-- Full-Size Search Bar with Attached Global Box & Section Scope -->
           <section class="toolbar" id="toolbar">
             <div class="search-box search-full">
@@ -245,6 +246,7 @@
             </button>
           </div>
         </div>
+        </div>
       </div>
     </div>
   </div>
@@ -309,19 +311,7 @@
             <span class="mt-resize-grip"></span>
           </div>
           <div class="mini-theatre-fs-bottom hidden" id="miniTheatreFsBottom">
-            <footer class="bottom-bar five-action-dock" id="mtDock5">
-              <button class="act5-btn primary" id="mtAddNote" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg><span>+ Note</span></button>
-              <button class="act5-btn" id="mtAddArticle" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg><span>+ Article</span></button>
-              <button class="act5-btn" id="mtAddFolder" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg><span>+ Folder</span></button>
-              <button class="act5-btn" id="mtAddFile" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/></svg><span>+ File</span></button>
-              <button class="act5-btn" id="mtAddImport" type="button"><svg class="btn-svg" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg><span>+ Import</span></button>
-            </footer>
-            <div class="home-drawer" id="mtBottomDrawer">
-              <button class="edge-handle" id="mtBottomHandleBtn" type="button" aria-expanded="false" aria-label="Toggle Mini Theatre bottom panel">
-                <span class="edge-grip"></span>
-              </button>
-              <div class="edge-body hidden" id="mtBottomDrawerBody"></div>
-            </div>
+            <div class="home-bottom-slot" id="mtDockSlot"></div>
           </div>
         </div>
       </div>
@@ -405,12 +395,7 @@
         <button class="save-button ed-save-btn" id="editorLockedSave" type="button">Save</button>
         <button class="ed-act-btn active-lock-btn" id="editorUnlockBtn" type="button">&#128275; Unlock</button>
       </div>
-      <div class="home-drawer editor-drawer" id="editorDrawer">
-        <button class="edge-handle" id="editorHandleBtn" type="button" aria-expanded="false" aria-label="Tap: Notepad tools · Long-press: Trackball">
-          <span class="edge-grip"></span>
-        </button>
-        <div class="edge-body hidden" id="editorDrawerBody"></div>
-      </div>
+      <div class="home-bottom-slot editor-dock-slot" id="editorDockSlot"></div>
     </section>
   </div>
 

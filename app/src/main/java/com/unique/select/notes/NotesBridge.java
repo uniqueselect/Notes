@@ -154,7 +154,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.1")
+                    .put("versionName", "3.0.2")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -333,6 +333,10 @@ public final class NotesBridge {
 
     // ---- App Lock & Per-Section PIN / Password / Biometric Security ----
 
+    private static String modeKey(String scope) {
+        return "app".equals(scope) ? "lock_method" : ("sec_" + scope + "_mode");
+    }
+
     private static String saltKey(String scope, String type) {
         if ("app".equals(scope)) return ("pin".equals(type) ? "pin" : "pass") + "_salt";
         return "sec_" + scope + "_" + type + "_salt";
@@ -341,6 +345,15 @@ public final class NotesBridge {
     private static String hashKey(String scope, String type) {
         if ("app".equals(scope)) return ("pin".equals(type) ? "pin" : "pass") + "_hash";
         return "sec_" + scope + "_" + type + "_hash";
+    }
+
+    private static JSONObject buildScopeSecretMeta(SharedPreferences p, String scope) throws Exception {
+        String mode = p.getString(modeKey(scope), "");
+        return new JSONObject()
+                .put("hasPin", p.contains(hashKey(scope, "pin")))
+                .put("hasPass", p.contains(hashKey(scope, "password")))
+                .put("hasBio", "biometric".equals(mode))
+                .put("mode", mode);
     }
 
     @JavascriptInterface
@@ -352,25 +365,22 @@ public final class NotesBridge {
 
             JSONObject secSecrets = new JSONObject();
             for (String sc : SCOPES) {
-                secSecrets.put(sc, new JSONObject()
-                        .put("hasPin", p.contains(hashKey(sc, "pin")))
-                        .put("hasPass", p.contains(hashKey(sc, "password"))));
+                secSecrets.put(sc, buildScopeSecretMeta(p, sc));
             }
             for (String k : p.getAll().keySet()) {
                 if (!k.startsWith("sec_")) continue;
                 String dynScope = null;
                 if (k.endsWith("_pin_hash")) dynScope = k.substring(4, k.length() - 9);
                 else if (k.endsWith("_password_hash")) dynScope = k.substring(4, k.length() - 14);
+                else if (k.endsWith("_mode")) dynScope = k.substring(4, k.length() - 5);
                 if (dynScope != null && !dynScope.isEmpty() && !secSecrets.has(dynScope)) {
-                    secSecrets.put(dynScope, new JSONObject()
-                            .put("hasPin", p.contains(hashKey(dynScope, "pin")))
-                            .put("hasPass", p.contains(hashKey(dynScope, "password"))));
+                    secSecrets.put(dynScope, buildScopeSecretMeta(p, dynScope));
                 }
             }
 
             return new JSONObject()
                     .put("appLock", p.getBoolean("app_lock", false))
-                    .put("lockMethod", p.getString("lock_method", "pin"))
+                    .put("lockMethod", p.getString("lock_method", "biometric"))
                     .put("useBiometric", p.getBoolean("use_biometric", false))
                     .put("hasPin", p.contains(hashKey("app", "pin")))
                     .put("hasPassword", p.contains(hashKey("app", "password")))
@@ -464,14 +474,37 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
+    public String setSectionAuthMode(String scope, String mode) {
+        try {
+            if (scope == null || scope.trim().isEmpty()) scope = "app";
+            if (!"biometric".equals(mode) && !"pin".equals(mode) && !"password".equals(mode)) {
+                throw new IllegalArgumentException("Unsupported auth mode.");
+            }
+            activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(modeKey(scope), mode)
+                    .commit();
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
     public String clearSectionSecret(String scope, String type) {
         if (scope == null || scope.trim().isEmpty()) scope = "app";
-        SharedPreferences.Editor ed = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE).edit();
+        SharedPreferences p = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = p.edit();
         if ("both".equals(type)) {
             ed.remove(saltKey(scope, "pin")).remove(hashKey(scope, "pin"));
             ed.remove(saltKey(scope, "password")).remove(hashKey(scope, "password"));
+            if (!"app".equals(scope)) ed.remove(modeKey(scope));
+        } else if ("biometric".equals(type)) {
+            if (!"app".equals(scope)) ed.remove(modeKey(scope));
         } else {
             ed.remove(saltKey(scope, type)).remove(hashKey(scope, type));
+            if (!"app".equals(scope) && type.equals(p.getString(modeKey(scope), ""))) {
+                ed.remove(modeKey(scope));
+            }
         }
         ed.commit();
         return okJson();
