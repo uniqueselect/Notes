@@ -5,21 +5,22 @@
 [![Offline](https://img.shields.io/badge/Privacy-100%25%20Offline-0F52BA?style=flat-square)](#specifications)
 [![License](https://img.shields.io/badge/License-Proprietary%20All%20Rights%20Reserved-red?style=flat-square)](#license)
 
-Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) — Standard & Private File Manager (Internal, External SD, USB OTG + PIN/Password locks), Trackball & Desktop Cursor with Drawer Swipe + Curved HTML5 Plugins, Draggable & Fullscreen Mini Theatre in Notepad, 97-Element Theme/UI Sounds/Combined Studios with Date & Time Auto-Scheduler, Sticky Notification Tile, In-Widget Capture, and KitKat Calculator Disguise across Android **4.4–17 (API 19–37)**.
+Offline-first Android **Notes & Files +** workspace by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) across Android **4.4–17 (API 19–37)** with zero network permissions.
 
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`2.9.8`** *(Current)*: `v2.9.8` (`versionCode 54`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v2.9.8)
-> * **Prior Versions**: `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.1`** *(Latest)*: `v3.0.1` (`versionCode 57`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.1)
+> * **Prior Versions**: `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Standard & Private File Manager + PIN/Password**: Double-tap **Folders** under the bottom slide panel to toggle **File Manager** (Internal Storage, External SD & USB OTG) and **Private File Manager**, with the exact Notes interface, `#` ordering, Subsections, isolated Section Categories/Tags, Multi-Select Move/Copy/Delete, and independent PIN/Password/Biometric protection.
-* **Notepad Mini Theatre & Trackball Swipe**: Slide/tap **Mini Theatre** above `Write here...` to dock scrollable quotes, images, audio, video, or notes (`draggable` keeping 1+ writable line) or expand Fullscreen with Top & Bottom Slide Panel replicas + `+ Note`, `+ Article`, `+ Folder`, `+ File`, `+ Import`. Trackball supports direct cursor swiping across drawers and double-tap drag-lock alongside curved **`+ Plugins`** (offline HTML5/ZIP games) & **`+ Settings`**.
-* **97-Element Studios, Sticky Tile & Privacy Disguise**: `v2.9.8` UI Sounds, Themes & Combined Studios with Date/Time Auto-Activation Scheduler, `Tap to capture anytime` `specialUse` Notification Tile, KitKat Calculator Disguise, and zero `INTERNET` permission.
+* **Files + & Device Storage**: Double-tap **Files** for **Files +** and **Private Files +** across Internal Storage, External SD & USB OTG with format/extension grouping, independent `#` counts, Subsections, isolated Section Categories/Tags, full Notepad/Move/Copy/Export/Archive/Hide actions, and lock protection.
+* **Notepad, Blank Mini Theatre & Dedicated Locks**: Keyboard-aware Notepad preserves bottom toolbars when dismissed; **Mini Theatre** offers blank direct entry, resizable docked media/reference playback, per-Notepad dedicated PIN/Password + Biometric lock, and an isolated Fullscreen workspace.
+* **Floating Trackball, Curved Radial & + Plugins**: Long-press the bottom slide handle for Trackball & Cursor (tap radial move icon to float anywhere; long-press it to reset centered), curved **`+ Plugins`** (offline HTML5/ZIP runner & manager) & **`+ Settings`**.
+* **Studios, Quick Capture & Disguise**: 97-element Theme/UI Sounds/Combined Studios with Date/Time auto-scheduler, Sticky Notification Tile & Home Widget capture, **Standard/Private** App & Section locks, and KitKat Calculator Disguise.
 
 ---
 
@@ -28,18 +29,18 @@ Offline-first Android **Notes & File Manager** hybrid by **[Unique Select](https
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v2.9.8` (`versionCode 54`) |
+| **Current Release** | `v3.0.1` (`versionCode 57`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private & Scoped Device Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v2.9.8.apk`](https://github.com/uniqueselect/Notes/releases/tag/v2.9.8) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.1.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.1) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`2.9.8`)
+## Build From Source (`3.0.1`)
 
 ```bash
-git clone -b 2.9.8 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.1 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
