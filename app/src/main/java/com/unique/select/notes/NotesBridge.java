@@ -154,7 +154,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.0")
+                    .put("versionName", "3.0.1")
                     .toString();
         } catch (Exception e) {
             return "{}";
