@@ -10,17 +10,17 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.6`** *(Latest)*: `v3.0.6` (`versionCode 62`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.6)
-> * **Prior Versions**: `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.7`** *(Latest)*: `v3.0.7` (`versionCode 63`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.7)
+> * **Prior Versions**: `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Files +, Sequential `1..N` & Clean Top Sliders**: Double-tap **Files** for **Files +** across Internal Storage, External SD & USB OTG with resilient permission/filter handling, continuous `1..N` directory-then-file ordering (grouped only when format/extension is selected), and horizontal Format/Extension sliders with collision-free Section Tags.
-* **Direct `+ Folder` / `+ File`, Notepad Flow & Item Properties**: Top Slide Panel dictates destination for instant `+ Folder` and `+ File` creation while keeping the unified bottom dock at Home, auto-opens text files in Notepad by default, and adds **Properties** (with one-tap **Copy Path**) plus fixed **Share** across sections & `Files +`.
-* **MiXplorer Queue, Live Progress & Clean Mini Theatre**: Queue **Copy**, **Move**, and direct **Extract To...** tasks in **Clipboard**, monitor live In-App & Notification Bar progress with elapsed timing, and use **Mini Theatre** with balanced button grids & dedicated lock.
-* **Biometric Security, Studios, Trackball & Quick Capture**: Default Biometric locks + KitKat Calculator Disguise, 97-element Theme/Sounds/Combined Studios with Date/Time scheduler, Floating Trackball + HTML5 Plugins, Notification Tile & Home Widget.
+* **Properties, Prefix Search & Compact Top Panel**: Full-space multi-column **Properties** (Size w/ exact bytes, Created & Modified with ms, long-press copy on every block), compact Top Slide Panel with **Formats** / **Subformats** headings & live 1-letter prefix search keeping focus, plus zero-duplicate section numbering (`Note #1, #2 → Folder #3`).
+* **Default Subsections & Bottom Dock Everywhere**: Built-in **Notes, Articles, Folders, Files, Pinned** subsections + **`Pin Subsection`** across sections and **Mini Theatre** (with collapsible top panel), bottom navigation ordered **Notes · Articles · Folders · Files · Pinned · Settings**, and unified Bottom Slide Panel visible across Settings, Plugins, Trackballs & Cursors.
+* **Files +, Smooth Cursor & Top-Panel Managers**: Double-tap **Files** for **Files +** (Internal, SD & USB OTG), lag/glitch-free Trackball cursor with selected states across all controls, **Plugins / Trackball / Cursor** controls organized in the Top Slide Panel, MiXplorer queue & live progress.
+* **Biometric Security, Studios & Quick Capture**: Default Biometric locks + KitKat Calculator Disguise, 97-element Theme/Sounds/Combined Studios with Date/Time scheduler, Notification Tile & Home Widget.
 
 ---
 
@@ -29,18 +29,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.6` (`versionCode 62`) |
+| **Current Release** | `v3.0.7` (`versionCode 63`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private & Scoped Device Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v3.0.6.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.6) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.7.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.7) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.6`)
+## Build From Source (`3.0.7`)
 
 ```bash
-git clone -b 3.0.6 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.7 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
