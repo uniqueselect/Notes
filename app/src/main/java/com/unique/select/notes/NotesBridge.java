@@ -175,7 +175,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.5")
+                    .put("versionName", "3.0.6")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -2023,7 +2023,7 @@ public final class NotesBridge {
             for (File k : kids) {
                 String n = k.getName();
                 if ("emulated".equals(n) || "self".equals(n)) continue;
-                if (k.isDirectory() && k.canRead()) {
+                if (k.isDirectory() && k.canRead() && k.listFiles() != null) {
                     try {
                         String cp = k.getCanonicalPath();
                         if (!roots.contains(cp)) roots.add(cp);
@@ -2142,7 +2142,7 @@ public final class NotesBridge {
                     if (kids == null) continue;
                     for (File k : kids) {
                         String nm = k.getName();
-                        if ("emulated".equals(nm) || "self".equals(nm) || !k.isDirectory() || !k.canRead()) continue;
+                        if ("emulated".equals(nm) || "self".equals(nm) || !k.isDirectory() || !k.canRead() || k.listFiles() == null) continue;
                         String cp = k.getCanonicalPath();
                         if (seen.contains(cp)) continue;
                         seen.add(cp);
@@ -2176,9 +2176,9 @@ public final class NotesBridge {
             File dir = safeDevicePath(dirPath, true, true);
             if (!dir.isDirectory()) throw new IllegalArgumentException("Not a folder.");
             File[] kids = dir.listFiles();
+            if (kids == null) throw new IllegalStateException("Cannot read directory (storage permission or media unavailable): " + dir.getPath());
             JSONArray entries = new JSONArray();
-            if (kids != null) {
-                for (File f : kids) {
+            for (File f : kids) {
                     String name = f.getName();
                     boolean isDir = f.isDirectory();
                     String ext = "";
@@ -2193,7 +2193,6 @@ public final class NotesBridge {
                             .put("ext", ext)
                             .put("mimeType", isDir ? "inode/directory" : guessMimeFromName(name))
                             .put("hiddenDot", name.startsWith(".")));
-                }
             }
             return new JSONObject()
                     .put("ok", true)
@@ -2346,7 +2345,7 @@ public final class NotesBridge {
         try {
             File f = safeDevicePath(path, true, true);
             if (!f.isFile()) throw new IllegalArgumentException("File not found.");
-            Uri uri = NativeFileProvider.exposeWritable(activity, f);
+            Uri uri = NativeFileProvider.exposeDeviceFile(activity, f, true);
             String mime = blank(mimeType, guessMimeFromName(f.getName()));
             final Intent view = new Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, mime)
@@ -2367,14 +2366,20 @@ public final class NotesBridge {
         try {
             File f = safeDevicePath(path, true, true);
             if (!f.isFile()) throw new IllegalArgumentException("File not found.");
-            Uri uri = NativeFileProvider.expose(activity, f);
+            Uri uri = NativeFileProvider.exposeDeviceFile(activity, f, false);
             String mime = blank(mimeType, guessMimeFromName(f.getName()));
             final Intent send = new Intent(Intent.ACTION_SEND)
                     .setType(mime)
                     .putExtra(Intent.EXTRA_STREAM, uri)
+                    .putExtra(Intent.EXTRA_SUBJECT, f.getName())
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (Build.VERSION.SDK_INT >= 16) {
+                send.setClipData(ClipData.newUri(activity.getContentResolver(), f.getName(), uri));
+            }
             activity.runOnUiThread(new Runnable() {
-                @Override public void run() { activity.startActivity(Intent.createChooser(send, "Share file")); }
+                @Override public void run() {
+                    try { activity.startActivity(Intent.createChooser(send, "Share " + f.getName())); } catch (Exception ignored) { }
+                }
             });
             return okJson();
         } catch (Exception e) {

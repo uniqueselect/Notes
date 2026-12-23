@@ -48,6 +48,16 @@ public final class NativeFileProvider extends ContentProvider {
         return exposeInternal(context, file, true, targetAttachmentPath);
     }
 
+    /** Exposes a validated device storage file (checked by NotesBridge.safeDevicePath) via FileProvider URI. */
+    static Uri exposeDeviceFile(Context context, File file, boolean writable) throws IOException {
+        if (file == null || !file.isFile()) throw new IOException("File not found.");
+        File canonical = file.getCanonicalFile();
+        String id = UUID.randomUUID().toString();
+        EXPOSED.put(id, canonical);
+        if (writable) WRITABLE.put(id, Boolean.TRUE);
+        return Uri.parse("content://" + context.getPackageName() + ".files/" + id);
+    }
+
     private static Uri exposeInternal(Context context, File file, boolean writable, String syncTargetPath) throws IOException {
         File canonical = file.getCanonicalFile();
         File cache = context.getCacheDir().getCanonicalFile();

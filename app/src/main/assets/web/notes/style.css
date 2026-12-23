@@ -514,13 +514,24 @@ body.is-fullscreen .editor-panel {
 .folder-subtabs {
   display: -webkit-flex;
   display: flex;
-  -webkit-flex-wrap: wrap;
-  flex-wrap: wrap;
+  -webkit-flex-wrap: nowrap;
+  flex-wrap: nowrap;
+  -webkit-align-items: center;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   gap: 5px;
   margin-left: 0;
+  padding: 2px 0;
 }
+.folder-subtabs::-webkit-scrollbar { height: 0; display: none; }
 .subtab-btn {
-  padding: 4px 8px;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 4px 9px;
   border-radius: 7px;
   background: #141a24;
   border: 1px solid #273242;
@@ -4549,19 +4560,21 @@ body[data-theme="bw"] .strip-icon-btn.active {
 .file-ext-bar {
   display: -webkit-flex;
   display: flex;
-  -webkit-flex-wrap: wrap;
-  flex-wrap: wrap;
+  -webkit-flex-wrap: nowrap;
+  flex-wrap: nowrap;
   -webkit-align-items: center;
   align-items: center;
-  gap: 5px;
-  margin: 0 0 7px;
-  padding: 6px 7px;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 6px;
   border-radius: 10px;
   border: 1px solid rgba(125, 211, 252, 0.22);
   background: rgba(12, 27, 48, 0.50);
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
 }
 .file-ext-search {
-  width: 118px !important;
+  width: 106px !important;
   -webkit-flex: 0 0 auto !important;
   flex: 0 0 auto !important;
   height: 27px !important;
@@ -4570,6 +4583,23 @@ body[data-theme="bw"] .strip-icon-btn.active {
   padding: 0 8px !important;
   font-size: 10px !important;
 }
+.file-ext-scroll {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: nowrap;
+  flex-wrap: nowrap;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  gap: 5px;
+}
+.file-ext-scroll::-webkit-scrollbar { height: 0; display: none; }
 .stealth-mode-row {
   display: -webkit-flex;
   display: flex;
@@ -4644,13 +4674,23 @@ body[data-theme="bw"] .stealth-block {
   -webkit-flex-direction: column;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 8px;
+  margin: 0;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
 }
 .sec-tax-box {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 4px;
   padding: 7px 8px;
   border-radius: 12px;
   border: 1px solid rgba(125, 211, 252, 0.28);
   background: rgba(14, 30, 52, 0.72);
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  overflow: visible;
 }
 body[data-theme="light"] .sec-tax-box {
   background: rgba(255, 255, 255, 0.92);
@@ -4727,9 +4767,15 @@ body[data-theme="bw"] .sec-tax-box {
   -webkit-flex-wrap: nowrap;
   flex-wrap: nowrap;
   overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  min-height: 29px;
+  padding: 1px 0;
   gap: 5px;
   align-items: center;
   scrollbar-width: none;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
 }
 .top-drawer {
   position: relative;
@@ -4780,6 +4826,11 @@ body[data-theme="bw"] #homeDrawer > .edge-body {
 }
 .sec-tax-pills::-webkit-scrollbar { display: none; }
 .top-edge-body {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 6px;
   border-top: 0 !important;
   border-bottom: 1px solid rgba(125, 211, 252, 0.16);
   max-height: calc(var(--usn-stable-vh, 100vh) - 140px);
@@ -4787,38 +4838,45 @@ body[data-theme="bw"] #homeDrawer > .edge-body {
   padding: 8px 9px 10px;
   line-height: 1.35;
 }
+.top-edge-body > * {
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  min-width: 0;
+  box-sizing: border-box;
+}
 .top-edge-body .sec-tax-stack {
   -webkit-flex-direction: column;
   flex-direction: column;
-  gap: 5px;
-  margin-bottom: 2px;
+  gap: 6px;
+  margin: 0;
 }
 .top-edge-body .sec-tax-box {
   width: 100%;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 7px 8px;
 }
 .top-edge-body .sec-tax-head {
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 .top-edge-body .sec-tax-controls {
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 .top-edge-body .subsec-quick-row {
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 .top-edge-body .subsec-bar-wrap {
-  margin-bottom: 4px;
+  margin-bottom: 0;
+  padding: 2px 0;
 }
 .top-edge-handle {
   width: 100%;
   padding: 6px 10px;
 }
 .top-edge-body .content-heading {
-  margin-bottom: 5px;
+  margin-bottom: 0;
 }
 .top-edge-body .sec-tax-stack:last-child {
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 
 /* Notepad Persistent Bottom Slide Handle */
@@ -5149,18 +5207,12 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   min-width: 86px;
 }
 
-/* Files + Mode Tab Accents (Standard vs Private) */
+/* Files + Mode Tab Accent */
 .segment.fm-standard {
   border-color: rgba(16, 185, 129, 0.72) !important;
   background: linear-gradient(145deg, rgba(16, 185, 129, 0.24), rgba(5, 150, 105, 0.14)) !important;
   color: #6EE7B7 !important;
   box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.35), 0 4px 12px rgba(16, 185, 129, 0.18);
-}
-.segment.fm-private {
-  border-color: rgba(245, 158, 11, 0.78) !important;
-  background: linear-gradient(145deg, rgba(245, 158, 11, 0.26), rgba(217, 119, 6, 0.16)) !important;
-  color: #FCD34D !important;
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.38), 0 4px 12px rgba(245, 158, 11, 0.2);
 }
 
 /* File Manager Volumes & Breadcrumbs */

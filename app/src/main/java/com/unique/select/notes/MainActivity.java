@@ -863,9 +863,11 @@ public class MainActivity extends Activity {
             wasInBackground = false;
             evalJs("window.onAppResumeLockCheck&&window.onAppResumeLockCheck()");
         }
-        if (pageReady && (NotesWidgetStorage.hasPendingOps(this)
-                || NoteNotificationHelper.hasPendingItems(this))) {
-            evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
+        if (pageReady) {
+            evalJs("window.onStoragePermissionChanged&&window.onStoragePermissionChanged(" + hasAllStorageAccess() + ")");
+            if (NotesWidgetStorage.hasPendingOps(this) || NoteNotificationHelper.hasPendingItems(this)) {
+                evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
+            }
         }
     }
 
@@ -877,9 +879,11 @@ public class MainActivity extends Activity {
                 NoteNotificationHelper.showQuickCapture(this);
             }
         }
-        if (pageReady && (NotesWidgetStorage.hasPendingOps(this)
-                || NoteNotificationHelper.hasPendingItems(this))) {
-            evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
+        if (pageReady) {
+            evalJs("window.onStoragePermissionChanged&&window.onStoragePermissionChanged(" + hasAllStorageAccess() + ")");
+            if (NotesWidgetStorage.hasPendingOps(this) || NoteNotificationHelper.hasPendingItems(this)) {
+                evalJs("window.onWidgetPendingSync&&window.onWidgetPendingSync()");
+            }
         }
     }
 
