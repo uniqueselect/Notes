@@ -10,17 +10,17 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.4`** *(Latest)*: `v3.0.4` (`versionCode 60`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.4)
-> * **Prior Versions**: `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.5`** *(Latest)*: `v3.0.5` (`versionCode 61`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.5)
+> * **Prior Versions**: `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Files + & Persistent Bottom Panel**: Double-tap **Files** for **Files +** and **Private Files +** across Internal Storage, External SD & USB OTG without closing the bottom slide panel until dismissed manually.
-* **MiXplorer Task Queue & Archive Extractor**: Select items for **Copy**, **Move**, **Extract Here**, and **Extract To...** above **Done**, manage queued tasks via **Clipboard**, and **Paste** or **Unarchive** across sections, folders, Private Space, or `Files +` (`.zip`, `.7z`, `.tar`, `.gz`), plus **Save Here** beside **Save to Device** in Export.
-* **Mini Theatre Toggle & Non-Colliding Drawers**: Tap **Mini Theatre** in Notepad to enter/exit fullscreen cleanly without overlapping slide trays, alongside Pick Folder/File/Note/Media and dedicated lock.
-* **Biometric Security, Studios, Trackball & Quick Capture**: Default Biometric locks + KitKat Calculator Disguise, 97-element Theme/Sounds/Combined Studios with Date/Time scheduler, movable Floating Trackball + HTML5 Plugins, Notification Tile & Home Widget.
+* **Scoped `#1` Numbering & Sort**: Independent `#1..#N` counts for Root Folders, nested Subfolders, Root Files, per-Folder Files, and `Files +` directories/files with non-jumbling `count_asc` / `count_desc` sorting and automatic next-number promotion.
+* **Files +, Direct Queue & Live Progress**: Double-tap **Files** for **Files +** / **Private Files +** (Internal, SD & OTG), queue **Copy**, **Move**, and direct **Extract To...** tasks in **Clipboard**, run **Extract Here** or **Save Here** export, and track live In-App & Notification Bar progress with elapsed timing.
+* **Focused Notepad & Mini Theatre**: Clean unselected vs selected controls across Notepad `Done`, Reorder, and floating actions, non-colliding slide trays, and one-tap **Mini Theatre** fullscreen toggle with dedicated lock.
+* **Biometric Security, Studios, Trackball & Quick Capture**: Default Biometric locks + KitKat Calculator Disguise, 97-element Theme/Sounds/Combined Studios with Date/Time scheduler, Floating Trackball + HTML5 Plugins, Notification Tile & Home Widget.
 
 ---
 
@@ -29,18 +29,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.4` (`versionCode 60`) |
+| **Current Release** | `v3.0.5` (`versionCode 61`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private & Scoped Device Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v3.0.4.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.4) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.5.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.5) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.4`)
+## Build From Source (`3.0.5`)
 
 ```bash
-git clone -b 3.0.4 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.5 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
