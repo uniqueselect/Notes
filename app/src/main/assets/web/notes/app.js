@@ -505,15 +505,21 @@
     return null;
   }
 
-  // ---- Per-Section Independent # Count (Strict 1-to-1 per Section + Space, Universal Cross-Section Transfer) ----
+  // ---- Per-Section Independent # Count (Strict 1-to-1 Scoped by Folder / Subfolder / Root + Space) ----
   function getItemBucket(item, kind, parentFolder) {
     var priv = !!(item && item.isPrivate) ? 'p' : 's';
-    if (kind === 'file') return (parentFolder && parentFolder.trashedAt) ? (priv + ':trash') : (priv + ':files');
+    if (kind === 'file') {
+      if (parentFolder && parentFolder.trashedAt) return priv + ':trash';
+      return priv + ':files:fld:' + (parentFolder ? parentFolder.id : 'root');
+    }
     if (item && item.trashedAt) return priv + ':trash';
     if (item && item.archived) return priv + ':archived';
     if (item && item.hidden) return priv + ':hidden';
-    if (kind === 'folder') return priv + ':folders';
-    if (kind === 'sfile') return priv + ':files';
+    if (kind === 'folder') {
+      var pid = (item && item.parentId && currentFolder(item.parentId) && !currentFolder(item.parentId).trashedAt) ? item.parentId : 'root';
+      return priv + ':folders:' + pid;
+    }
+    if (kind === 'sfile') return priv + ':files:root';
     if (item && item.isDraft) return priv + ':drafts';
     return (item && item.kind === 'article') ? (priv + ':articles') : (priv + ':notes');
   }
@@ -576,22 +582,8 @@
     for (var s = 0; s < sf.length; s++) track(getItemBucket(sf[s], 'sfile'));
     for (var b = 0; b < allBuckets.length; b++) {
       var entries = listBucketEntries(allBuckets[b]);
-      var used = {}, nextFree = 1;
       for (var e = 0; e < entries.length; e++) {
-        var it = entries[e].item, num = it.assignedNumber;
-        if (typeof num === 'number' && num > 0 && !used[num]) {
-          used[num] = true;
-        } else {
-          it.assignedNumber = null;
-        }
-      }
-      for (var e2 = 0; e2 < entries.length; e2++) {
-        var it2 = entries[e2].item;
-        if (!(typeof it2.assignedNumber === 'number' && it2.assignedNumber > 0)) {
-          while (used[nextFree]) nextFree++;
-          it2.assignedNumber = nextFree;
-          used[nextFree] = true;
-        }
+        entries[e].item.assignedNumber = e + 1;
       }
     }
   }
@@ -815,10 +807,8 @@
       (bodyGrad ? ('html,body{' + bodyGrad + '}') : '') +
       '.brand-mark span,.live-pill i{background:' + hex + ' !important;}' +
       '.more-icon,.more-card .value,.crypto-coin-badge,.swap-rank{color:' + hex + ' !important;}' +
-      '.overview-card,.note-card,.folder-card,.more-card,.theme-studio-card:not(.active),.sound-studio-card:not(.active),.tax-select,.tax-act-btn:not(.danger):not(.active):not(.active-opt):not(.reorder-pill-btn),.apply-chk-btn:not(.active-opt),.subtab-btn:not(.active):not(.reorder-pill-btn),.mini-pill:not(.primary):not(.danger),.home-drawer,.lock-tile,.lock-tabs,.mini-pill-row button:not(.on),.mini-pill-row select,.action-list button:not(.primary):not(.danger):not(.active-opt),.action-hub-btn:not(.primary):not(.danger):not(.active-opt),.toggle-row,.about-hero-box,.crypto-address-card,.faq-item,.sec-row,.secondary-action,.act5-btn:not(.primary),.sel-btn:not(.active):not(.danger),.reorder-sort-btn:not(.active),.filter-chip:not(.active),.segment:not(.active),.strip-icon-btn:not(.active){' + tintSurface + '}' +
-      '.reorder-pill-btn:not(.active),.subsec-chip.reorder-chip:not(.active),.subsec-chip.add-chip:not(.active){background:rgba(' + r + ',' + g + ',' + b + ',0.24) !important;border:1.5px solid ' + hex + ' !important;color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;}' +
-      '.primary-action,.act5-btn.primary,.save-button,.dialog-actions button.primary,.action-hub-btn.primary,.action-list button.primary,.card-selected .sel-check{' + glassPrimary + '}' +
-      '.sel-btn.accent-fill{' + subSurface + 'border-color:' + hex + ' !important;}' +
+      '.overview-card,.note-card,.folder-card,.more-card,.theme-studio-card:not(.active),.sound-studio-card:not(.active),.tax-select,.tax-act-btn:not(.danger):not(.active):not(.active-opt),.apply-chk-btn:not(.active-opt),.subtab-btn:not(.active),.reorder-pill-btn:not(.active),.subsec-chip.reorder-chip:not(.active),.mini-pill:not(.active):not(.danger),.mt-pill-btn:not(.active),.home-drawer,.lock-tile,.lock-tabs,.mini-pill-row button:not(.on),.mini-pill-row select,.action-list button:not(.danger):not(.active-opt),.action-hub-btn:not(.danger):not(.active-opt),.toggle-row,.about-hero-box,.crypto-address-card,.faq-item,.sec-row,.secondary-action,.primary-action:not(.active),.save-button:not(.active):not(.tap-flash),.dialog-actions button:not(.danger):not(.active),.act5-btn:not(.active),.sel-btn:not(.active):not(.danger),.float-op-btn:not(.active),.reorder-sort-btn:not(.active),.filter-chip:not(.active),.segment:not(.active),.strip-icon-btn:not(.active){' + tintSurface + '}' +
+      '.card-selected .sel-check{' + glassPrimary + '}' +
       '.dialog-card{' + panelBg + 'border-color:rgba(' + r + ',' + g + ',' + b + ',0.38) !important;}' +
       '.editor-panel{' + panelBg + '}' +
       '.search-box,.search-scope-sel,.dialog-input,.dialog-select,.meta-input,.meta-input-num,.lock-key-pill,.ed-icon-pill:not(.active),.ed-hdr-icon:not(.active),.meta-toggle:not(.active){' + subSurface + '}' +
@@ -826,8 +816,8 @@
       '.badge.num-btn{border-color:' + hex + ' !important;box-shadow:0 2px 8px rgba(' + r + ',' + g + ',' + b + ',0.32),inset 0 1px 0 rgba(255,255,255,0.28) !important;}' +
       '.tax-act-btn.danger,.action-hub-btn.danger,.action-list button.danger,.lock-rst-pill{background:rgba(190,40,62,0.24) !important;border-color:rgba(248,113,113,0.48) !important;color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;-webkit-text-fill-color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;}' +
       '.pinned-group-head{background:linear-gradient(90deg,rgba(' + r + ',' + g + ',' + b + ',0.24),rgba(' + r + ',' + g + ',' + b + ',0.09)) !important;border-bottom-color:rgba(' + r + ',' + g + ',' + b + ',0.30) !important;}' +
-      '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.sel-btn.active,.reorder-sort-btn.active,.reorder-pill-btn.active,.subsec-chip.reorder-chip.active,.tax-act-btn.active,.apply-chk-btn.active-opt,.action-list button.active-opt,.action-hub-btn.active-opt,.action-hub-btn.primary,.act5-btn.active,.swap-row.swap-picked,.card-selected,.theme-studio-card.active,.combined-studio-card.active,.sound-studio-card.active{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50) !important;}' +
-      '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.subtab-btn.active svg,.sel-btn.active svg,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.act5-btn.active svg,.act5-btn.primary svg,.tax-act-btn.active svg,.reorder-pill-btn.active svg,.apply-chk-btn.active-opt svg,.action-hub-btn.active-opt svg,.action-hub-btn.primary svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title,.theme-studio-card.active .swap-title,.theme-studio-card.active .dialog-copy,.combined-studio-card.active .swap-title,.combined-studio-card.active .dialog-copy,.sound-studio-card.active .swap-title,.sound-studio-card.active .dialog-copy{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
+      '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.sel-btn.active,.float-op-btn.active,.float-op-btn.tap-flash,.save-button.active,.save-button.tap-flash,.mt-pill-btn.active,.mt-pill-btn.tap-flash,.mini-pill.active,.mini-pill.tap-flash,.dialog-actions button.tap-flash,.action-hub-btn.tap-flash,.reorder-sort-btn.active,.reorder-pill-btn.active,.reorder-pill-btn.tap-flash,.subsec-chip.reorder-chip.active,.tax-act-btn.active,.apply-chk-btn.active-opt,.action-list button.active-opt,.action-hub-btn.active-opt,.act5-btn.active,.act5-btn.tap-flash,.swap-row.swap-picked,.card-selected,.theme-studio-card.active,.combined-studio-card.active,.sound-studio-card.active{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50) !important;}' +
+      '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.subtab-btn.active svg,.sel-btn.active svg,.float-op-btn.active svg,.float-op-btn.tap-flash svg,.float-op-btn.active .float-badge,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.act5-btn.active svg,.act5-btn.tap-flash svg,.mini-pill.active svg,.mini-pill.tap-flash svg,.tax-act-btn.active svg,.reorder-pill-btn.active svg,.apply-chk-btn.active-opt svg,.action-hub-btn.active-opt svg,.action-hub-btn.tap-flash svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title,.theme-studio-card.active .swap-title,.theme-studio-card.active .dialog-copy,.combined-studio-card.active .swap-title,.combined-studio-card.active .dialog-copy,.sound-studio-card.active .swap-title,.sound-studio-card.active .dialog-copy{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.16) !important;}' +
       '.trackball-orb.theme-tinted{background:radial-gradient(circle at 34% 30%,rgba(255,255,255,0.44),' + hex + ' 56%,rgba(' + Math.round(r * 0.2) + ',' + Math.round(g * 0.2) + ',' + Math.round(b * 0.2) + ',0.95) 100%) !important;box-shadow:0 8px 24px rgba(0,0,0,0.48),0 0 18px rgba(' + r + ',' + g + ',' + b + ',0.55) !important;}' +
       '.radial-arc-btn{border-color:' + hex + ' !important;box-shadow:0 6px 18px rgba(0,0,0,0.46),0 0 12px rgba(' + r + ',' + g + ',' + b + ',0.38) !important;}' +
@@ -2717,10 +2707,18 @@
 
   function sortMixedItems(items) {
     var sortMode = state.prefs.sort || 'recent';
+    function itemKindOrder(x) {
+      if (!x) return 3;
+      if (x.kind === 'folder') return 0;
+      if (x.kind === 'note') return 1;
+      return 2;
+    }
     items.sort(function (a, b) {
       if (sortMode === 'alpha') return (a.title || '').localeCompare(b.title || '');
       if (sortMode === 'alpha_desc') return (b.title || '').localeCompare(a.title || '');
       if (sortMode === 'created') return (a.createdAt || 0) - (b.createdAt || 0);
+      var ka = itemKindOrder(a), kb = itemKindOrder(b);
+      if (ka !== kb) return ka - kb;
       if (sortMode === 'count_desc') {
         var cda = (typeof a.assignedNumber === 'number' && a.assignedNumber > 0) ? a.assignedNumber : -1;
         var cdb = (typeof b.assignedNumber === 'number' && b.assignedNumber > 0) ? b.assignedNumber : -1;
@@ -4230,7 +4228,7 @@
       '</div>';
     }
     headerBlock += '<div class="stealth-block"><div class="studio-dock-6" style="margin-bottom:6px">' +
-      '<button type="button" class="act5-btn primary" id="mgrPrimaryAddBtn">' + SVG_PLUS + '<span>' + (isPlug ? '+ Plugin' : (isCur ? '+ Cursor Image' : '+ Trackball Image')) + '</span></button>' +
+      '<button type="button" class="act5-btn" id="mgrPrimaryAddBtn">' + SVG_PLUS + '<span>' + (isPlug ? '+ Plugin' : (isCur ? '+ Cursor Image' : '+ Trackball Image')) + '</span></button>' +
       (isPlug ? ('<button type="button" class="act5-btn" id="mgrSecBtn">' + SVG_PLAY + '<span>Quick Play</span></button>') : ('<button type="button" class="act5-btn" id="mgrResetDefBtn">' + SVG_RESTORE + '<span>Use Default</span></button>')) +
       '<button type="button" class="act5-btn" id="mgrOrderActBtn">' + SVG_EDIT_SM + '<span>' + esc(t('reorder')) + '</span></button>' +
     '</div><input class="dialog-input" id="mgrSearchInp" style="margin-bottom:0" placeholder="Search ' + (isPlug ? 'plugin / game' : (isCur ? 'cursor' : 'trackball')) + ', #, keyword..." value="' + esc(managerQueryMap[kind] || '') + '"></div>';
@@ -4760,6 +4758,7 @@
     }
     if ($('#selCancelBtn span')) $('#selCancelBtn span').textContent = sc ? (t('done') + ' (' + sc + ')') : t('done');
     if (typeof syncRightFloatOps === 'function') syncRightFloatOps();
+    if (typeof renderTransferTile === 'function') renderTransferTile();
   }
 
   function fileTypeGroup(file) {
@@ -5425,18 +5424,22 @@
   }
 
   function fmEnsureEntryNumbers(list, isPriv) {
-    var used = {}, nextN = 1;
+    var dirs = [], files = [];
     for (var i = 0; i < list.length; i++) {
-      var m = getFmOverlay(list[i].path, isPriv);
-      if (typeof m.assignedNumber === 'number' && m.assignedNumber > 0) used[m.assignedNumber] = true;
+      if (list[i].isDir) dirs.push(list[i]); else files.push(list[i]);
     }
-    for (var j = 0; j < list.length; j++) {
-      var m2 = getFmOverlay(list[j].path, isPriv);
-      if (typeof m2.assignedNumber !== 'number' || m2.assignedNumber <= 0) {
-        while (used[nextN]) nextN++;
-        m2.assignedNumber = nextN; used[nextN] = true;
-      }
+    function packPool(pool) {
+      pool.sort(function (a, b) {
+        var ma = getFmOverlay(a.path, isPriv), mb = getFmOverlay(b.path, isPriv);
+        var na = (typeof ma.assignedNumber === 'number' && ma.assignedNumber > 0) ? ma.assignedNumber : 9999999;
+        var nb = (typeof mb.assignedNumber === 'number' && mb.assignedNumber > 0) ? mb.assignedNumber : 9999999;
+        if (na !== nb) return na - nb;
+        return (a.name || '').localeCompare(b.name || '');
+      });
+      for (var j = 0; j < pool.length; j++) getFmOverlay(pool[j].path, isPriv).assignedNumber = j + 1;
     }
+    packPool(dirs);
+    packPool(files);
   }
 
   function fmFormatBytes(bytes) {
@@ -5592,8 +5595,14 @@
     var sortMode = state.prefs.sort || 'recent';
     out.sort(function (a, b) {
       if (a.entry.isDir !== b.entry.isDir) return a.entry.isDir ? -1 : 1;
-      if (sortMode === 'assigned') return (a.meta.assignedNumber || 99999) - (b.meta.assignedNumber || 99999);
-      if (sortMode === 'title') return (a.entry.name || '').localeCompare(b.entry.name || '');
+      if (sortMode === 'alpha') return (a.entry.name || '').localeCompare(b.entry.name || '');
+      if (sortMode === 'alpha_desc') return (b.entry.name || '').localeCompare(a.entry.name || '');
+      if (sortMode === 'created') return (a.entry.updatedAt || 0) - (b.entry.updatedAt || 0);
+      if (sortMode === 'count_desc') return (b.meta.assignedNumber || 0) - (a.meta.assignedNumber || 0);
+      if (sortMode === 'count_asc' || sortMode === 'recent') {
+        var ca = a.meta.assignedNumber || 99999, cb = b.meta.assignedNumber || 99999;
+        if (ca !== cb) return ca - cb;
+      }
       return (b.entry.updatedAt || 0) - (a.entry.updatedAt || 0);
     });
     return out;
@@ -5965,7 +5974,7 @@
       pCard.style.marginBottom = '6px';
       pCard.innerHTML = '<div class="split-org-head"><span>STORAGE ACCESS PERMISSION REQUIRED</span><span>ALL FILES</span></div>' +
         '<p class="dialog-copy" style="margin:2px 0 6px">Grant Storage Access to browse Internal Storage, External SD Card &amp; USB OTG directly in Notes.</p>' +
-        '<button type="button" class="act5-btn primary" id="fmGrantPermBtn" style="width:100%">' + SVG_LOCK + '<span>Grant Internal / External / OTG Access</span></button>';
+        '<button type="button" class="act5-btn" id="fmGrantPermBtn" style="width:100%">' + SVG_LOCK + '<span>Grant Internal / External / OTG Access</span></button>';
       area.appendChild(pCard);
       setTimeout(function () { if ($('#fmGrantPermBtn')) $('#fmGrantPermBtn').onclick = function () { if (hasNative() && window.NativeNotes.requestStorageAccess) window.NativeNotes.requestStorageAccess(); }; }, 0);
     }
@@ -6221,9 +6230,9 @@
       ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.4']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.5']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.4</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.5</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -6728,7 +6737,8 @@
 
   // ---- Selection, Quick/Bulk Actions & Dual-Space Folder Modal (Std + Priv Dropdowns w/ # Numbers & ✓ Checkmarks) ----
   function selectedCount() { var c = 0; for (var k in selectedKeys) if (selectedKeys.hasOwnProperty(k) && selectedKeys[k]) c++; return c; }
-  function clearSelection() { selectedKeys = {}; selectionOrder = []; selectMode = false; }
+  var cardHoldTimer = null, cardHoldResetT = null, cardHoldFired = false;
+  function clearSelection() { selectedKeys = {}; selectionOrder = []; selectMode = false; cardHoldFired = false; clearTimeout(cardHoldResetT); }
   function toggleKeySelected(key) {
     if (selectedKeys[key]) {
       delete selectedKeys[key];
@@ -7729,10 +7739,16 @@
     }
     for (var fi = 0; fi < sel.folders.length; fi++) {
       var mvF = sel.folders[fi];
+      var oldFb = getItemBucket(mvF, 'folder'), oldFn = mvF.assignedNumber;
       if (!(targetId && isFolderDescendant(targetId, mvF.id))) mvF.parentId = targetId || null;
       if (!!mvF.isPrivate !== !!targetPriv) moveFolderPrivacy(mvF, !!targetPriv);
       if (effSec) applyUniversalSectionToItem(mvF, 'folder', effSec, targetSubId);
       else if (targetSubId !== undefined) mvF.subSectionId = targetSubId;
+      var newFb2 = getItemBucket(mvF, 'folder');
+      if (oldFb !== newFb2) {
+        shiftBucketAfterRemove(oldFb, oldFn);
+        insertIntoBucketAt(mvF, newFb2, nextFreeNumberInBucket(newFb2));
+      }
       mvF.updatedAt = now();
     }
     if (sel.files.length) {
@@ -8222,6 +8238,179 @@
     syncRightFloatOps();
   }
 
+  var activeTransferState = null;
+  var transferHistory = [];
+  var pendingNativeTransferMeta = {};
+
+  function formatElapsedMs(ms) {
+    var v = Math.max(0, Number(ms || 0));
+    if (v < 1000) return (v / 1000).toFixed(2) + 's';
+    if (v < 60000) return (v / 1000).toFixed(1) + 's';
+    var sec = Math.floor(v / 1000), mins = Math.floor(sec / 60), rem = sec % 60;
+    return mins + 'm ' + padTwoDigits(rem) + 's';
+  }
+
+  function renderTransferTile() {
+    var el = $('#transferTile');
+    if (!el) return;
+    var edOpen = !!($('#editorScrim') && !$('#editorScrim').classList.contains('hidden'));
+    var searching = document.body.classList.contains('searching');
+    if (!activeTransferState || activeTransferState.hidden || edOpen || searching) {
+      el.classList.add('hidden');
+      return;
+    }
+    var st = activeTransferState;
+    el.classList.remove('hidden', 'is-success', 'is-error');
+    if (st.status === 'success') el.classList.add('is-success');
+    else if (st.status === 'error') el.classList.add('is-error');
+    var pct = st.total > 0 ? Math.min(100, Math.round((st.done / st.total) * 100)) : (st.status === 'success' ? 100 : 12);
+    var headLeft = st.status === 'running'
+      ? (esc(st.opLabel || 'Working') + ' (' + (st.done || 0) + '/' + (st.total || 1) + ' · ' + pct + '%)')
+      : (st.status === 'success' ? ('✓ ' + esc(st.opLabel || 'Done') + ' Completed') : ('✕ ' + esc(st.opLabel || 'Task') + ' Error'));
+    var elLbl = formatElapsedMs(st.elapsedMs || (st.startedAt ? (now() - st.startedAt) : 0));
+    var subLine = st.status === 'running'
+      ? ((st.itemLabel || 'Preparing...') + ' · ' + elLbl)
+      : (st.status === 'error' ? ((st.error || 'Failed') + ' · ' + elLbl) : ((st.summary || 'Completed') + ' · Took ' + elLbl));
+    el.innerHTML =
+      '<div class="transfer-tile-head"><span>' + headLeft + '</span><div class="transfer-tile-actions"><span>' + esc(elLbl) + '</span>' +
+      (st.status !== 'running' ? '<button type="button" class="transfer-tile-x" id="transferTileDismiss" aria-label="Dismiss">&times;</button>' : '') +
+      '</div></div>' +
+      '<div class="transfer-tile-sub">' + esc(subLine) + '</div>' +
+      '<div class="transfer-bar-track"><div class="transfer-bar-fill" style="width:' + pct + '%"></div></div>';
+    if ($('#transferTileDismiss')) $('#transferTileDismiss').onclick = function (e) {
+      e.stopPropagation(); activeTransferState.hidden = true; renderTransferTile();
+    };
+    el.onclick = openTransferHistoryDialog;
+  }
+
+  function openTransferHistoryDialog() {
+    var rows = '';
+    if (activeTransferState && activeTransferState.status === 'running') {
+      var a = activeTransferState;
+      rows += '<div class="swap-row"><div class="swap-row-main"><span class="swap-rank">LIVE</span><span class="swap-title">' + esc(a.opLabel + ' (' + a.done + '/' + a.total + ')') +
+        '<small style="display:block;opacity:0.8">' + esc(a.itemLabel || '') + ' · ' + esc(formatElapsedMs(now() - a.startedAt)) + '</small></span></div></div>';
+    }
+    for (var i = 0; i < transferHistory.length; i++) {
+      var h = transferHistory[i];
+      rows += '<div class="swap-row"><div class="swap-row-main"><span class="swap-rank">' + (h.ok ? 'DONE' : 'ERR') + '</span><span class="swap-title">' +
+        esc(h.opLabel + ' · ' + formatElapsedMs(h.elapsedMs)) +
+        '<small style="display:block;opacity:0.8">' + esc(h.ok ? h.summary : h.error) + '</small></span></div></div>';
+    }
+    showDialog({
+      dialogId: 'transfer-history', icon: '&#8645;', eyebrow: 'TRANSFER MONITOR', title: 'Tasks & Progress',
+      body: '<div class="trash-folder-list" style="max-height:48vh">' + (rows || '<p class="dialog-copy">No transfer tasks recorded yet.</p>') + '</div>',
+      actions: [
+        { label: 'Close', onClick: closeDialog },
+        transferHistory.length ? { label: 'Clear Log', onClick: function () { transferHistory = []; activeTransferState = null; renderTransferTile(); closeDialog(); } } : null
+      ].filter(Boolean)
+    });
+  }
+
+  function beginTransferTask(id, opLabel, total, itemLabel) {
+    activeTransferState = { id: id, status: 'running', opLabel: opLabel, itemLabel: itemLabel || '', done: 0, total: Math.max(1, total || 1), startedAt: now(), elapsedMs: 0, summary: '', error: '', hidden: false };
+    renderTransferTile();
+    if (hasNative() && window.NativeNotes.updateTransferNotification) {
+      window.NativeNotes.updateTransferNotification(opLabel, itemLabel || '', 0, Math.max(1, total || 1), 0);
+    }
+  }
+
+  function stepTransferTask(id, itemLabel, done, total) {
+    if (!activeTransferState || activeTransferState.id !== id) return;
+    activeTransferState.itemLabel = itemLabel || activeTransferState.itemLabel;
+    activeTransferState.done = done;
+    if (total > 0) activeTransferState.total = total;
+    activeTransferState.elapsedMs = Math.max(1, now() - activeTransferState.startedAt);
+    renderTransferTile();
+    if (hasNative() && window.NativeNotes.updateTransferNotification) {
+      window.NativeNotes.updateTransferNotification(activeTransferState.opLabel, activeTransferState.itemLabel, done, activeTransferState.total, activeTransferState.elapsedMs);
+    }
+  }
+
+  function completeTransferTask(id, ok, opLabel, summary, errorMsg, explicitElapsedMs) {
+    var elMs = (typeof explicitElapsedMs === 'number' && explicitElapsedMs > 0)
+      ? explicitElapsedMs
+      : (activeTransferState && activeTransferState.startedAt ? Math.max(1, now() - activeTransferState.startedAt) : 1);
+    var rec = { id: id, status: ok ? 'success' : 'error', ok: !!ok, opLabel: opLabel || 'Task', summary: summary || '', error: errorMsg || '', elapsedMs: elMs, done: activeTransferState ? activeTransferState.total : 1, total: activeTransferState ? activeTransferState.total : 1, hidden: false };
+    activeTransferState = rec;
+    transferHistory.unshift(rec);
+    if (transferHistory.length > 20) transferHistory.length = 20;
+    renderTransferTile();
+    if (hasNative() && window.NativeNotes.finishTransferNotification) {
+      window.NativeNotes.finishTransferNotification(!!ok, rec.opLabel, rec.summary, elMs, rec.error);
+    }
+    showToast((ok ? ('✓ ' + rec.opLabel + ' done in ' + formatElapsedMs(elMs)) : ('✕ ' + rec.opLabel + ' failed: ' + rec.error)));
+  }
+
+  window.onNativeTransferProgress = function (raw) {
+    try {
+      var p = JSON.parse(raw || '{}');
+      if (!activeTransferState || activeTransferState.id !== p.id) {
+        activeTransferState = { id: p.id || 'native', status: 'running', opLabel: p.opLabel || 'Working', itemLabel: p.itemLabel || '', done: p.done || 0, total: Math.max(1, p.total || 1), startedAt: now() - (p.elapsedMs || 0), elapsedMs: p.elapsedMs || 0, hidden: false };
+      } else {
+        activeTransferState.itemLabel = p.itemLabel || '';
+        activeTransferState.done = p.done || 0;
+        activeTransferState.total = Math.max(1, p.total || 1);
+        activeTransferState.elapsedMs = p.elapsedMs || 0;
+      }
+      renderTransferTile();
+    } catch (e) { }
+  };
+
+  window.onNativeTransferDone = function (raw) {
+    try {
+      var d = JSON.parse(raw || '{}'), meta = pendingNativeTransferMeta[d.id] || {};
+      delete pendingNativeTransferMeta[d.id];
+      if (!d.ok && d.needPassword && meta.archives) {
+        activeTransferState = null; renderTransferTile();
+        showDialog({
+          icon: '&#128274;', eyebrow: 'ENCRYPTED ARCHIVE', title: (meta.archives[0] && meta.archives[0].name) || 'Password Required',
+          body: '<input class="dialog-input" id="unarchPwInp" type="password" placeholder="Enter archive password" autocomplete="off">',
+          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Extract', onClick: function () {
+            var pw = ($('#unarchPwInp').value || ''); closeDialog();
+            extractArchivesAt(meta.archives, meta.targetCtx, pw, meta.doneCb);
+          } }]
+        });
+        return;
+      }
+      activeTransferState = {
+        id: d.id || 'native', status: d.ok ? 'success' : 'error', ok: !!d.ok,
+        opLabel: d.opLabel || 'Task', summary: d.summary || '', error: d.error || '',
+        elapsedMs: d.elapsedMs || 1, done: 1, total: 1, hidden: false
+      };
+      transferHistory.unshift(activeTransferState);
+      if (transferHistory.length > 20) transferHistory.length = 20;
+      renderTransferTile();
+      if (d.ok && d.destMode === 'app' && Array.isArray(d.batches)) {
+        var ctxA = meta.targetCtx || captureCurrentLocationContext(), added = 0;
+        for (var bi = 0; bi < d.batches.length; bi++) {
+          added += ingestExtractedEntriesIntoWorkspace(d.batches[bi].entries || [], d.batches[bi].archiveName || 'Archive', ctxA);
+        }
+        if (meta.taskId && added > 0) removeClipboardTask(meta.taskId);
+        clearSelection();
+        persist('✓ Extracted ' + added + ' file(s) in ' + formatElapsedMs(d.elapsedMs));
+        if (meta.doneCb) meta.doneCb(added);
+        return;
+      }
+      if (d.ok && d.destMode === 'device') {
+        if (meta.taskId) removeClipboardTask(meta.taskId);
+        clearSelection();
+        persist('✓ Extracted ' + (d.extractedCount || 0) + ' file(s) in ' + formatElapsedMs(d.elapsedMs));
+        if (meta.doneCb) meta.doneCb(d.extractedCount || 0);
+        return;
+      }
+      if (d.isMove !== undefined) {
+        if (d.ok && d.isMove && meta.fmPaths) {
+          for (var mi = 0; mi < meta.fmPaths.length; mi++) delete (state.fmMeta || {})[fmMetaKey(meta.fmPaths[mi], !!meta.fmPriv)];
+        }
+        if (d.ok && meta.taskId) removeClipboardTask(meta.taskId);
+        persist(d.ok ? ('✓ ' + (d.summary || 'Completed') + ' (' + formatElapsedMs(d.elapsedMs) + ')') : ('✕ ' + (d.error || 'Error')));
+        if (meta.doneCb) meta.doneCb(d.count || 0);
+        return;
+      }
+      showToast(d.ok ? ('✓ ' + d.opLabel + ' done in ' + formatElapsedMs(d.elapsedMs)) : ('✕ ' + d.opLabel + ' failed: ' + (d.error || 'Error')));
+    } catch (e) { }
+  };
+
   function pasteTaskAtCurrentLocation(task, doneCb) {
     if (!task) return;
     var loc = captureCurrentLocationContext();
@@ -8229,79 +8418,118 @@
       extractArchivesAt(gatherArchivesFromTask(task), loc, '', function (cnt) {
         if (cnt > 0) removeClipboardTask(task.id);
         if (doneCb) doneCb(cnt);
-      });
+      }, task.id);
       return;
     }
     if (view === 'more') { showToast('Switch to a section, folder, or Files + to paste.'); return; }
-    var isMove = (task.op === 'move');
+    var isMove = (task.op === 'move'), opLabel = isMove ? 'Moving' : 'Copying';
 
     if (loc.view === 'filemanager') {
       if (!loc.fmCurrentPath) { showToast('Open a storage folder first.'); return; }
-      var pasted = 0;
-      if (task.sourceKind === 'fm') {
-        if (hasNative() && window.NativeNotes.copyOrMoveDeviceEntry) {
-          for (var i = 0; i < (task.fmPaths || []).length; i++) {
-            var r = JSON.parse(window.NativeNotes.copyOrMoveDeviceEntry(task.fmPaths[i], loc.fmCurrentPath, isMove) || '{}');
-            if (r && r.ok) pasted++;
-          }
-        }
-      } else {
-        var ws = resolveLiveTaskSel(task);
-        for (var n = 0; n < ws.notes.length; n++) {
-          var nt = ws.notes[n], fn = ((nt.title || 'Note').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Note') + '.txt';
-          if (hasNative() && window.NativeNotes.createDeviceTextFile) {
-            var tr = JSON.parse(window.NativeNotes.createDeviceTextFile(loc.fmCurrentPath, fn, plainText(nt.content) || nt.description || '') || '{}');
-            if (tr && tr.ok) { pasted++; if (isMove) trashItemCleanly(nt, 'note', true); }
-          }
-        }
-        var fSeen = {};
-        for (var fi = 0; fi < ws.folders.length; fi++) {
-          pasted += exportWorkspaceFolderToDeviceDir(ws.folders[fi], loc.fmCurrentPath, isMove, fSeen);
-        }
-        for (var a = 0; a < ws.files.length; a++) {
-          var pr = ws.files[a];
-          if (hasNative() && window.NativeNotes.importAttachmentIntoDeviceDir) {
-            var ir = JSON.parse(window.NativeNotes.importAttachmentIntoDeviceDir(loc.fmCurrentPath, pr.file.path, pr.file.name || 'file') || '{}');
-            if (ir && ir.ok) {
-              pasted++;
-              if (isMove) {
-                var ob = getItemBucket(pr.file, 'file', pr.folder), on = pr.file.assignedNumber;
-                pr.folder.attachments = (pr.folder.attachments || []).filter(function (x) { return x.id !== pr.file.id; });
-                shiftBucketAfterRemove(ob, on); pr.folder.updatedAt = now();
+      if (task.sourceKind === 'fm' && hasNative() && window.NativeNotes.copyOrMoveDeviceBatchAsync) {
+        var tid = 'tr_' + uid();
+        pendingNativeTransferMeta[tid] = { taskId: task.id, fmPaths: (task.fmPaths || []).slice(), fmPriv: !!task.fmPriv, doneCb: doneCb };
+        beginTransferTask(tid, opLabel, (task.fmPaths || []).length, task.label);
+        window.NativeNotes.copyOrMoveDeviceBatchAsync(JSON.stringify(task.fmPaths || []), loc.fmCurrentPath, !!isMove, tid);
+        return;
+      }
+      var trId = 'tr_' + uid(), pasted = 0, ws = resolveLiveTaskSel(task);
+      var tot = task.sourceKind === 'fm' ? (task.fmPaths || []).length : (ws.notes.length + ws.folders.length + ws.files.length + ws.sfiles.length);
+      beginTransferTask(trId, opLabel, Math.max(1, tot), task.label);
+      try {
+        if (task.sourceKind === 'fm') {
+          if (hasNative() && window.NativeNotes.copyOrMoveDeviceEntry) {
+            for (var i = 0; i < (task.fmPaths || []).length; i++) {
+              stepTransferTask(trId, String(task.fmPaths[i]).split('/').pop(), i, tot);
+              var r = JSON.parse(window.NativeNotes.copyOrMoveDeviceEntry(task.fmPaths[i], loc.fmCurrentPath, isMove) || '{}');
+              if (r && r.ok) {
+                pasted++;
+                if (isMove && state.fmMeta) delete state.fmMeta[fmMetaKey(task.fmPaths[i], !!task.fmPriv)];
               }
             }
           }
-        }
-        for (var s = 0; s < ws.sfiles.length; s++) {
-          var sf = ws.sfiles[s];
-          if (hasNative() && window.NativeNotes.importAttachmentIntoDeviceDir) {
-            var sr = JSON.parse(window.NativeNotes.importAttachmentIntoDeviceDir(loc.fmCurrentPath, sf.path, sf.name || 'file') || '{}');
-            if (sr && sr.ok) { pasted++; if (isMove) trashItemCleanly(sf, 'sfile', true); }
+        } else {
+          var stepIdx = 0;
+          for (var n = 0; n < ws.notes.length; n++) {
+            var nt = ws.notes[n], fn = ((nt.title || 'Note').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Note') + '.txt';
+            stepTransferTask(trId, fn, stepIdx++, tot);
+            if (hasNative() && window.NativeNotes.createDeviceTextFile) {
+              var tr = JSON.parse(window.NativeNotes.createDeviceTextFile(loc.fmCurrentPath, fn, plainText(nt.content) || nt.description || '') || '{}');
+              if (tr && tr.ok) { pasted++; if (isMove) trashItemCleanly(nt, 'note', true); }
+            }
+          }
+          var fSeen = {};
+          for (var fi = 0; fi < ws.folders.length; fi++) {
+            stepTransferTask(trId, ws.folders[fi].name || 'Folder', stepIdx++, tot);
+            pasted += exportWorkspaceFolderToDeviceDir(ws.folders[fi], loc.fmCurrentPath, isMove, fSeen);
+          }
+          for (var a = 0; a < ws.files.length; a++) {
+            var pr = ws.files[a];
+            stepTransferTask(trId, pr.file.name || 'file', stepIdx++, tot);
+            if (hasNative() && window.NativeNotes.importAttachmentIntoDeviceDir) {
+              var ir = JSON.parse(window.NativeNotes.importAttachmentIntoDeviceDir(loc.fmCurrentPath, pr.file.path, pr.file.name || 'file') || '{}');
+              if (ir && ir.ok) {
+                pasted++;
+                if (isMove) {
+                  var ob = getItemBucket(pr.file, 'file', pr.folder), on = pr.file.assignedNumber;
+                  pr.folder.attachments = (pr.folder.attachments || []).filter(function (x) { return x.id !== pr.file.id; });
+                  shiftBucketAfterRemove(ob, on); pr.folder.updatedAt = now();
+                }
+              }
+            }
+          }
+          for (var s = 0; s < ws.sfiles.length; s++) {
+            var sf = ws.sfiles[s];
+            stepTransferTask(trId, sf.name || 'file', stepIdx++, tot);
+            if (hasNative() && window.NativeNotes.importAttachmentIntoDeviceDir) {
+              var sr = JSON.parse(window.NativeNotes.importAttachmentIntoDeviceDir(loc.fmCurrentPath, sf.path, sf.name || 'file') || '{}');
+              if (sr && sr.ok) { pasted++; if (isMove) trashItemCleanly(sf, 'sfile', true); }
+            }
           }
         }
+        if (pasted > 0) removeClipboardTask(task.id);
+        completeTransferTask(trId, pasted > 0, isMove ? 'Move' : 'Copy', pasted + ' item(s) → ' + loc.shortLabel, pasted ? '' : 'No items transferred');
+        persist();
+      } catch (err1) {
+        completeTransferTask(trId, false, isMove ? 'Move' : 'Copy', '', (err1 && err1.message) || 'Transfer error');
       }
-      if (pasted > 0) removeClipboardTask(task.id);
-      persist((isMove ? 'Moved ' : 'Copied ') + pasted + ' item(s) to ' + loc.shortLabel);
       if (doneCb) doneCb(pasted);
       return;
     }
 
     var targetPriv = !!loc.isPrivate, targetId = loc.folderId || null, effSec = loc.sectionKey || 'notes', targetSubId = loc.subSectionId;
-    var okCnt = 0;
+    var okCnt = 0, wsTrId = 'tr_' + uid();
     if (task.sourceKind === 'fm') {
-      for (var p = 0; p < (task.fmPaths || []).length; p++) {
-        okCnt += importDeviceEntryToWorkspace(task.fmPaths[p], isMove, targetId, targetPriv, effSec, targetSubId);
+      var fmTotal = (task.fmPaths || []).length;
+      beginTransferTask(wsTrId, opLabel, Math.max(1, fmTotal), task.label);
+      try {
+        for (var p = 0; p < fmTotal; p++) {
+          stepTransferTask(wsTrId, String(task.fmPaths[p]).split('/').pop(), p, fmTotal);
+          okCnt += importDeviceEntryToWorkspace(task.fmPaths[p], isMove, targetId, targetPriv, effSec, targetSubId);
+        }
+        if (okCnt > 0) removeClipboardTask(task.id);
+        completeTransferTask(wsTrId, okCnt > 0, isMove ? 'Move' : 'Copy', okCnt + ' item(s) → ' + loc.shortLabel, okCnt ? '' : 'Import failed');
+        persist();
+      } catch (err2) {
+        completeTransferTask(wsTrId, false, isMove ? 'Move' : 'Copy', '', (err2 && err2.message) || 'Import error');
       }
     } else {
       var ws2 = resolveLiveTaskSel(task);
       okCnt = ws2.notes.length + ws2.folders.length + ws2.files.length + ws2.sfiles.length;
-      if (okCnt > 0) {
-        if (isMove) applyWorkspaceMoveSel(ws2, targetId, targetPriv, effSec, targetSubId);
-        else applyWorkspaceCopySel(ws2, targetId, targetPriv, effSec, targetSubId);
+      beginTransferTask(wsTrId, opLabel, Math.max(1, okCnt), task.label);
+      try {
+        if (okCnt > 0) {
+          stepTransferTask(wsTrId, task.label, Math.max(1, okCnt), Math.max(1, okCnt));
+          if (isMove) applyWorkspaceMoveSel(ws2, targetId, targetPriv, effSec, targetSubId);
+          else applyWorkspaceCopySel(ws2, targetId, targetPriv, effSec, targetSubId);
+          removeClipboardTask(task.id);
+        }
+        completeTransferTask(wsTrId, okCnt > 0, isMove ? 'Move' : 'Copy', okCnt + ' item(s) → ' + loc.shortLabel, okCnt ? '' : 'No source items available');
+        persist();
+      } catch (err3) {
+        completeTransferTask(wsTrId, false, isMove ? 'Move' : 'Copy', '', (err3 && err3.message) || 'Transfer error');
       }
     }
-    if (okCnt > 0) removeClipboardTask(task.id);
-    persist(okCnt ? ((isMove ? 'Moved ' : 'Pasted ') + okCnt + ' item(s) to ' + loc.shortLabel) : 'No source items available to paste.');
     if (doneCb) doneCb(okCnt);
   }
 
@@ -8377,35 +8605,49 @@
     return count;
   }
 
-  function extractArchivesAt(archives, targetCtx, password, doneCb) {
+  function extractArchivesAt(archives, targetCtx, password, doneCb, taskId) {
     if (!archives || !archives.length) { showToast('No extractable archives selected.'); return; }
     if (!hasNative()) { showToast('Native extraction unavailable.'); return; }
-    var totalExtracted = 0, needPwArc = null, lastErr = '';
-    if (targetCtx && targetCtx.view === 'filemanager' && targetCtx.fmCurrentPath) {
-      if (!window.NativeNotes.extractArchiveToDeviceDir) { showToast('Native extractor unavailable.'); return; }
+    var toDevice = !!(targetCtx && targetCtx.view === 'filemanager' && targetCtx.fmCurrentPath);
+    if (window.NativeNotes.extractArchiveAsync) {
+      var tid = 'ua_' + uid();
+      pendingNativeTransferMeta[tid] = { archives: archives, targetCtx: targetCtx || captureCurrentLocationContext(), doneCb: doneCb, taskId: taskId };
+      beginTransferTask(tid, 'Unarchiving', archives.length, archives[0].name || 'Archive');
+      window.NativeNotes.extractArchiveAsync(JSON.stringify(archives), toDevice ? 'device' : 'app', toDevice ? targetCtx.fmCurrentPath : '', password || '', tid);
+      return;
+    }
+    var trId = 'ua_' + uid(), totalExtracted = 0, needPwArc = null, lastErr = '';
+    beginTransferTask(trId, 'Unarchiving', archives.length, archives[0].name || 'Archive');
+    if (toDevice) {
+      if (!window.NativeNotes.extractArchiveToDeviceDir) { completeTransferTask(trId, false, 'Unarchive', '', 'Native extractor unavailable'); return; }
       for (var i = 0; i < archives.length; i++) {
+        stepTransferTask(trId, archives[i].name || 'Archive', i, archives.length);
         var r = JSON.parse(window.NativeNotes.extractArchiveToDeviceDir(archives[i].sourceType, archives[i].path, archives[i].name, targetCtx.fmCurrentPath, password || '') || '{}');
         if (r && r.ok) totalExtracted += (r.count || 0);
         else { if (r && r.needPassword) { needPwArc = archives[i]; break; } lastErr = (r && r.error) || 'Extraction failed.'; }
       }
       if (needPwArc) {
+        activeTransferState = null; renderTransferTile();
         showDialog({
           icon: '&#128274;', eyebrow: 'ENCRYPTED ARCHIVE', title: needPwArc.name || 'Password Required',
           body: '<input class="dialog-input" id="unarchPwInp" type="password" placeholder="Enter archive password" autocomplete="off">',
-          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Extract', primary: true, onClick: function () {
+          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Extract', onClick: function () {
             var pw = ($('#unarchPwInp').value || ''); closeDialog();
-            extractArchivesAt(archives, targetCtx, pw, doneCb);
+            extractArchivesAt(archives, targetCtx, pw, doneCb, taskId);
           } }]
         });
         return;
       }
+      if (taskId && totalExtracted > 0) removeClipboardTask(taskId);
       clearSelection();
-      persist(totalExtracted ? ('Extracted ' + totalExtracted + ' file(s) to ' + (targetCtx.shortLabel || 'folder')) : (lastErr || 'Archive empty.'));
+      completeTransferTask(trId, totalExtracted > 0, 'Unarchive', totalExtracted + ' file(s) → ' + (targetCtx.shortLabel || 'folder'), lastErr);
+      persist();
       if (doneCb) doneCb(totalExtracted);
       return;
     }
-    if (!window.NativeNotes.extractArchiveToAppAttachments) { showToast('Native extractor unavailable.'); return; }
+    if (!window.NativeNotes.extractArchiveToAppAttachments) { completeTransferTask(trId, false, 'Unarchive', '', 'Native extractor unavailable'); return; }
     for (var j = 0; j < archives.length; j++) {
+      stepTransferTask(trId, archives[j].name || 'Archive', j, archives.length);
       var res = JSON.parse(window.NativeNotes.extractArchiveToAppAttachments(archives[j].sourceType, archives[j].path, archives[j].name, password || '') || '{}');
       if (res && res.ok && Array.isArray(res.entries)) {
         totalExtracted += ingestExtractedEntriesIntoWorkspace(res.entries, archives[j].name, targetCtx || captureCurrentLocationContext());
@@ -8415,100 +8657,22 @@
       }
     }
     if (needPwArc) {
+      activeTransferState = null; renderTransferTile();
       showDialog({
         icon: '&#128274;', eyebrow: 'ENCRYPTED ARCHIVE', title: needPwArc.name || 'Password Required',
         body: '<input class="dialog-input" id="unarchPwInp" type="password" placeholder="Enter archive password" autocomplete="off">',
-        actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Extract', primary: true, onClick: function () {
+        actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Extract', onClick: function () {
           var pw = ($('#unarchPwInp').value || ''); closeDialog();
-          extractArchivesAt(archives, targetCtx, pw, doneCb);
+          extractArchivesAt(archives, targetCtx, pw, doneCb, taskId);
         } }]
       });
       return;
     }
+    if (taskId && totalExtracted > 0) removeClipboardTask(taskId);
     clearSelection();
-    persist(totalExtracted ? ('Extracted ' + totalExtracted + ' file(s) to ' + ((targetCtx && targetCtx.shortLabel) || 'Workspace')) : (lastErr || 'Archive empty.'));
+    completeTransferTask(trId, totalExtracted > 0, 'Unarchive', totalExtracted + ' file(s) → ' + ((targetCtx && targetCtx.shortLabel) || 'Workspace'), lastErr);
+    persist();
     if (doneCb) doneCb(totalExtracted);
-  }
-
-  function openExtractSomewhereDialog(archives) {
-    if (!archives || !archives.length) return;
-    var html =
-      '<p class="dialog-copy">Unarchive <b>' + esc(archives.length === 1 ? archives[0].name : (archives.length + ' archives')) + '</b> anywhere in Workspace or Files + storage.</p>' +
-      '<div class="action-hub-grid">' +
-        '<button type="button" class="action-hub-btn full-span" data-exdest="queue">' + SVG_UNARCH + '<span>Queue Unarchive Task (Browse &amp; Tap Unarchive)</span></button>' +
-        '<button type="button" class="action-hub-btn" data-exdest="workspace">' + SVG_FOLDER + '<span>Workspace Section / Folder</span></button>' +
-        '<button type="button" class="action-hub-btn" data-exdest="device">' + SVG_EXP + '<span>Files + / Device Folder</span></button>' +
-      '</div>';
-    showDialog({
-      dialogId: 'extract-somewhere', icon: '&#128230;', eyebrow: 'EXTRACT ARCHIVE TO...', title: 'Choose Destination', body: html,
-      actions: [{ label: 'Cancel', onClick: closeDialog }]
-    });
-    var bs = $$('[data-exdest]');
-    for (var i = 0; i < bs.length; i++) bs[i].onclick = function () {
-      var m = this.getAttribute('data-exdest');
-      if (m === 'queue') {
-        closeDialog();
-        queueSelectionTask('unarchive');
-        return;
-      }
-      if (m === 'workspace') {
-        openDualSpaceFolderModal({
-          eyebrow: 'EXTRACT TO WORKSPACE',
-          title: 'Choose Workspace Destination',
-          summary: 'Pick any Section, Subsection, Folder, Subfolder, or Private/Standard Space.',
-          initialPrivate: isPrivateActive(),
-          initialFolderId: folderId || '__root__',
-          initialSection: currentSectionSubKey(),
-          initialSubSectionId: activeRealSubId(currentSectionSubKey()),
-          allowKeepSection: false,
-          allowStatusSections: true,
-          onApply: function (targetId, targetPriv, tf, createdNew, targetSec, targetSubId) {
-            closeDialog();
-            extractArchivesAt(archives, {
-              view: targetSec || 'files', folderId: targetId || null, isPrivate: !!targetPriv,
-              sectionKey: targetSec || 'files', subSectionId: targetSubId || null,
-              shortLabel: tf ? tf.name : (targetSec || 'Workspace')
-            }, '');
-          }
-        });
-        return;
-      }
-      if (m === 'device') {
-        fmLoadVolumes();
-        var navPath = fmCurrentPath || fmPrivateRoot || (fmVolumes[0] && fmVolumes[0].path) || '';
-        function renderFmExtPicker() {
-          var vBtns = '';
-          if (fmPrivateRoot) vBtns += '<button type="button" class="fm-vol-chip' + (navPath.indexOf(fmPrivateRoot) === 0 ? ' active' : '') + '" data-exfvol="' + esc(fmPrivateRoot) + '">Private Vault</button>';
-          for (var vi = 0; vi < fmVolumes.length; vi++) {
-            var vv = fmVolumes[vi];
-            vBtns += '<button type="button" class="fm-vol-chip' + (navPath.indexOf(vv.path) === 0 ? ' active' : '') + '" data-exfvol="' + esc(vv.path) + '">' + esc(vv.name) + '</button>';
-          }
-          var dirs = '';
-          if (navPath && hasNative() && window.NativeNotes.listDeviceDir) {
-            try {
-              var dr = JSON.parse(window.NativeNotes.listDeviceDir(navPath) || '{}');
-              if (dr.parent) dirs += '<div class="swap-row" data-exfdir="' + esc(dr.parent) + '"><div class="swap-row-main"><span class="swap-rank">&#8593;</span><span class="swap-title">.. (Up)</span></div></div>';
-              var ens = dr.entries || [];
-              for (var k = 0; k < ens.length; k++) if (ens[k].isDir) dirs += '<div class="swap-row" data-exfdir="' + esc(ens[k].path) + '"><div class="swap-row-main"><span class="swap-rank">&#128193;</span><span class="swap-title">' + esc(ens[k].name) + '</span></div></div>';
-            } catch (e) { }
-          }
-          showDialog({
-            icon: '&#128230;', eyebrow: 'EXTRACT TO STORAGE', title: 'Select Files + Folder',
-            body: '<p class="dialog-copy" style="word-break:break-all">Destination: <b>' + esc(navPath || 'No storage access') + '</b></p>' +
-                  '<div class="fm-volumes-bar">' + vBtns + '</div>' +
-                  '<div class="trash-folder-list" style="max-height:36vh">' + (dirs || '<p class="dialog-copy">No subfolders here.</p>') + '</div>',
-            actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Extract Here', primary: true, onClick: function () {
-              if (!navPath) { showToast('Choose a folder first.'); return; }
-              closeDialog();
-              extractArchivesAt(archives, { view: 'filemanager', fmCurrentPath: navPath, shortLabel: navPath.split('/').filter(Boolean).pop() || 'Storage' }, '');
-            } }]
-          });
-          var vb = $$('[data-exfvol]'); for (var a = 0; a < vb.length; a++) vb[a].onclick = function () { navPath = this.getAttribute('data-exfvol'); renderFmExtPicker(); };
-          var db = $$('[data-exfdir]'); for (var b = 0; b < db.length; b++) db[b].onclick = function () { navPath = this.getAttribute('data-exfdir'); renderFmExtPicker(); };
-        }
-        renderFmExtPicker();
-      }
-    };
   }
 
   function openClipboardTasksDialog() {
@@ -8536,15 +8700,16 @@
       body: '<p class="dialog-copy">Current Target: <b>' + esc(loc.label) + '</b></p>' +
             '<div class="trash-folder-list" style="max-height:44vh">' + (rows || '<p class="dialog-copy">Clipboard task queue is empty.</p>') + '</div>',
       actions: [
-        { label: 'Close', onClick: closeDialog },
+        { label: 'Close', onClick: function () { closeDialog(); syncRightFloatOps(); } },
         clipboardTasks.length ? { label: 'Clear All', danger: true, onClick: function () { clipboardTasks = []; closeDialog(); syncRightFloatOps(); showToast('Clipboard cleared.'); } } : null,
-        clipboardTasks.length ? { label: 'Paste All Here', primary: true, onClick: function () {
+        clipboardTasks.length ? { label: 'Paste All Here', onClick: function () {
           closeDialog();
           var list = clipboardTasks.slice();
           for (var j = 0; j < list.length; j++) pasteTaskAtCurrentLocation(list[j]);
         } } : null
       ].filter(Boolean)
     });
+    syncRightFloatOps();
     var runs = $$('[data-task-run]');
     for (var r = 0; r < runs.length; r++) runs[r].onclick = function () {
       var id = this.getAttribute('data-task-run');
@@ -8553,7 +8718,7 @@
     var rms = $$('[data-task-rm]');
     for (var d = 0; d < rms.length; d++) rms[d].onclick = function () {
       removeClipboardTask(this.getAttribute('data-task-rm'));
-      if (clipboardTasks.length) openClipboardTasksDialog(); else closeDialog();
+      if (clipboardTasks.length) openClipboardTasksDialog(); else { closeDialog(); syncRightFloatOps(); }
     };
   }
 
@@ -8570,33 +8735,34 @@
       host.classList.add('hidden');
       return;
     }
+    var tasksDialogOpen = !!(currentDialogSpec && currentDialogSpec.dialogId === 'mixplorer-tasks' && $('#dialogScrim') && !$('#dialogScrim').classList.contains('hidden'));
     var html = '';
     if (sc > 0) {
       var selArcs = gatherSelectedArchives();
       if (selArcs.length > 0) {
-        html += '<button type="button" class="float-op-btn extract" id="floatExtractToBtn">' + SVG_UNARCH + '<span>Extract To...</span></button>';
-        html += '<button type="button" class="float-op-btn extract" id="floatExtractHereBtn">' + SVG_UNARCH + '<span>Extract Here</span></button>';
+        html += '<button type="button" class="float-op-btn" id="floatExtractToBtn">' + SVG_UNARCH + '<span>Extract To...</span></button>';
+        html += '<button type="button" class="float-op-btn" id="floatExtractHereBtn">' + SVG_UNARCH + '<span>Extract Here</span></button>';
       }
       html += '<button type="button" class="float-op-btn" id="floatCopyBtn">' + SVG_COPY + '<span>Copy</span></button>';
-      html += '<button type="button" class="float-op-btn primary" id="floatMoveBtn">' + SVG_MOVE + '<span>Move</span></button>';
+      html += '<button type="button" class="float-op-btn" id="floatMoveBtn">' + SVG_MOVE + '<span>Move</span></button>';
     }
     if (hasTasks) {
       var qArcs = gatherClipboardArchives();
       var pasteTasks = clipboardTasks.filter(function (tk) { return tk.op === 'copy' || tk.op === 'move'; });
       if (view !== 'more' && qArcs.length > 0) {
-        html += '<button type="button" class="float-op-btn unarchive" id="floatUnarchiveBtn">' + SVG_UNARCH + '<span>Unarchive</span></button>';
+        html += '<button type="button" class="float-op-btn" id="floatUnarchiveBtn">' + SVG_UNARCH + '<span>Unarchive</span></button>';
       }
       if (view !== 'more' && pasteTasks.length > 0) {
-        html += '<button type="button" class="float-op-btn primary" id="floatPasteBtn">' + SVG_PASTE + '<span>Paste' + (pasteTasks.length > 1 ? (' (' + pasteTasks.length + ')') : '') + '</span></button>';
+        html += '<button type="button" class="float-op-btn" id="floatPasteBtn">' + SVG_PASTE + '<span>Paste' + (pasteTasks.length > 1 ? (' (' + pasteTasks.length + ')') : '') + '</span></button>';
       }
-      html += '<button type="button" class="float-op-btn clipboard-fab" id="floatClipboardBtn">' + SVG_CLIPBOARD + '<span>Clipboard</span><b class="float-badge">' + clipboardTasks.length + '</b></button>';
+      html += '<button type="button" class="float-op-btn' + (tasksDialogOpen ? ' active' : '') + '" id="floatClipboardBtn">' + SVG_CLIPBOARD + '<span>Clipboard</span><b class="float-badge">' + clipboardTasks.length + '</b></button>';
     }
     host.innerHTML = html;
     host.classList.toggle('hidden', !html);
     if ($('#floatCopyBtn')) $('#floatCopyBtn').onclick = function () { queueSelectionTask('copy'); };
     if ($('#floatMoveBtn')) $('#floatMoveBtn').onclick = function () { queueSelectionTask('move'); };
     if ($('#floatExtractHereBtn')) $('#floatExtractHereBtn').onclick = function () { extractArchivesAt(gatherSelectedArchives(), captureCurrentLocationContext(), ''); };
-    if ($('#floatExtractToBtn')) $('#floatExtractToBtn').onclick = function () { openExtractSomewhereDialog(gatherSelectedArchives()); };
+    if ($('#floatExtractToBtn')) $('#floatExtractToBtn').onclick = function () { queueSelectionTask('unarchive'); };
     if ($('#floatClipboardBtn')) $('#floatClipboardBtn').onclick = openClipboardTasksDialog;
     if ($('#floatPasteBtn')) $('#floatPasteBtn').onclick = function () {
       var pts = clipboardTasks.filter(function (tk) { return tk.op === 'copy' || tk.op === 'move'; });
@@ -9722,10 +9888,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '3.0.4',
+      appVersion: '3.0.5',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v3.0.4 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, movable floating trackball, desktop cursor, radial menu, Files + mode, Mini Theatre in Notepad (with Dedicated Lock), Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.5 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, movable floating trackball, desktop cursor, radial menu, Files + mode, Mini Theatre in Notepad (with Dedicated Lock), Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, elementAnimations, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -9742,6 +9908,7 @@
           backgroundMedia: { selector: '#bgMediaLayer, #bgImageEl, #bgVideoEl, #bgMediaScrim, .glass-bg-orb', description: 'Wallpaper image/GIF/video ambience layer and glass caustics' },
           topBar: { selector: '.topbar, .brand-lockup, .brand-mark, #brandCustomIconImg, #brandTitleText, #appVersionBadge, #spaceSubtitle, #btnAudioQuickToggle, #btnSpaceExit, #btnHomeFullscreen', description: 'Header logo dots/icon, title/version badge, subtitle, audio pill, exit private pill & fullscreen button' },
           overviewCard: { selector: '.overview-card, #overviewEyebrow, #greetingTitle, #spacePillBtn, #spacePillLabel, .overview-bottom, .stat-block, #statNotes, #statArticles, #statDrafts, #statFolders, #statFiles, #overviewHint', description: 'Overview card, Space pill, dot indicator, all 5 stat blocks & hint' },
+          transferTile: { selector: '#transferTile, .transfer-tile, .transfer-tile-head, .transfer-tile-op, .transfer-tile-time, .transfer-tile-sub, .transfer-tile-bar, .transfer-tile-fill, .transfer-tile-x', description: 'Live In-App Copy/Move/Archive/Unarchive/Export progress & elapsed-time completion tile' },
           topSlidePanel: { selector: '#topDrawer, #topHandleBtn, #topDrawer .edge-grip, #topDrawerBody, .content-heading, #folderBack, #btnReorderSection, .result-total', description: 'Drag-down Top Slide Panel handle/grip, All Notes / active section heading, Reorder button & total badge' },
           subsectionBar: { selector: '.subsec-quick-row, #subsecQuickSearch, #subsecQuickSel, .subsec-bar-wrap, .subsec-all-pinned .subsec-chip, #subsecBar .subsec-chip, #btnAddSubsec, #btnReorderSubsec', description: 'Quick search + select dropdown, All/Root/numbered subsection pills, + button & Reorder arrows button' },
           sectionTaxonomy: { selector: '.sec-tax-stack, .sec-tax-box, .sec-tax-head, #secCatSearchInp, #secCatSel, #secAddCatBtn, #secReorderCatBtn, [data-sectax-categories], #secTagSearchInp, #secTagSel, #secAddTagBtn, #secReorderTagBtn, [data-sectax-tags]', description: 'Independent Section Categories & Section Tags boxes, inputs, dropdowns, + buttons, reorder buttons & scrollable pills' },
@@ -9776,7 +9943,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 3.0.4 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.5 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -9816,8 +9983,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '3.0.4';
-    vis._documentation.guide = 'Unique Select Notes v3.0.4 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.5';
+    vis._documentation.guide = 'Unique Select Notes v3.0.5 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -9959,7 +10126,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '3.0.4', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.5', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -9984,7 +10151,7 @@
           media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
           tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
           sounds: extractedSnd, soundPackId: syncedSnd ? syncedSnd.id : '',
-          appVersion: obj.appVersion || '3.0.4', assignedNumber: null, createdAt: now(), updatedAt: now()
+          appVersion: obj.appVersion || '3.0.5', assignedNumber: null, createdAt: now(), updatedAt: now()
         };
         state.themes = state.themes || [];
         ensureThemeNumbers();
@@ -10015,7 +10182,7 @@
         animation: obj.animation || { preset: 'none', speedSec: 4, customCss: '' },
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
-        appVersion: obj.appVersion || '3.0.4', assignedNumber: null, createdAt: now(), updatedAt: now()
+        appVersion: obj.appVersion || '3.0.5', assignedNumber: null, createdAt: now(), updatedAt: now()
       };
       state.themes = state.themes || [];
       ensureThemeNumbers();
@@ -10158,10 +10325,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '3.0.4',
+      appVersion: '3.0.5',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.4. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.5. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -10452,7 +10619,7 @@
       '<div class="compact-form">' + studioTabsHtml('sounds') +
       '<div class="stealth-block"><div class="split-org-head"><span>SOUND ACTIONS (EXCLUSIVE UI SOUNDS)</span><span>' + allPacks.length + ' PACKS · ' + curCustomCount + ' MAPPED</span></div>' +
         '<div class="studio-dock-6">' +
-          '<button class="act5-btn primary" id="spSaveCurBtn" title="Save Current Sound Pack">' + SVG_PLUS + '<span>Save</span></button>' +
+          '<button class="act5-btn" id="spSaveCurBtn" title="Save Current Sound Pack">' + SVG_PLUS + '<span>Save</span></button>' +
           '<button class="act5-btn" id="spAddCatBtn" title="Add Category">' + SVG_CAT + '<span>+ Category</span></button>' +
           '<button class="act5-btn" id="spAddTagBtn" title="Add Tag">' + SVG_TAG + '<span>+ Tag</span></button>' +
           '<button class="act5-btn" id="spAddSubBtn" title="Add Subsection">' + SVG_FOLDER + '<span>+ Subsection</span></button>' +
@@ -10479,7 +10646,7 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.4', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.5', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
@@ -10607,9 +10774,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.4-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.5-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.4-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.5-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -10743,7 +10910,7 @@
       '<div class="compact-form">' + studioTabsHtml('combined') +
       '<div class="stealth-block"><div class="split-org-head"><span>COMBINED THEME + AUDIO PACKS</span><span>' + allPacks.length + ' BUNDLES</span></div>' +
         '<div class="studio-dock-6">' +
-          '<button class="act5-btn primary" id="cbSaveCurBtn" title="Save Current Theme + Audio">' + SVG_PLUS + '<span>Save</span></button>' +
+          '<button class="act5-btn" id="cbSaveCurBtn" title="Save Current Theme + Audio">' + SVG_PLUS + '<span>Save</span></button>' +
           '<button class="act5-btn" id="cbAddCatBtn" title="Add Category">' + SVG_CAT + '<span>+ Category</span></button>' +
           '<button class="act5-btn" id="cbAddTagBtn" title="Add Tag">' + SVG_TAG + '<span>+ Tag</span></button>' +
           '<button class="act5-btn" id="cbAddSubBtn" title="Add Subsection">' + SVG_FOLDER + '<span>+ Subsection</span></button>' +
@@ -10763,7 +10930,7 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.4', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.5', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -10852,9 +11019,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.4-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.5-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.4-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.5-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -10896,7 +11063,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '3.0.4', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.5', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -11074,7 +11241,7 @@
       '<div class="compact-form">' + studioTabsHtml('visual') +
       '<div class="stealth-block"><div class="split-org-head"><span>VISUAL THEME ACTIONS</span><span>' + allThemes.length + ' PACKS</span></div>' +
         '<div class="studio-dock-6">' +
-          '<button class="act5-btn primary" id="thSaveCurBtn" title="Save Current Theme">' + SVG_COVER + '<span>Save</span></button>' +
+          '<button class="act5-btn" id="thSaveCurBtn" title="Save Current Theme">' + SVG_COVER + '<span>Save</span></button>' +
           '<button class="act5-btn" id="thAddCatBtn" title="Add Category">' + SVG_CAT + '<span>+ Category</span></button>' +
           '<button class="act5-btn" id="thAddTagBtn" title="Add Tag">' + SVG_TAG + '<span>+ Tag</span></button>' +
           '<button class="act5-btn" id="thAddSubBtn" title="Add Subsection">' + SVG_FOLDER + '<span>+ Subsection</span></button>' +
@@ -11094,7 +11261,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.4', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.5', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -11191,9 +11358,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.4-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.5-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.4-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.5-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -11239,7 +11406,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '3.0.4', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.5', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -11654,7 +11821,7 @@
             '<div class="stealth-block" style="margin-top:8px"><div class="split-org-head"><span class="org-ico-lbl">' + SVG_EDIT_SM + '<span>Notification Tile Targets</span></span><span>' + (tgtParts.length ? 'SET' : 'DEFAULT') + '</span></div>' +
               '<p class="dialog-copy" id="notifTgtSummaryTxt" style="margin:2px 0 8px">' + esc(tgtSummary) + '</p>' +
               '<div class="five-action-dock" style="margin-bottom:0">' +
-                '<button type="button" class="act5-btn primary" id="btnOpenNotifTargets">' + SVG_EDIT_SM + '<span>Notification Tile Targets</span></button>' +
+                '<button type="button" class="act5-btn" id="btnOpenNotifTargets">' + SVG_EDIT_SM + '<span>Notification Tile Targets</span></button>' +
                 '<button type="button" class="act5-btn" id="btnClearNotifTargets">' + SVG_DEL + '<span>Clear Targets</span></button>' +
               '</div>' +
             '</div>' +
@@ -11685,13 +11852,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v3.0.4)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v3.0.4 Maps.'],
-      ['8. Trackball, Files +, Notepad Slide Panel & Mini Theatre (v3.0.4)', 'Open the minimal ice-frost arrow handle in Notepad for 10 uniform tool buttons (including direct Fullscreen Mini Theatre launch), Pick Folder/File in Mini Theatre Set Content, or pull up the Bottom Slide Panel for + Note..+ Import above Search. Security & Locks default to Biometric.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v3.0.5)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v3.0.5 Maps.'],
+      ['8. Trackball, Files +, Notepad Slide Panel & Mini Theatre (v3.0.5)', 'Open the minimal ice-frost arrow handle in Notepad for 10 uniform tool buttons (including direct Fullscreen Mini Theatre launch), Pick Folder/File in Mini Theatre Set Content, or pull up the Bottom Slide Panel for + Note..+ Import above Search. Security & Locks default to Biometric.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.4', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.5', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -11707,7 +11874,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.4</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.5</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -12474,7 +12641,7 @@
     var fsHtml = '';
     if (miniTheatreFullscreen) {
       var list = mtFilteredItems();
-      fsHtml += '<div class="sec-tax-box" style="margin-bottom:6px"><div class="sec-tax-head"><span class="sec-tax-title">Mini Theatre Items <span class="sec-tax-cnt">(' + list.length + ')</span></span><div style="display:flex;gap:5px;align-items:center"><button type="button" class="mini-pill primary" id="mtSaveStageBtn">&#10003; Save to List</button>' + (activeMtItemId ? '<button type="button" class="mini-pill danger" id="mtDelStageBtn">' + SVG_DEL + '<span>Delete</span></button>' : '') + '</div></div>';
+      fsHtml += '<div class="sec-tax-box" style="margin-bottom:6px"><div class="sec-tax-head"><span class="sec-tax-title">Mini Theatre Items <span class="sec-tax-cnt">(' + list.length + ')</span></span><div style="display:flex;gap:5px;align-items:center"><button type="button" class="mini-pill" id="mtSaveStageBtn">&#10003; Save to List</button>' + (activeMtItemId ? '<button type="button" class="mini-pill danger" id="mtDelStageBtn">' + SVG_DEL + '<span>Delete</span></button>' : '') + '</div></div>';
       if (list.length) {
         fsHtml += '<div class="sec-tax-pills">';
         for (var i = 0; i < list.length; i++) {
@@ -13466,6 +13633,7 @@
         };
         item.name = name; item.description = $('#folderDescInput').value.trim();
         item.category = $('#folderCatInput').value.trim(); item.tags = $('#folderTagsInput').value.trim();
+        var oldEdFb = folder ? getItemBucket(item, 'folder') : null, oldEdFn = folder ? item.assignedNumber : null;
         item.parentId = (pRes.targetFolderId && (!folder || !isFolderDescendant(pRes.targetFolderId, folder.id))) ? pRes.targetFolderId : null;
         item.subSectionId = pRes.targetSubSectionId || null;
         item.originSection = chosenSec;
@@ -13478,8 +13646,15 @@
           if (!isNaN(numV) && numV > 0) swapOrAssignNumber(item, fbkt, numV);
           else item.assignedNumber = nextFreeNumberInBucket(fbkt);
           state.folders.unshift(item);
-        } else if (!isNaN(numV) && numV > 0 && numV !== item.assignedNumber) {
-          swapOrAssignNumber(item, getItemBucket(item, 'folder'), numV);
+        } else {
+          var newEdFb = getItemBucket(item, 'folder');
+          if (oldEdFb !== newEdFb) {
+            shiftBucketAfterRemove(oldEdFb, oldEdFn);
+            if (!isNaN(numV) && numV > 0 && numV !== oldEdFn) insertIntoBucketAt(item, newEdFb, numV);
+            else insertIntoBucketAt(item, newEdFb, nextFreeNumberInBucket(newEdFb));
+          } else if (!isNaN(numV) && numV > 0 && numV !== item.assignedNumber) {
+            swapOrAssignNumber(item, newEdFb, numV);
+          }
         }
         closeDialog();
         if (!isEdit && item.parentId && folderId === item.parentId) { /* stay inside parent folder */ }
@@ -14778,6 +14953,8 @@
       var el = e.target;
       while (el && el !== document) {
         if (el.classList && (el.classList.contains('act5-btn') || el.classList.contains('sel-btn') ||
+            el.classList.contains('float-op-btn') || el.classList.contains('mt-pill-btn') ||
+            el.classList.contains('mini-pill') || el.classList.contains('reorder-pill-btn') ||
             el.classList.contains('strip-icon-btn') || el.classList.contains('pill-btn') ||
             el.classList.contains('ed-icon-pill') || el.classList.contains('ed-act-btn') ||
             el.classList.contains('ed-hdr-icon') || el.classList.contains('count-badge') ||
@@ -14990,7 +15167,7 @@
     $('#selDeleteBtn').onclick = openContextualDeleteDialog;
     $('#selCancelBtn').onclick = function () { clearSelection(); render(); };
 
-    var cardHoldTimer = null, cardHoldFired = false, csx = 0, csy = 0;
+    var csx = 0, csy = 0;
     function findCardKey(node, root) {
       while (node && node !== root) {
         if (node.getAttribute && (node.getAttribute('data-note-menu') || node.getAttribute('data-folder-menu') || node.getAttribute('data-file-menu') || node.getAttribute('data-sfile-menu') || node.getAttribute('data-nasset-menu') || node.getAttribute('data-fm-menu') || node.getAttribute('data-fm-num') || node.getAttribute('data-assign-key'))) return null;
@@ -15000,6 +15177,7 @@
       return null;
     }
     function startCardHold(e) {
+      clearTimeout(cardHoldResetT);
       cardHoldFired = false; clearTimeout(cardHoldTimer);
       var p = (e.touches && e.touches.length) ? e.touches[0] : e;
       csx = p.clientX || 0; csy = p.clientY || 0;
@@ -15007,7 +15185,13 @@
       cardHoldTimer = setTimeout(function () { cardHoldFired = true; if (!selectMode) selectMode = true; toggleKeySelected(key); }, 460);
     }
     function moveCardHold(e) { var p = (e.touches && e.touches.length) ? e.touches[0] : e; if ((p.clientX - csx) * (p.clientX - csx) + (p.clientY - csy) * (p.clientY - csy) > 196) clearTimeout(cardHoldTimer); }
-    function cancelCardHold() { clearTimeout(cardHoldTimer); }
+    function cancelCardHold() {
+      clearTimeout(cardHoldTimer);
+      if (cardHoldFired) {
+        clearTimeout(cardHoldResetT);
+        cardHoldResetT = setTimeout(function () { cardHoldFired = false; }, 140);
+      }
+    }
     $('#contentArea').addEventListener('touchstart', startCardHold); $('#contentArea').addEventListener('touchmove', moveCardHold);
     $('#contentArea').addEventListener('touchend', cancelCardHold); $('#contentArea').addEventListener('touchcancel', cancelCardHold);
     $('#contentArea').addEventListener('mousedown', startCardHold); $('#contentArea').addEventListener('mousemove', moveCardHold);

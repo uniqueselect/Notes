@@ -175,7 +175,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.4")
+                    .put("versionName", "3.0.5")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -616,6 +616,13 @@ public final class NotesBridge {
 
     @JavascriptInterface
     public void exportNoteDocument(final String noteJson, final String format, final String fileName, final String actionMode) {
+        final String taskId = "doc_" + System.currentTimeMillis();
+        final String fmtUpper = (format == null ? "PDF" : format.toUpperCase());
+        final String safeName = (fileName == null || fileName.trim().isEmpty()) ? ("note." + fmtUpper.toLowerCase()) : fileName.trim();
+        final String opLabel = "Exporting " + fmtUpper;
+        final long startMs = System.currentTimeMillis();
+        emitTransferProgress(taskId, opLabel, safeName, 0, 1, 0L);
+        updateTransferNotification(opLabel, safeName, 0, 1, 0L);
         activity.fileExecutor.execute(new Runnable() {
             @Override
             public void run() {
@@ -628,8 +635,15 @@ public final class NotesBridge {
                             : ("html".equals(fmtLower) ? "text/html"
                             : ("zip".equals(fmtLower) ? "application/zip" : "application/pdf"));
                     String resultJson = finishExportOutput(Collections.singletonList(out), mime, actionMode);
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - startMs);
+                    emitTransferDone(taskId, true, "Export " + fmtUpper, safeName, elapsed, "", null);
+                    finishTransferNotification(true, "Export " + fmtUpper, safeName, elapsed, "");
                     activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(resultJson) + ")");
                 } catch (Exception error) {
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - startMs);
+                    String errMsg = error.getMessage() != null ? error.getMessage() : "Export failed";
+                    emitTransferDone(taskId, false, "Export " + fmtUpper, safeName, elapsed, errMsg, null);
+                    finishTransferNotification(false, "Export " + fmtUpper, safeName, elapsed, errMsg);
                     String errJson = errorJson(error);
                     activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(errJson) + ")");
                 }
@@ -680,20 +694,73 @@ public final class NotesBridge {
         });
     }
 
+    private void emitTransferProgress(String taskId, String opLabel, String itemLabel, int done, int total, long elapsedMs) {
+        NoteNotificationHelper.showTransferProgress(activity, opLabel, itemLabel, done, total, elapsedMs);
+        try {
+            String js = new JSONObject()
+                    .put("id", blank(taskId, "native"))
+                    .put("opLabel", blank(opLabel, "Working"))
+                    .put("itemLabel", blank(itemLabel, ""))
+                    .put("done", done)
+                    .put("total", total)
+                    .put("elapsedMs", elapsedMs).toString();
+            activity.evalJs("window.onNativeTransferProgress&&window.onNativeTransferProgress(" + JSONObject.quote(js) + ")");
+        } catch (Exception ignored) { }
+    }
+
+    private void emitTransferDone(String taskId, boolean ok, String opLabel, String summary, long elapsedMs, String errorMsg, JSONObject extra) {
+        NoteNotificationHelper.showTransferResult(activity, ok, opLabel, summary, elapsedMs, errorMsg);
+        try {
+            JSONObject obj = extra != null ? extra : new JSONObject();
+            obj.put("id", blank(taskId, "native"))
+                    .put("ok", ok)
+                    .put("opLabel", blank(opLabel, "Task"))
+                    .put("summary", blank(summary, ""))
+                    .put("elapsedMs", elapsedMs)
+                    .put("error", blank(errorMsg, ""));
+            activity.evalJs("window.onNativeTransferDone&&window.onNativeTransferDone(" + JSONObject.quote(obj.toString()) + ")");
+        } catch (Exception ignored) { }
+    }
+
+    @JavascriptInterface
+    public void updateTransferNotification(final String opLabel, final String itemLabel, final int done, final int total, final long elapsedMs) {
+        NoteNotificationHelper.showTransferProgress(activity, opLabel, itemLabel, done, total, elapsedMs);
+    }
+
+    @JavascriptInterface
+    public void finishTransferNotification(final boolean ok, final String opLabel, final String summary, final long elapsedMs, final String errorMsg) {
+        NoteNotificationHelper.showTransferResult(activity, ok, opLabel, summary, elapsedMs, errorMsg);
+    }
+
     @JavascriptInterface
     public void exportArchive(final String payloadJson, final String optionsJson, final String actionMode) {
         activity.fileExecutor.execute(new Runnable() {
             @Override
             public void run() {
+                long t0 = System.currentTimeMillis();
+                String taskId = "arc_" + t0;
+                String arcName = "Archive";
                 try {
                     JSONObject payload = new JSONObject(payloadJson);
                     JSONObject optsObj = new JSONObject(optionsJson);
                     ArchiveExporter.ExportOptions opts = ArchiveExporter.parseOptions(optsObj);
+                    arcName = blank(optsObj.optString("fileName"), "Archive");
+                    int totalEst = Math.max(1,
+                            (payload.optJSONArray("notes") != null ? payload.optJSONArray("notes").length() : 0)
+                          + (payload.optJSONArray("folders") != null ? payload.optJSONArray("folders").length() : 0)
+                          + (payload.optJSONArray("files") != null ? payload.optJSONArray("files").length() : 0));
+                    emitTransferProgress(taskId, "Archiving", arcName, 0, totalEst, 0L);
                     File exportDir = new File(activity.getCacheDir(), "exports");
                     ArchiveExporter.ExportResult res = ArchiveExporter.exportPayload(activity, payload, opts, exportDir);
                     String resultJson = finishExportOutput(res.files, res.mimeType, actionMode);
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - t0);
+                    String doneSummary = res.files.get(0).getName() + " (" + res.files.size() + " file" + (res.files.size() == 1 ? "" : "s") + ")";
+                    emitTransferDone(taskId, true, "Archiving", doneSummary, elapsed, "", null);
                     activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(resultJson) + ")");
                 } catch (Exception error) {
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - t0);
+                    String err = error.getMessage() == null ? "Archive build failed." : error.getMessage();
+                    emitTransferDone(taskId, false, "Archiving", "", elapsed, err, null);
                     String errJson = errorJson(error);
                     activity.evalJs("window.onArchiveExportResult&&window.onArchiveExportResult(" + JSONObject.quote(errJson) + ")");
                 }
@@ -2496,6 +2563,132 @@ public final class NotesBridge {
         } finally {
             if (tmpRef != null) tmpRef.delete();
         }
+    }
+
+    @JavascriptInterface
+    public void copyOrMoveDeviceBatchAsync(final String pathsJson, final String destDirPath, final boolean isMove, final String taskId) {
+        activity.fileExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                long t0 = System.currentTimeMillis();
+                String opLabel = isMove ? "Moving" : "Copying";
+                int okCnt = 0;
+                String lastErr = "";
+                try {
+                    File destDir = safeDevicePath(destDirPath, true, true);
+                    if (!destDir.isDirectory()) throw new IllegalArgumentException("Destination must be a folder.");
+                    JSONArray arr = new JSONArray(pathsJson == null ? "[]" : pathsJson);
+                    int total = arr.length();
+                    for (int i = 0; i < total; i++) {
+                        String srcP = arr.optString(i, "");
+                        String baseName = new File(srcP).getName();
+                        emitTransferProgress(taskId, opLabel, baseName, i, Math.max(1, total), System.currentTimeMillis() - t0);
+                        String resStr = copyOrMoveDeviceEntry(srcP, destDirPath, isMove);
+                        JSONObject r = new JSONObject(resStr);
+                        if (r.optBoolean("ok", false)) okCnt++;
+                        else lastErr = r.optString("error", "Copy/Move failed");
+                    }
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - t0);
+                    JSONObject extra = new JSONObject().put("count", okCnt).put("destDir", destDirPath).put("isMove", isMove);
+                    if (okCnt == total && lastErr.isEmpty()) {
+                        emitTransferDone(taskId, true, isMove ? "Move" : "Copy", okCnt + " item(s) → " + destDir.getName(), elapsed, "", extra);
+                    } else if (okCnt > 0) {
+                        emitTransferDone(taskId, false, isMove ? "Move" : "Copy", okCnt + "/" + total + " done", elapsed, lastErr, extra);
+                    } else {
+                        emitTransferDone(taskId, false, isMove ? "Move" : "Copy", "", elapsed, blank(lastErr, "Transfer failed"), extra);
+                    }
+                } catch (Exception e) {
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - t0);
+                    emitTransferDone(taskId, false, isMove ? "Move" : "Copy", "", elapsed, blank(e.getMessage(), "Transfer failed"), null);
+                }
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void extractArchiveAsync(final String archivesJson, final String destMode, final String destDirPath, final String password, final String taskId) {
+        activity.fileExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                long t0 = System.currentTimeMillis();
+                String opLabel = "Unarchiving";
+                File tmpRef = null;
+                try {
+                    JSONArray reqArr = new JSONArray(archivesJson == null ? "[]" : archivesJson);
+                    int arcTotal = reqArr.length();
+                    if (arcTotal == 0) throw new IllegalArgumentException("No archives selected.");
+                    boolean toDevice = "device".equals(destMode);
+                    File destRoot = null;
+                    String rootPrefix = "";
+                    if (toDevice) {
+                        destRoot = safeDevicePath(destDirPath, true, true).getCanonicalFile();
+                        if (!destRoot.isDirectory()) throw new IllegalArgumentException("Destination folder not found.");
+                        rootPrefix = destRoot.getPath() + File.separator;
+                    }
+                    char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
+                    JSONArray allExtracted = new JSONArray();
+                    int totalFiles = 0;
+
+                    for (int ai = 0; ai < arcTotal; ai++) {
+                        JSONObject arcObj = reqArr.getJSONObject(ai);
+                        String sType = arcObj.optString("sourceType", "attachment");
+                        String sPath = arcObj.optString("path", "");
+                        String aName = arcObj.optString("name", "");
+                        emitTransferProgress(taskId, opLabel, blank(aName, "Reading archive..."), ai, Math.max(1, arcTotal), System.currentTimeMillis() - t0);
+                        StringBuilder nmBuf = new StringBuilder();
+                        File srcFile = resolveSourceArchiveToTemp(sType, sPath, nmBuf);
+                        tmpRef = "device".equals(sType) ? null : srcFile;
+                        String useName = blank(aName, nmBuf.toString());
+                        Map<String, byte[]> entries = readArchiveMap(srcFile, useName, pw);
+                        if (tmpRef != null) { tmpRef.delete(); tmpRef = null; }
+                        int nEntries = Math.max(1, entries.size()), eIdx = 0;
+                        JSONArray entryArr = new JSONArray();
+                        for (Map.Entry<String, byte[]> e : entries.entrySet()) {
+                            String rel = normalizeArchiveRelPath(e.getKey());
+                            eIdx++;
+                            if (rel.isEmpty()) continue;
+                            String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                            emitTransferProgress(taskId, opLabel, baseName, eIdx, nEntries, System.currentTimeMillis() - t0);
+                            if (toDevice) {
+                                File outFile = new File(destRoot, rel).getCanonicalFile();
+                                if (!outFile.getPath().startsWith(rootPrefix)) continue;
+                                File parent = outFile.getParentFile();
+                                if (parent != null && !parent.exists()) parent.mkdirs();
+                                try (FileOutputStream fos = new FileOutputStream(outFile)) { fos.write(e.getValue()); }
+                            } else {
+                                if (baseName.isEmpty()) continue;
+                                byte[] data = e.getValue();
+                                String stored = WebAttachmentStorage.saveBytes(activity, data, "extracted-file");
+                                entryArr.put(new JSONObject().put("relPath", rel).put("name", baseName)
+                                        .put("path", stored).put("mimeType", guessMimeFromName(baseName))
+                                        .put("size", data.length));
+                            }
+                            totalFiles++;
+                        }
+                        if (!toDevice) {
+                            allExtracted.put(new JSONObject().put("archiveName", useName).put("entries", entryArr));
+                        }
+                    }
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - t0);
+                    JSONObject extra = new JSONObject()
+                            .put("destMode", destMode)
+                            .put("destDir", blank(destDirPath, ""))
+                            .put("extractedCount", totalFiles)
+                            .put("batches", allExtracted);
+                    String sum = totalFiles + " file(s) extracted" + (toDevice && destRoot != null ? (" → " + destRoot.getName()) : "");
+                    emitTransferDone(taskId, true, "Unarchive", sum, elapsed, "", extra);
+                } catch (Exception e) {
+                    if (tmpRef != null) tmpRef.delete();
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - t0);
+                    String msg = e.getMessage() == null ? "Archive extraction failed." : e.getMessage();
+                    boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted");
+                    try {
+                        JSONObject extra = new JSONObject().put("needPassword", needPw).put("archivesJson", archivesJson).put("destMode", destMode).put("destDir", blank(destDirPath, ""));
+                        emitTransferDone(taskId, false, "Unarchive", "", elapsed, msg, extra);
+                    } catch (Exception ignored) { }
+                }
+            }
+        });
     }
 
     private static String blank(String value, String fallback) { return value == null || value.trim().isEmpty() ? fallback : value; }

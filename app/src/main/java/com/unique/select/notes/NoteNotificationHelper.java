@@ -27,6 +27,8 @@ final class NoteNotificationHelper {
     static final String CHANNEL_QUICK = "usn_quick_capture_v2";
     static final String CHANNEL_PINNED = "usn_pinned_notes_v2";
     static final String CHANNEL_REMINDERS = "usn_reminders_v1";
+    static final String CHANNEL_PROGRESS = "usn_transfer_progress_v1";
+    static final String CHANNEL_PROGRESS_DONE = "usn_transfer_done_v1";
 
     static final String ACTION_STAGE_TITLE = "com.unique.select.notes.STAGE_TITLE";
     static final String ACTION_STAGE_CONTENT = "com.unique.select.notes.STAGE_CONTENT";
@@ -67,6 +69,7 @@ final class NoteNotificationHelper {
 
     static final int ID_QUICK = 4101;
     static final int ID_LEGACY_CTRL = 4102;
+    static final int ID_TRANSFER_PROGRESS = 7001;
     static final String PREFS = "usn_notif_state";
     static final String REMINDER_PREFS = "usn_reminders_prefs";
     static final String KEY_QUICK_ENABLED = "quick_enabled";
@@ -604,7 +607,83 @@ final class NoteNotificationHelper {
             NotificationChannel rem = new NotificationChannel(CHANNEL_REMINDERS, "Scheduled Reminders", NotificationManager.IMPORTANCE_HIGH);
             rem.setDescription("Exact date & time reminders for Notes, Articles, Folders & Files.");
             nm.createNotificationChannel(rem);
+
+            NotificationChannel prog = new NotificationChannel(CHANNEL_PROGRESS, "Transfer Progress", NotificationManager.IMPORTANCE_LOW);
+            prog.setDescription("Live progress while copying, moving, archiving or unarchiving files.");
+            prog.setSound(null, null);
+            prog.enableVibration(false);
+            prog.setShowBadge(false);
+            nm.createNotificationChannel(prog);
+
+            NotificationChannel progDone = new NotificationChannel(CHANNEL_PROGRESS_DONE, "Transfer Completed", NotificationManager.IMPORTANCE_HIGH);
+            progDone.setDescription("Notifications when Copy, Move, Archive, or Unarchive finishes or fails.");
+            nm.createNotificationChannel(progDone);
         }
+    }
+
+    static String formatElapsedLabel(long elapsedMs) {
+        long ms = Math.max(0L, elapsedMs);
+        if (ms < 1000L) return String.format(java.util.Locale.US, "%.2fs", ms / 1000.0);
+        if (ms < 60000L) return String.format(java.util.Locale.US, "%.1fs", ms / 1000.0);
+        long totalSec = ms / 1000L;
+        long mins = totalSec / 60L;
+        long secs = totalSec % 60L;
+        return mins + "m " + String.format(java.util.Locale.US, "%02ds", secs);
+    }
+
+    @SuppressWarnings("deprecation")
+    static void showTransferProgress(Context context, String opLabel, String itemLabel, int done, int total, long elapsedMs) {
+        if (context == null || NotesStealthManager.isWidgetsSuppressed(context)) return;
+        ensureChannels(context);
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        String op = (opLabel == null || opLabel.trim().isEmpty()) ? "Working" : opLabel.trim();
+        String title = total > 0 ? (op + " (" + done + "/" + total + ")") : (op + "...");
+        String item = (itemLabel == null || itemLabel.trim().isEmpty()) ? "Processing..." : itemLabel.trim();
+        String sub = item + " · " + formatElapsedLabel(elapsedMs);
+        Intent openIntent = new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent tapPi = PendingIntent.getActivity(context, 701, openIntent, immutableFlags());
+        Notification.Builder b = builderFor(context, CHANNEL_PROGRESS)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle(title)
+                .setContentText(sub)
+                .setContentIntent(tapPi)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(false)
+                .setProgress(Math.max(1, total), Math.max(0, Math.min(done, Math.max(1, total))), total <= 0);
+        if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_LOW);
+        try { nm.notify(ID_TRANSFER_PROGRESS, b.build()); } catch (SecurityException ignored) { }
+    }
+
+    @SuppressWarnings("deprecation")
+    static void showTransferResult(Context context, boolean ok, String opLabel, String summaryText, long elapsedMs, String errorMsg) {
+        if (context == null || NotesStealthManager.isWidgetsSuppressed(context)) return;
+        ensureChannels(context);
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        String op = (opLabel == null || opLabel.trim().isEmpty()) ? "Task" : opLabel.trim();
+        String elapsed = formatElapsedLabel(elapsedMs);
+        String title = ok ? (op + " Done (" + elapsed + ")") : (op + " Error (" + elapsed + ")");
+        String body = ok
+                ? (((summaryText == null || summaryText.trim().isEmpty()) ? "Completed successfully" : summaryText.trim()) + " · Took " + elapsed)
+                : (((errorMsg == null || errorMsg.trim().isEmpty()) ? "Operation failed" : errorMsg.trim()) + " · After " + elapsed);
+        Intent openIntent = new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent tapPi = PendingIntent.getActivity(context, 702, openIntent, immutableFlags());
+        Notification.Builder b = builderFor(context, CHANNEL_PROGRESS_DONE)
+                .setSmallIcon(ok ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_notify_error)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setContentIntent(tapPi)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setProgress(0, 0, false)
+                .setDefaults(Notification.DEFAULT_ALL);
+        if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
+        try { nm.notify(ID_TRANSFER_PROGRESS, b.build()); } catch (SecurityException ignored) { }
     }
 
     static String stageFieldLabel(int stage) {

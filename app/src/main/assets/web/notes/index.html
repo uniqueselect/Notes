@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.4</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.5</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -69,6 +69,9 @@
         <span class="edge-grip"></span>
       </button>
     </div>
+
+    <!-- Separate In-App Transfer Progress Tile (Copy / Move / Archive / Unarchive) -->
+    <div class="transfer-tile hidden" id="transferTile" role="status" aria-live="polite"></div>
 
     <!-- Scrollable Cards Area with Frosted Scrollbar -->
     <section class="content-area" id="contentArea" aria-live="polite"></section>
@@ -296,7 +299,7 @@
           <div class="mini-theatre-bar" id="miniTheatreBar">
             <span class="mt-title" id="mtTitleLbl">Mini Theatre</span>
             <div class="mt-bar-btns">
-              <button type="button" class="mt-pill-btn primary" id="mtSetBtn">Set Content</button>
+              <button type="button" class="mt-pill-btn" id="mtSetBtn">Set Content</button>
               <button type="button" class="mt-icon-btn" id="mtLockBtn" title="Mini Theatre Lock (PIN / Password / Biometric)" aria-label="Mini Theatre Lock">&#128274;</button>
               <button type="button" class="mt-icon-btn" id="mtMinBtn" title="Minimize" aria-label="Minimize">&minus;</button>
               <button type="button" class="mt-icon-btn" id="mtFsBtn" title="Fullscreen" aria-label="Fullscreen">&#9974;</button>
@@ -361,7 +364,7 @@
       <div class="editor-bottom-actions hidden" id="editorLockedBar">
         <button class="ed-act-btn" id="editorLockModeBadge" type="button">Mode</button>
         <button class="save-button ed-save-btn" id="editorLockedSave" type="button">Save</button>
-        <button class="ed-act-btn active-lock-btn" id="editorUnlockBtn" type="button">&#128275; Unlock</button>
+        <button class="ed-act-btn" id="editorUnlockBtn" type="button">&#128275; Unlock</button>
       </div>
       <!-- Collapsible Minimal Ice-Frost Notepad Tools Slide Panel (10 Balanced Buttons: 5 + 5) -->
       <div class="editor-tools-slot" id="editorToolsHost">
@@ -407,7 +410,7 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
                 <span>Actions</span>
               </button>
-              <button class="act5-btn primary" id="saveNote" type="button" title="Done / Save Note" aria-label="Done">
+              <button class="act5-btn" id="saveNote" type="button" title="Done / Save Note" aria-label="Done">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
                 <span>Done</span>
               </button>
@@ -507,7 +510,7 @@
       <div class="dialog-actions lock-actions">
         <button id="lockCancelBtn" type="button" class="hidden">Cancel</button>
         <button id="lockBioBtn" type="button" class="hidden">Biometric</button>
-        <button id="lockUnlockBtn" type="button" class="primary">Unlock</button>
+        <button id="lockUnlockBtn" type="button">Unlock</button>
       </div>
     </section>
   </div>
