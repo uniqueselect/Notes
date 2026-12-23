@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$ROOT_DIR/app"
 BUILD_DIR="$APP_DIR/build/standalone"
-RELEASE_DIR="$ROOT_DIR/releases/v3.0.6"
-OUT_APK="$RELEASE_DIR/Unique-Select-Notes-v3.0.6.apk"
+RELEASE_DIR="$ROOT_DIR/releases/v3.0.7"
+OUT_APK="$RELEASE_DIR/Unique-Select-Notes-v3.0.7.apk"
 KEYSTORE_DIR="$ROOT_DIR/keystore"
 KEYSTORE="$KEYSTORE_DIR/notes-test.jks"
 KEY_ALIAS="notes-test"
@@ -41,7 +41,7 @@ done
 CLASSPATH="$ANDROID_JAR"
 for jar in "${LIB_JARS[@]}"; do CLASSPATH="$CLASSPATH:$jar"; done
 
-echo "=== Building Unique Select Notes 3.0.6 (API 19-37) ==="
+echo "=== Building Unique Select Notes 3.0.7 (API 19-37) ==="
 echo "AAPT2: $AAPT2"
 echo "D8: $D8"
 echo "Android API: $ANDROID_JAR"

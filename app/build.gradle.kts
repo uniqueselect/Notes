@@ -10,8 +10,8 @@ android {
         applicationId = "com.unique.select.notes"
         minSdk = 19
         targetSdk = 37
-        versionCode = 62
-        versionName = "3.0.6"
+        versionCode = 63
+        versionName = "3.0.7"
     }
 
     buildTypes {

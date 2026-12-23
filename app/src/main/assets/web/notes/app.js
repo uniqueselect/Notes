@@ -511,21 +511,29 @@
     var priv = !!(item && item.isPrivate) ? 'p' : 's';
     if (kind === 'file') {
       if (parentFolder && parentFolder.trashedAt) return priv + ':trash';
-      return parentFolder ? (priv + ':container:' + parentFolder.id) : (priv + ':files:root');
+      return parentFolder ? (priv + ':container:' + parentFolder.id) : (priv + ':sec:files');
     }
     if (item && item.trashedAt) return priv + ':trash';
     if (item && item.archived) return priv + ':archived';
     if (item && item.hidden) return priv + ':hidden';
     if (kind === 'folder') {
       var pid = (item && item.parentId && currentFolder(item.parentId) && !currentFolder(item.parentId).trashedAt) ? item.parentId : 'root';
-      return (pid === 'root') ? (priv + ':folders:root') : (priv + ':container:' + pid);
+      if (pid !== 'root') return priv + ':container:' + pid;
+      var fSec = (item && item.originSection) || 'folders';
+      return priv + ':sec:' + fSec;
     }
-    if (kind === 'sfile') return priv + ':files:root';
+    if (kind === 'sfile') {
+      var sfSec = (item && item.originSection && item.originSection !== 'shared') ? item.originSection : 'files';
+      return priv + ':sec:' + sfSec;
+    }
     if (item && item.isDraft) return priv + ':drafts';
     if (item && item.folderId && currentFolder(item.folderId) && !currentFolder(item.folderId).trashedAt) {
       return priv + ':container:' + item.folderId;
     }
-    return (item && item.kind === 'article') ? (priv + ':articles') : (priv + ':notes');
+    var nDef = (item && item.kind === 'article') ? 'articles' : 'notes';
+    var nSec = (item && item.originSection) || nDef;
+    if (nSec === 'notes' && nDef === 'articles') nSec = 'articles';
+    return priv + ':sec:' + nSec;
   }
 
   function listBucketEntries(bucketKey) {
@@ -813,7 +821,7 @@
       (bodyGrad ? ('html,body{' + bodyGrad + '}') : '') +
       '.brand-mark span,.live-pill i{background:' + hex + ' !important;}' +
       '.more-icon,.more-card .value,.crypto-coin-badge,.swap-rank{color:' + hex + ' !important;}' +
-      '.overview-card,.note-card,.folder-card,.more-card,.theme-studio-card:not(.active),.sound-studio-card:not(.active),.tax-select,.tax-act-btn:not(.danger):not(.active):not(.active-opt),.apply-chk-btn:not(.active-opt),.subtab-btn:not(.active),.reorder-pill-btn:not(.active),.subsec-chip.reorder-chip:not(.active),.mini-pill:not(.active):not(.danger),.mt-pill-btn:not(.active),.home-drawer,.lock-tile,.lock-tabs,.mini-pill-row button:not(.on),.mini-pill-row select,.action-list button:not(.danger):not(.active-opt),.action-hub-btn:not(.danger):not(.active-opt),.toggle-row,.about-hero-box,.crypto-address-card,.faq-item,.sec-row,.secondary-action,.primary-action:not(.active),.save-button:not(.active):not(.tap-flash),.dialog-actions button:not(.danger):not(.active),.act5-btn:not(.active),.sel-btn:not(.active):not(.danger),.float-op-btn:not(.active),.reorder-sort-btn:not(.active),.filter-chip:not(.active),.segment:not(.active),.strip-icon-btn:not(.active){' + tintSurface + '}' +
+      '.overview-card,.note-card,.folder-card,.more-card:not(.active):not(.tap-flash),.theme-studio-card:not(.active),.sound-studio-card:not(.active),.tax-select,.tax-act-btn:not(.danger):not(.active):not(.active-opt):not(.tap-flash),.apply-chk-btn:not(.active-opt):not(.tap-flash),.subtab-btn:not(.active),.reorder-pill-btn:not(.active),.subsec-chip.reorder-chip:not(.active),.mini-pill:not(.active):not(.danger),.mt-pill-btn:not(.active),.home-drawer,.lock-tile,.lock-tabs,.mini-pill-row button:not(.on),.mini-pill-row select,.action-list button:not(.danger):not(.active-opt),.action-hub-btn:not(.danger):not(.active-opt),.toggle-row,.about-hero-box,.crypto-address-card,.faq-item,.sec-row,.secondary-action,.primary-action:not(.active),.save-button:not(.active):not(.tap-flash),.dialog-actions button:not(.danger):not(.active),.act5-btn:not(.active),.sel-btn:not(.active):not(.danger),.float-op-btn:not(.active),.reorder-sort-btn:not(.active),.filter-chip:not(.active),.segment:not(.active),.strip-icon-btn:not(.active){' + tintSurface + '}' +
       '.card-selected .sel-check{' + glassPrimary + '}' +
       '.dialog-card{' + panelBg + 'border-color:rgba(' + r + ',' + g + ',' + b + ',0.38) !important;}' +
       '.editor-panel{' + panelBg + '}' +
@@ -822,8 +830,8 @@
       '.badge.num-btn{border-color:' + hex + ' !important;box-shadow:0 2px 8px rgba(' + r + ',' + g + ',' + b + ',0.32),inset 0 1px 0 rgba(255,255,255,0.28) !important;}' +
       '.tax-act-btn.danger,.action-hub-btn.danger,.action-list button.danger,.lock-rst-pill{background:rgba(190,40,62,0.24) !important;border-color:rgba(248,113,113,0.48) !important;color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;-webkit-text-fill-color:' + (isLight ? '#b91c1c' : '#fecaca') + ' !important;}' +
       '.pinned-group-head{background:linear-gradient(90deg,rgba(' + r + ',' + g + ',' + b + ',0.24),rgba(' + r + ',' + g + ',' + b + ',0.09)) !important;border-bottom-color:rgba(' + r + ',' + g + ',' + b + ',0.30) !important;}' +
-      '.segment.active,.filter-chip.active,.strip-icon-btn.active,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.lock-tab-btn.active,.mini-pill-row button.on,.sel-btn.active,.float-op-btn.active,.float-op-btn.tap-flash,.save-button.active,.save-button.tap-flash,.mt-pill-btn.active,.mt-pill-btn.tap-flash,.mini-pill.active,.mini-pill.tap-flash,.dialog-actions button.tap-flash,.action-hub-btn.tap-flash,.reorder-sort-btn.active,.reorder-pill-btn.active,.reorder-pill-btn.tap-flash,.subsec-chip.reorder-chip.active,.tax-act-btn.active,.apply-chk-btn.active-opt,.action-list button.active-opt,.action-hub-btn.active-opt,.act5-btn.active,.act5-btn.tap-flash,.swap-row.swap-picked,.card-selected,.theme-studio-card.active,.combined-studio-card.active,.sound-studio-card.active{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50) !important;}' +
-      '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.subtab-btn.active svg,.sel-btn.active svg,.float-op-btn.active svg,.float-op-btn.tap-flash svg,.float-op-btn.active .float-badge,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.act5-btn.active svg,.act5-btn.tap-flash svg,.mini-pill.active svg,.mini-pill.tap-flash svg,.tax-act-btn.active svg,.reorder-pill-btn.active svg,.apply-chk-btn.active-opt svg,.action-hub-btn.active-opt svg,.action-hub-btn.tap-flash svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title,.theme-studio-card.active .swap-title,.theme-studio-card.active .dialog-copy,.combined-studio-card.active .swap-title,.combined-studio-card.active .dialog-copy,.sound-studio-card.active .swap-title,.sound-studio-card.active .dialog-copy{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
+      '.segment.active,.filter-chip.active,.strip-icon-btn.active,.more-card.active,.more-card.tap-flash,.lock-tab-btn.active,.lock-tab-btn.tap-flash,.lock-key-pill.active,.lock-key-pill.tap-flash,.lock-rst-pill.active,.lock-rst-pill.tap-flash,.tool-btn.active,.meta-toggle.active,.subtab-btn.active,.subsec-chip.active,.ed-icon-pill.active,.ed-hdr-icon.active,.icon-pill.active,.mini-pill-row button.on,.sel-btn.active,.float-op-btn.active,.float-op-btn.tap-flash,.save-button.active,.save-button.tap-flash,.mt-pill-btn.active,.mt-pill-btn.tap-flash,.mt-icon-btn.active,.mt-icon-btn.tap-flash,.radial-arc-btn.active,.radial-arc-btn.tap-flash,.radial-item.active,.mini-pill.active,.mini-pill.tap-flash,.dialog-actions button.tap-flash,.action-hub-btn.tap-flash,.reorder-sort-btn.active,.reorder-pill-btn.active,.reorder-pill-btn.tap-flash,.subsec-chip.reorder-chip.active,.tax-act-btn.active,.tax-act-btn.tap-flash,.apply-chk-btn.active,.apply-chk-btn.active-opt,.apply-chk-btn.tap-flash,.action-list button.active-opt,.action-hub-btn.active-opt,.act5-btn.active,.act5-btn.tap-flash,.prop-tile.active,.prop-tile.tap-flash,.swap-row.swap-picked,.card-selected,.theme-studio-card.active,.combined-studio-card.active,.sound-studio-card.active{background:' + hex + ' !important;border:2px solid ' + (isLight ? '#082f49' : '#ffffff') + ' !important;color:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;font-weight:900 !important;box-shadow:0 0 0 2px rgba(' + r + ',' + g + ',' + b + ',0.45),0 4px 14px rgba(' + r + ',' + g + ',' + b + ',0.50) !important;}' +
+      '.filter-chip.active b,.segment.active svg,.filter-chip.active svg,.strip-icon-btn.active svg,.more-card.active h3,.more-card.tap-flash h3,.more-card.active p,.more-card.tap-flash p,.more-card.active .more-icon,.more-card.tap-flash .more-icon,.subtab-btn.active svg,.sel-btn.active svg,.float-op-btn.active svg,.float-op-btn.tap-flash svg,.float-op-btn.active .float-badge,.ed-icon-pill.active svg,.ed-hdr-icon.active svg,.act5-btn.active svg,.act5-btn.tap-flash svg,.mini-pill.active svg,.mini-pill.tap-flash svg,.tax-act-btn.active svg,.tax-act-btn.tap-flash svg,.reorder-pill-btn.active svg,.apply-chk-btn.active svg,.apply-chk-btn.active-opt svg,.apply-chk-btn.tap-flash svg,.action-hub-btn.active-opt svg,.action-hub-btn.tap-flash svg,.radial-arc-btn.active svg,.radial-arc-btn.tap-flash svg,.radial-item.active svg,.swap-row.swap-picked .swap-rank,.swap-row.swap-picked .swap-title,.theme-studio-card.active .swap-title,.theme-studio-card.active .dialog-copy,.combined-studio-card.active .swap-title,.combined-studio-card.active .dialog-copy,.sound-studio-card.active .swap-title,.sound-studio-card.active .dialog-copy{color:' + onColor + ' !important;fill:' + onColor + ' !important;-webkit-text-fill-color:' + onColor + ' !important;}' +
       '.live-pill{border-color:rgba(' + r + ',' + g + ',' + b + ',0.45) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.16) !important;}' +
       '.trackball-orb.theme-tinted{background:radial-gradient(circle at 34% 30%,rgba(255,255,255,0.44),' + hex + ' 56%,rgba(' + Math.round(r * 0.2) + ',' + Math.round(g * 0.2) + ',' + Math.round(b * 0.2) + ',0.95) 100%) !important;box-shadow:0 8px 24px rgba(0,0,0,0.48),0 0 18px rgba(' + r + ',' + g + ',' + b + ',0.55) !important;}' +
       '.radial-arc-btn{border-color:' + hex + ' !important;box-shadow:0 6px 18px rgba(0,0,0,0.46),0 0 12px rgba(' + r + ',' + g + ',' + b + ',0.38) !important;}' +
@@ -1035,6 +1043,46 @@
       return prefix + pad2(h12) + ':' + pad2(p.minute) + ':' + pad2(p.second) + ' ' + ap;
     }
     return prefix + pad2(p.hour) + ':' + pad2(p.minute) + ':' + pad2(p.second);
+  }
+
+  function formatDateTimeMs(ts) {
+    if (!ts) return '--';
+    var dt = new Date(ts), ms = String(dt.getMilliseconds());
+    while (ms.length < 3) ms = '0' + ms;
+    var p = getDatePartsInZone(ts);
+    var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var prefix = p.year + ' ' + months[Math.max(0, Math.min(11, p.month - 1))] + ' ' + pad2(p.day) + ', ';
+    if ((state.prefs.timeFormat || '12h') === '12h') {
+      var ap = p.hour >= 12 ? 'PM' : 'AM', h12 = p.hour % 12; if (h12 === 0) h12 = 12;
+      return prefix + pad2(h12) + ':' + pad2(p.minute) + ':' + pad2(p.second) + '.' + ms + ' ' + ap;
+    }
+    return prefix + pad2(p.hour) + ':' + pad2(p.minute) + ':' + pad2(p.second) + '.' + ms;
+  }
+
+  function computeTextByteSize(str) {
+    try { return unescape(encodeURIComponent(String(str || ''))).length; }
+    catch (e) { return String(str || '').length; }
+  }
+
+  function computeFolderSizeStats(fld) {
+    if (!fld) return { bytes: 0, items: 0 };
+    var bytes = computeTextByteSize((fld.name || '') + (fld.description || '')), cnt = 0;
+    var atts = fld.attachments || [];
+    for (var i = 0; i < atts.length; i++) {
+      bytes += Number(atts[i].size || computeTextByteSize(atts[i].name || ''));
+      cnt++;
+    }
+    for (var n = 0; n < state.notes.length; n++) {
+      var nt = state.notes[n];
+      if (!nt.trashedAt && nt.folderId === fld.id) {
+        bytes += computeTextByteSize((nt.title || '') + (nt.description || '') + plainText(nt.content || ''));
+        cnt++;
+      }
+    }
+    for (var f = 0; f < state.folders.length; f++) {
+      if (!state.folders[f].trashedAt && state.folders[f].parentId === fld.id) cnt++;
+    }
+    return { bytes: bytes, items: cnt };
   }
 
   function timeLeftLabel(expiresAt) {
@@ -1874,11 +1922,25 @@
     return activeSubSections[secKey] || '__all__';
   }
 
-  function itemMatchesSubsection(item, secKey) {
+  var BUILTIN_SUBSECTIONS = [
+    ['__type_notes', 'Notes'],
+    ['__type_articles', 'Articles'],
+    ['__type_folders', 'Folders'],
+    ['__type_files', 'Files'],
+    ['__pinned_sub', 'Pinned']
+  ];
+
+  function itemMatchesSubsection(item, secKey, kindOverride) {
     var subF = getActiveSubFilter(secKey);
     if (subF === '__all__') return true;
-    if (subF === '__root__') return !item.subSectionId;
-    return item.subSectionId === subF;
+    if (subF === '__root__') return !item || !item.subSectionId;
+    var k = kindOverride || (item && item.kind) || '';
+    if (subF === '__type_notes') return (k === 'note' && (!item || item.kind !== 'article') && !(item && item.isDir));
+    if (subF === '__type_articles') return k === 'article' || (k === 'note' && item && item.kind === 'article');
+    if (subF === '__type_folders') return k === 'folder' || !!(item && item.isDir);
+    if (subF === '__type_files') return k === 'file' || k === 'sfile' || k === 'nasset' || (k === 'fm' && !(item && item.isDir));
+    if (subF === '__pinned_sub') return !!(item && item.pinnedSub);
+    return !!(item && item.subSectionId === subF);
   }
 
   function wireDragReorder(containerSel, rowSel, onCommitMove) {
@@ -2035,8 +2097,14 @@
 
   function buildSubsecQuickOptionsHtml(secKey, priv, act, qText) {
     var subs = getSubsectionsFor(secKey, priv), ql = String(qText || '').trim().toLowerCase();
-    var opts = ql ? '' : ('<option value="__all__">All Subsections (' + subs.length + ')</option>');
+    var opts = ql ? '' : ('<option value="__all__">All Subsections (' + (BUILTIN_SUBSECTIONS.length + subs.length) + ')</option>');
     var matchCount = 0;
+    for (var b = 0; b < BUILTIN_SUBSECTIONS.length; b++) {
+      var bk = BUILTIN_SUBSECTIONS[b][0], bn = BUILTIN_SUBSECTIONS[b][1];
+      if (ql && bn.toLowerCase().indexOf(ql) < 0) continue;
+      matchCount++;
+      opts += '<option value="' + esc(bk) + '"' + (act === bk ? ' selected' : '') + '>' + esc(bn) + '</option>';
+    }
     for (var i = 0; i < subs.length; i++) {
       var s = subs[i], lbl = '#' + (s.order || (i + 1)) + ' ' + s.name;
       if (ql && lbl.toLowerCase().indexOf(ql) < 0) continue;
@@ -2048,7 +2116,7 @@
   }
 
   function renderSubsectionBar(secKey, priv) {
-    if (!secKey || view === 'more') return '';
+    if (!secKey) return '';
     if (folderId && secKey.indexOf('folder:') !== 0) return '';
     var subs = getSubsectionsFor(secKey, priv), act = getActiveSubFilter(secKey);
     var ql = String(activeSubSecSearch || '').trim().toLowerCase();
@@ -2061,6 +2129,11 @@
       '<div class="subsec-bar" id="subsecBar">';
     if (!ql) {
       html += '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
+    }
+    for (var b = 0; b < BUILTIN_SUBSECTIONS.length; b++) {
+      var bk = BUILTIN_SUBSECTIONS[b][0], bn = BUILTIN_SUBSECTIONS[b][1];
+      if (ql && bn.toLowerCase().indexOf(ql) < 0) continue;
+      html += '<button type="button" class="subsec-chip' + (act === bk ? ' active' : '') + '" data-subsec="' + esc(bk) + '">' + esc(bn) + '</button>';
     }
     for (var i = 0; i < subs.length; i++) {
       var s = subs[i], lbl = '#' + (s.order || (i + 1)) + ' ' + s.name;
@@ -2132,6 +2205,11 @@
       var cHtml = '';
       if (!ql) {
         cHtml += '<button type="button" class="subsec-chip' + (act === '__root__' ? ' active' : '') + '" data-subsec="__root__">Root</button>';
+      }
+      for (var bi = 0; bi < BUILTIN_SUBSECTIONS.length; bi++) {
+        var bbk = BUILTIN_SUBSECTIONS[bi][0], bbn = BUILTIN_SUBSECTIONS[bi][1];
+        if (ql && bbn.toLowerCase().indexOf(ql) < 0) continue;
+        cHtml += '<button type="button" class="subsec-chip' + (act === bbk ? ' active' : '') + '" data-subsec="' + esc(bbk) + '">' + esc(bbn) + '</button>';
       }
       for (var i = 0; i < subs.length; i++) {
         var s = subs[i], lbl = '#' + (s.order || (i + 1)) + ' ' + s.name;
@@ -3255,14 +3333,14 @@
       var n = state.notes[i];
       if (!!n.isPrivate !== priv || (!n.pinned && !n.pinnedNotif)) continue;
       if (!pinnedStatusMatches(n)) continue;
-      if (!itemMatchesSubsection(n, 'pinned')) continue;
+      if (!itemMatchesSubsection(n, 'pinned', 'note')) continue;
       if (!noteMatchesAdv(n)) continue;
       if (!queryMatchesItem((n.title || '') + ' ' + plainText(n.content) + ' ' + (n.category || ''), n.assignedNumber, query)) continue;
       items.push({ kind: 'note', key: 'note:' + n.id, note: n, pinOrder: n.pinOrder, assignedNumber: n.assignedNumber, createdAt: n.createdAt || 0, updatedAt: n.updatedAt || 0, title: n.title || '' });
     }
     for (var j = 0; j < state.folders.length; j++) {
       var f = state.folders[j];
-      if (!!f.isPrivate === priv && (f.pinned || f.pinnedNotif) && pfKey !== 'drafts' && pinnedStatusMatches(f) && itemMatchesSubsection(f, 'pinned')) {
+      if (!!f.isPrivate === priv && (f.pinned || f.pinnedNotif) && pfKey !== 'drafts' && pinnedStatusMatches(f) && itemMatchesSubsection(f, 'pinned', 'folder')) {
         if (itemMatchesDateAdv(f.createdAt || 0) && queryMatchesItem((f.name || '') + ' ' + (f.category || ''), f.assignedNumber, query)) {
           items.push({ kind: 'folder', key: 'folder:' + f.id, folder: f, pinOrder: f.pinOrder, assignedNumber: f.assignedNumber, createdAt: f.createdAt || 0, updatedAt: f.updatedAt || 0, title: f.name || '' });
         }
@@ -3335,7 +3413,7 @@
             if (filter === 'drafts') continue;
             if (filter === 'all' && (cf.archived || cf.hidden)) continue;
           }
-          if (!itemMatchesSubsection(cf, fSubKey)) continue;
+          if (!itemMatchesSubsection(cf, fSubKey, 'folder')) continue;
           if (!matchesFolderCatTag(cf)) continue;
           if (advFilter.category && (cf.category || '').toLowerCase().indexOf(advFilter.category.toLowerCase()) < 0) continue;
           if (advFilter.tag && (cf.tags || '').toLowerCase().indexOf(advFilter.tag.toLowerCase()) < 0) continue;
@@ -3356,7 +3434,7 @@
             if (filter === 'hidden' && !selFolder.hidden) continue;
             if (filter === 'drafts') continue;
           }
-          if (!itemMatchesSubsection(f, fSubKey)) continue;
+          if (!itemMatchesSubsection(f, fSubKey, 'file')) continue;
           if (!matchesFolderCatTag(f)) continue;
           if (advFilter.category && (f.category || '').toLowerCase().indexOf(advFilter.category.toLowerCase()) < 0) continue;
           if (advFilter.tag && (f.tags || '').toLowerCase().indexOf(advFilter.tag.toLowerCase()) < 0) continue;
@@ -3378,7 +3456,7 @@
             if (filter === 'drafts') continue;
             if (filter === 'all' && (sff.archived || sff.hidden)) continue;
           }
-          if (!itemMatchesSubsection(sff, fSubKey)) continue;
+          if (!itemMatchesSubsection(sff, fSubKey, 'sfile')) continue;
           if (!matchesFolderCatTag(sff)) continue;
           if (advFilter.category && (sff.category || '').toLowerCase().indexOf(advFilter.category.toLowerCase()) < 0) continue;
           if (advFilter.tag && (sff.tags || '').toLowerCase().indexOf(advFilter.tag.toLowerCase()) < 0) continue;
@@ -3403,7 +3481,7 @@
             if (filter === 'drafts' && (!fn.isDraft || fn.hidden || fn.archived)) continue;
             if (filter === 'all' && (fn.archived || fn.hidden || fn.isDraft)) continue;
           }
-          if (!itemMatchesSubsection(fn, fSubKey)) continue;
+          if (!itemMatchesSubsection(fn, fSubKey, 'note')) continue;
           if (!matchesFolderCatTag(fn)) continue;
           if (!noteMatchesAdv(fn)) continue;
           var hayFn = (fn.title || '') + ' ' + (fn.description || '') + ' ' + plainText(fn.content) + ' ' + (fn.category || '') + ' ' + (fn.tags || '') + ' ' + selFolder.name;
@@ -3420,7 +3498,7 @@
         if (isArt && !nIsArt) continue;
         if (!isArt && nIsArt) continue;
         if (filter === 'all' && n.pinned && !n.trashedAt && !n.archived && !n.hidden && !n.isDraft) continue;
-        if (!itemMatchesSubsection(n, secKey)) continue;
+        if (!itemMatchesSubsection(n, secKey, 'note')) continue;
         if (filter === 'trash') { if (!n.trashedAt) continue; }
         else {
           if (n.trashedAt) continue;
@@ -3450,7 +3528,7 @@
           if (filter === 'drafts') continue;
           if (filter === 'all' && (fld.archived || fld.hidden)) continue;
         }
-        if (!itemMatchesSubsection(fld, secKey)) continue;
+        if (!itemMatchesSubsection(fld, secKey, 'folder')) continue;
         if (!queryMatchesItem((fld.name || '') + ' ' + (fld.description || ''), fld.assignedNumber, query)) continue;
         items.push({ kind: 'folder', key: 'folder:' + fld.id, folder: fld, assignedNumber: fld.assignedNumber, createdAt: fld.createdAt || 0, updatedAt: fld.updatedAt || 0, title: fld.name || '' });
       }
@@ -3466,7 +3544,7 @@
           if (filter === 'drafts') continue;
           if (filter === 'all' && (sf2.archived || sf2.hidden)) continue;
         }
-        if (!itemMatchesSubsection(sf2, secKey)) continue;
+        if (!itemMatchesSubsection(sf2, secKey, 'sfile')) continue;
         if (!queryMatchesItem((sf2.name || '') + ' ' + (sf2.description || '') + ' ' + (sf2.category || ''), sf2.assignedNumber, query)) continue;
         items.push({ kind: 'sfile', key: 'sfile:' + sf2.id, sfile: sf2, file: sf2, originLabel: sectionOriginName(secKey), assignedNumber: sf2.assignedNumber, createdAt: sf2.createdAt || 0, updatedAt: sf2.updatedAt || 0, title: sf2.name || '' });
       }
@@ -3541,7 +3619,7 @@
         if (folderFilter === 'archived' && !f.archived) continue;
         if (folderFilter === 'all' && (f.hidden || f.archived)) continue;
       }
-      if (!itemMatchesSubsection(f, 'folders')) continue;
+      if (!itemMatchesSubsection(f, 'folders', 'folder')) continue;
       if (advFilter.onlyAssigned && !(typeof f.assignedNumber === 'number' && f.assignedNumber > 0)) continue;
       if (!itemMatchesDateAdv(f.createdAt || 0)) continue;
       if (!queryMatchesItem((f.name || '') + ' ' + (f.description || '') + ' ' + (f.category || '') + ' ' + (f.tags || ''), f.assignedNumber, query)) continue;
@@ -3679,7 +3757,7 @@
           if (drw && drw.parentNode === host) host.insertBefore(bAct, drw);
           else host.insertBefore(bAct, host.firstChild);
         }
-        bAct.classList.toggle('hidden', view === 'more' || selectMode);
+        bAct.classList.toggle('hidden', !!selectMode);
       }
     }
     applyEditorDrawerZStack();
@@ -4053,7 +4131,7 @@
         '<div class="theme-card-head"><div class="swap-row-main"><span class="badge">#' + p.assignedNumber + '</span>' +
         '<div><div class="swap-title">' + esc(p.name || 'HTML5 Plugin') + '</div>' +
         '<div class="dialog-copy" style="margin:0">' + esc((p.category ? p.category : 'Game / Plugin') + (p.tags ? (' · #' + p.tags) : '')) + '</div></div></div>' +
-        '<button type="button" class="tax-act-btn primary" data-qplg-run="' + esc(p.id) + '">&#9654; Play</button></div></div>';
+        '<button type="button" class="tax-act-btn" data-qplg-run="' + esc(p.id) + '">&#9654; Play</button></div></div>';
     }
     var body =
       '<div class="studio-tabs-3" style="margin-bottom:8px">' +
@@ -4139,6 +4217,14 @@
   }
 
   function openTopPanelAssetManager(kind) {
+    var k = (kind === 'plugins' || kind === 'cursors' || kind === 'trackballs') ? kind : 'trackballs';
+    closeDialog();
+    view = k;
+    folderId = null;
+    render();
+  }
+
+  function renderAssetManagerView(kind) {
     var isPlug = (kind === 'plugins'), isCur = (kind === 'cursors');
     var listKey = isPlug ? 'plugins' : (isCur ? 'cursors' : 'trackballs');
     var secKey = isPlug ? 'plugins_mgr' : (isCur ? 'cursor_mgr' : 'trackball_mgr');
@@ -4149,7 +4235,6 @@
 
     var subs = getSubsectionsFor(secKey, priv), actSub = getActiveSubFilter(secKey);
     var flt = getSecTaxFilter(secKey), ql = String(managerQueryMap[kind] || '').trim().toLowerCase();
-    var subQ = String(activeSubSecSearch || '').trim().toLowerCase();
 
     var catCounts = collectSecTaxCounts(secKey, allItems, 'categories', priv);
     var tagCounts = collectSecTaxCounts(secKey, allItems, 'tags', priv);
@@ -4160,8 +4245,7 @@
       var out = [];
       for (var i = 0; i < allItems.length; i++) {
         var it = allItems[i];
-        if (actSub === '__root__' && it.subSectionId) continue;
-        if (actSub && actSub !== '__all__' && actSub !== '__root__' && it.subSectionId !== actSub) continue;
+        if (!itemMatchesSubsection(it, secKey, isPlug ? 'file' : 'folder')) continue;
         if (flt.cat && (it.category || '').toLowerCase() !== flt.cat.toLowerCase()) continue;
         if (flt.tag && splitTags(it.tags || '').map(function (x) { return x.toLowerCase(); }).indexOf(flt.tag.toLowerCase()) < 0) continue;
         if (ql && ('#' + it.assignedNumber + ' ' + (it.name || '') + ' ' + (it.category || '') + ' ' + (it.tags || '')).toLowerCase().indexOf(ql) < 0) continue;
@@ -4171,80 +4255,56 @@
       return out;
     }
 
-    function mkTaxReplica(mode, objs, counts, activeVal, qVal) {
-      var isCat = mode === 'categories', pfx = isCat ? 'mgrCat' : 'mgrTag', lbl = isCat ? 'Category' : 'Tag';
-      var pills = '<button type="button" class="subsec-chip' + (!activeVal ? ' active' : '') + '" data-mgrtax-' + mode + '="">All</button>';
-      for (var i = 0; i < objs.length; i++) {
-        var o = objs[i], on = activeVal && o.name.toLowerCase() === activeVal.toLowerCase();
-        pills += '<button type="button" class="subsec-chip' + (on ? ' active' : '') + '" data-mgrtax-' + mode + '="' + esc(o.name) + '"><b>#' + o.assignedNumber + '</b> ' + (isCat ? '' : '#') + esc(o.name) + ' (' + (counts[o.name] || 0) + ')</button>';
-      }
-      return '<div class="sec-tax-box">' +
-        '<div class="sec-tax-head">' +
-          '<span class="sec-tax-title">' + (isCat ? 'Section Categories' : 'Section Tags') + ' <span class="sec-tax-cnt">(' + objs.length + ')</span></span>' +
-          '<div style="display:flex;gap:5px;align-items:center">' +
-            '<button type="button" class="subsec-chip add-chip" id="' + pfx + 'AddBtn">+ ' + lbl + '</button>' +
-            '<button type="button" class="subsec-chip reorder-chip" id="' + pfx + 'ReoBtn">&#8645;</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="sec-tax-controls">' +
-          '<input class="dialog-input" id="' + pfx + 'SearchInp" placeholder="Search ' + lbl.toLowerCase() + '..." value="' + esc(qVal || '') + '" autocomplete="off">' +
-          '<select class="tax-select" id="' + pfx + 'Sel">' + buildSecTaxOptsHtml(mode, objs, counts, allItems.length, qVal) + '</select>' +
-        '</div>' +
-        '<div class="sec-tax-pills">' + pills + '</div>' +
-      '</div>';
-    }
-
-    var subPillsHtml = '<button type="button" class="subsec-chip' + (actSub === '__root__' ? ' active' : '') + '" data-mgrsub="__root__">Root</button>';
-    for (var s0 = 0; s0 < subs.length; s0++) {
-      var sb = subs[s0], slbl = '#' + (sb.order || (s0 + 1)) + ' ' + sb.name;
-      if (subQ && slbl.toLowerCase().indexOf(subQ) < 0) continue;
-      subPillsHtml += '<button type="button" class="subsec-chip' + (actSub === sb.id ? ' active' : '') + '" data-mgrsub="' + esc(sb.id) + '"><b>#' + (sb.order || (s0 + 1)) + '</b> ' + esc(sb.name) + '</button>';
-    }
-
     var filtered = filterItems();
-    var topPanelHtml =
-      '<div class="top-edge-body stealth-block" style="max-height:none;margin-bottom:6px;border-radius:14px">' +
-        '<div class="content-heading"><div class="content-heading-left">' +
-          '<h2>' + (isPlug ? 'All Plugins' : (isCur ? 'All Cursors' : 'All Trackballs')) + '</h2>' +
-          '<button type="button" class="subtab-btn reorder-pill-btn" id="mgrReorderBtn" style="margin-left:7px">&#8645; ' + esc(t('reorder')) + '</button>' +
-        '</div><span class="result-total" id="mgrResultTotal">' + filtered.length + ' items</span></div>' +
-        '<div class="subsec-quick-row">' +
-          '<input class="dialog-input" id="mgrSubQuickSearch" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
-          '<select class="tax-select" id="mgrSubQuickSel">' + buildSubsecQuickOptionsHtml(secKey, priv, actSub, subQ) + '</select>' +
-        '</div>' +
-        '<div class="subsec-bar-wrap">' +
-          '<div class="subsec-all-pinned"><button type="button" class="subsec-chip' + (actSub === '__all__' ? ' active' : '') + '" data-mgrsub="__all__">All</button></div>' +
-          '<div class="subsec-bar" id="mgrSubBar">' + subPillsHtml + '</div>' +
-          '<div class="subsec-fixed-btns"><button type="button" class="subsec-chip add-chip" id="mgrAddSubBtn">+</button><button type="button" class="subsec-chip reorder-chip" id="mgrReoSubBtn">&#8645;</button></div>' +
-        '</div>' +
-        '<div class="sec-tax-stack">' +
-          mkTaxReplica('categories', catObjs, catCounts, flt.cat, flt.catQ) +
-          mkTaxReplica('tags', tagObjs, tagCounts, flt.tag, flt.tagQ) +
-        '</div>' +
-      '</div>';
-
-    var headerBlock = '';
+    var topControls = '';
     if (!isPlug) {
-      headerBlock += '<div class="studio-tabs-3">' +
-        '<button type="button" class="lock-tab-btn' + (!isCur ? ' active' : '') + '" id="mgrTabTb">Trackballs</button>' +
-        '<button type="button" class="lock-tab-btn' + (isCur ? ' active' : '') + '" id="mgrTabCur">Cursors</button>' +
-      '</div>' +
-      '<div class="stealth-block">' +
+      topControls += '<div class="stealth-block" style="margin-bottom:0">' +
         '<div class="mgr-compact-tune">' +
-          '<div><label class="dialog-label" style="margin:0;font-size:9.5px">Ball <span id="mgrTbSzVal">' + (state.prefs.trackballSize || 58) + 'px</span></label><input id="mgrTbSzRng" type="range" min="42" max="88" step="2" value="' + (state.prefs.trackballSize || 58) + '" style="width:100%"></div>' +
-          '<div><label class="dialog-label" style="margin:0;font-size:9.5px">Speed <span id="mgrTbSpdVal">' + (state.prefs.trackballSensitivity || 2.2) + 'x</span></label><input id="mgrTbSpdRng" type="range" min="1.0" max="4.5" step="0.2" value="' + (state.prefs.trackballSensitivity || 2.2) + '" style="width:100%"></div>' +
-          '<div><label class="dialog-label" style="margin:0;font-size:9.5px">Cursor <span id="mgrCurSzVal">' + (state.prefs.cursorSize || 26) + 'px</span></label><input id="mgrCurSzRng" type="range" min="18" max="48" step="2" value="' + (state.prefs.cursorSize || 26) + '" style="width:100%"></div>' +
+          '<div><label class="dialog-label" style="margin:0;font-size:9px">Ball <span id="mgrTbSzVal">' + (state.prefs.trackballSize || 58) + 'px</span></label><input id="mgrTbSzRng" type="range" min="42" max="88" step="2" value="' + (state.prefs.trackballSize || 58) + '" style="width:100%"></div>' +
+          '<div><label class="dialog-label" style="margin:0;font-size:9px">Speed <span id="mgrTbSpdVal">' + (state.prefs.trackballSensitivity || 2.2) + 'x</span></label><input id="mgrTbSpdRng" type="range" min="1.0" max="4.5" step="0.2" value="' + (state.prefs.trackballSensitivity || 2.2) + '" style="width:100%"></div>' +
+          '<div><label class="dialog-label" style="margin:0;font-size:9px">Cursor <span id="mgrCurSzVal">' + (state.prefs.cursorSize || 26) + 'px</span></label><input id="mgrCurSzRng" type="range" min="18" max="48" step="2" value="' + (state.prefs.cursorSize || 26) + '" style="width:100%"></div>' +
         '</div>' +
-        '<label class="toggle-row" style="margin:4px 0 0;padding:4px 7px;font-size:10.5px"><span>Theme Color Match</span><input type="checkbox" id="mgrTbThemeChk"' + (state.prefs.trackballThemeColor !== false ? ' checked' : '') + '></label>' +
+        '<label class="toggle-row" style="margin:4px 0 0;padding:4px 7px;font-size:10px"><span>Theme Color Match</span><input type="checkbox" id="mgrTbThemeChk"' + (state.prefs.trackballThemeColor !== false ? ' checked' : '') + '></label>' +
       '</div>';
     }
-    headerBlock += '<div class="stealth-block"><div class="studio-dock-6" style="margin-bottom:6px">' +
+    topControls += '<div class="stealth-block" style="margin-bottom:0"><div class="studio-dock-6" style="margin-bottom:5px">' +
       '<button type="button" class="act5-btn" id="mgrPrimaryAddBtn">' + SVG_PLUS + '<span>' + (isPlug ? '+ Plugin' : (isCur ? '+ Cursor Image' : '+ Trackball Image')) + '</span></button>' +
       (isPlug ? ('<button type="button" class="act5-btn" id="mgrSecBtn">' + SVG_PLAY + '<span>Quick Play</span></button>') : ('<button type="button" class="act5-btn" id="mgrResetDefBtn">' + SVG_RESTORE + '<span>Use Default</span></button>')) +
       '<button type="button" class="act5-btn" id="mgrOrderActBtn">' + SVG_EDIT_SM + '<span>' + esc(t('reorder')) + '</span></button>' +
     '</div><input class="dialog-input" id="mgrSearchInp" style="margin-bottom:0" placeholder="Search ' + (isPlug ? 'plugin / game' : (isCur ? 'cursor' : 'trackball')) + ', #, keyword..." value="' + esc(managerQueryMap[kind] || '') + '"></div>';
 
-    function renderCards() {
+    var subBarHtml = renderSubsectionBar(secKey, priv);
+    var taxHtml = renderSectionTaxBlocksHtml(secKey, allItems, priv);
+    var secReorderBtn = '<button type="button" class="subtab-btn reorder-pill-btn" id="mgrReorderBtn" style="margin-left:7px">&#8645; ' + esc(t('reorder')) + '</button>';
+    var topHtml = '<div class="content-heading"><div class="content-heading-left">' +
+      '<button type="button" class="folder-back" id="mgrBackSettings">&lsaquo; Settings</button>' +
+      '<h2>' + (isPlug ? 'Plugins' : (isCur ? 'Cursors' : 'Trackballs')) + '</h2>' + secReorderBtn +
+      '</div><span class="result-total" id="mgrResultTotal">' + filtered.length + ' items</span></div>' +
+      subBarHtml + taxHtml + topControls;
+
+    setTopSlideContent(topHtml);
+    wireSubsectionBar(secKey);
+    wireSectionTaxBlocks(secKey, priv, allItems);
+
+    var area = $('#contentArea');
+    area.innerHTML = '';
+    var frontHead = document.createElement('div');
+    frontHead.className = 'stealth-block';
+    frontHead.style.marginBottom = '6px';
+    var fHeadHtml = '<div class="content-heading" style="margin:0' + (!isPlug ? ' 0 6px' : '') + '"><div class="content-heading-left">' +
+      '<button type="button" class="folder-back" id="mgrFrontBackBtn">&lsaquo; Settings</button>' +
+      '<h2>' + (isPlug ? 'HTML5 Plugins & Games' : (isCur ? 'Desktop Cursors' : 'Trackballs')) + '</h2>' +
+      '</div><span class="result-total">' + filtered.length + ' items</span></div>';
+    if (!isPlug) {
+      fHeadHtml += '<div class="studio-tabs-3" style="margin:0">' +
+        '<button type="button" class="lock-tab-btn' + (!isCur ? ' active' : '') + '" id="mgrTabTb">Trackballs</button>' +
+        '<button type="button" class="lock-tab-btn' + (isCur ? ' active' : '') + '" id="mgrTabCur">Cursors</button>' +
+      '</div>';
+    }
+    frontHead.innerHTML = fHeadHtml;
+    area.appendChild(frontHead);
+
+    function renderCardsHtml() {
       var list = filterItems(), h = '';
       for (var i = 0; i < list.length; i++) {
         var it = list[i];
@@ -4256,49 +4316,52 @@
           '<button type="button" class="badge num-btn" data-mgrnum="' + esc(it.id) + '" style="margin-right:6px">#' + it.assignedNumber + '</button>' +
           '<div><div class="swap-title">' + esc(it.name || 'Item') + '</div>' +
           '<div class="dialog-copy" style="margin:0">' + esc((it.category || (isPlug ? 'HTML5' : 'Custom')) + (it.tags ? (' · #' + it.tags) : '') + subNm) + '</div></div></div>' +
-          (isPlug ? ('<button type="button" class="tax-act-btn primary" data-mgruse="' + esc(it.id) + '">&#9654; Launch</button>') : renderApplyCheckboxBtn('data-mgruse', it.id, isAct)) + '</div>' +
+          (isPlug ? ('<button type="button" class="tax-act-btn" data-mgruse="' + esc(it.id) + '">&#9654; Launch</button>') : renderApplyCheckboxBtn('data-mgruse', it.id, isAct)) + '</div>' +
           '<div class="theme-card-acts">' +
+            '<button type="button" class="tax-act-btn" data-mgrpin="' + esc(it.id) + '">Pin' + (it.pinnedSub ? ' (Sub)' : '') + '</button>' +
             '<button type="button" class="tax-act-btn" data-mgredit="' + esc(it.id) + '">Edit Info</button>' +
             '<button type="button" class="tax-act-btn danger" data-mgrdel="' + esc(it.id) + '">Delete</button>' +
           '</div></div>';
       }
-      return h || '<p class="dialog-copy">No ' + listKey + ' yet. Tap <b>' + (isPlug ? '+ Plugin' : '+ Image') + '</b> above to import.</p>';
+      return h || '<div class="empty-state" style="padding:18px 10px"><div class="empty-icon">' + (isPlug ? '&#9654;' : '&#9737;') + '</div><h3>No ' + esc(listKey) + ' yet</h3><p>Slide down Top Slide Panel to import or configure ' + esc(listKey) + '.</p></div>';
     }
 
-    var body = '<div class="compact-form">' + headerBlock + topPanelHtml + '<div class="trash-folder-list studio-card-list" id="mgrCardsList">' + renderCards() + '</div></div>';
-    showDialog({
-      dialogId: 'mgr-' + kind,
-      reopen: function () { openTopPanelAssetManager(kind); },
-      icon: isPlug ? '&#9654;' : '&#9881;',
-      eyebrow: isPlug ? 'HTML5 PLUGINS STUDIO' : 'TRACKBALL & CURSOR STUDIO',
-      title: isPlug ? '+ Plugins Manager' : 'Trackball & Cursor Manager',
-      wide: true, body: body,
-      actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
-    });
+    var holder = document.createElement('div');
+    holder.className = 'studio-card-list';
+    holder.id = 'mgrCardsList';
+    holder.innerHTML = renderCardsHtml();
+    mountScrollableContent(area, holder, filtered.length);
 
     function bindMgrCards() {
-      var uBtns = $$('[data-mgruse]'); for (var u = 0; u < uBtns.length; u++) uBtns[u].onclick = function () {
+      var uBtns = $$('[data-mgruse]', area); for (var u = 0; u < uBtns.length; u++) uBtns[u].onclick = function () {
         var id = this.getAttribute('data-mgruse');
         for (var k = 0; k < allItems.length; k++) if (allItems[k].id === id) {
           if (isPlug) { openHtml5PluginViewer(allItems[k]); return; }
           if (isCur) state.prefs.activeCursorId = id; else state.prefs.activeTrackballId = id;
-          syncTrackballUi(); persist((isCur ? 'Cursor "' : 'Trackball "') + allItems[k].name + '" active.'); openTopPanelAssetManager(kind); return;
+          syncTrackballUi(); persist((isCur ? 'Cursor "' : 'Trackball "') + allItems[k].name + '" active.'); return;
         }
       };
-      var nBtns = $$('[data-mgrnum]'); for (var n = 0; n < nBtns.length; n++) nBtns[n].onclick = function () {
+      var pBtns = $$('[data-mgrpin]', area); for (var p0 = 0; p0 < pBtns.length; p0++) pBtns[p0].onclick = function () {
+        var id = this.getAttribute('data-mgrpin');
+        for (var k = 0; k < allItems.length; k++) if (allItems[k].id === id) {
+          allItems[k].pinnedSub = !allItems[k].pinnedSub;
+          persist(allItems[k].pinnedSub ? 'Pinned to Subsection.' : 'Unpinned.'); return;
+        }
+      };
+      var nBtns = $$('[data-mgrnum]', area); for (var n = 0; n < nBtns.length; n++) nBtns[n].onclick = function () {
         var id = this.getAttribute('data-mgrnum'), ob = null;
         for (var k = 0; k < allItems.length; k++) if (allItems[k].id === id) { ob = allItems[k]; break; }
         if (!ob) return;
         showDialog({
           icon: '#', eyebrow: 'ASSIGN COUNT', title: 'Item # · ' + ob.name,
           body: '<input class="dialog-input" id="mgrNumInp" type="number" min="1" value="' + ob.assignedNumber + '">',
-          actions: [{ label: 'Cancel', onClick: function () { openTopPanelAssetManager(kind); } }, { label: 'Swap', primary: true, onClick: function () {
+          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Swap', onClick: function () {
             var v = parseInt($('#mgrNumInp').value, 10); if (!v || v < 1) return;
-            swapAssetNumber(allItems, ob, v); closeDialog(); persist('Assigned #' + v + '.'); openTopPanelAssetManager(kind);
+            swapAssetNumber(allItems, ob, v); closeDialog(); persist('Assigned #' + v + '.');
           } }]
         });
       };
-      var eBtns = $$('[data-mgredit]'); for (var e0 = 0; e0 < eBtns.length; e0++) eBtns[e0].onclick = function () {
+      var eBtns = $$('[data-mgredit]', area); for (var e0 = 0; e0 < eBtns.length; e0++) eBtns[e0].onclick = function () {
         var id = this.getAttribute('data-mgredit'), ob = null;
         for (var k = 0; k < allItems.length; k++) if (allItems[k].id === id) { ob = allItems[k]; break; }
         if (!ob) return;
@@ -4310,28 +4373,30 @@
                 '<input class="dialog-input" id="mgEdCat" value="' + esc(ob.category || '') + '" placeholder="Category">' +
                 '<input class="dialog-input" id="mgEdTags" value="' + esc(ob.tags || '') + '" placeholder="Tags (comma separated)">' +
                 '<select class="tax-select" id="mgEdSub">' + sOpts + '</select>',
-          actions: [{ label: 'Cancel', onClick: function () { openTopPanelAssetManager(kind); } }, { label: 'Save', primary: true, onClick: function () {
+          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Save', onClick: function () {
             ob.name = ($('#mgEdName').value || '').trim() || ob.name;
             ob.category = ($('#mgEdCat').value || '').trim();
             ob.tags = ($('#mgEdTags').value || '').trim();
             ob.subSectionId = $('#mgEdSub').value || null;
             ob.updatedAt = now();
-            closeDialog(); persist('Updated "' + ob.name + '".'); openTopPanelAssetManager(kind);
+            closeDialog(); persist('Updated "' + ob.name + '".');
           } }]
         });
         if ($('#mgEdSub')) $('#mgEdSub').value = ob.subSectionId || '';
       };
-      var dBtns = $$('[data-mgrdel]'); for (var d0 = 0; d0 < dBtns.length; d0++) dBtns[d0].onclick = function () {
+      var dBtns = $$('[data-mgrdel]', area); for (var d0 = 0; d0 < dBtns.length; d0++) dBtns[d0].onclick = function () {
         var id = this.getAttribute('data-mgrdel');
         if (isPlug && hasNative() && window.NativeNotes.removeHtmlPluginPackage) window.NativeNotes.removeHtmlPluginPackage(id);
         state[listKey] = allItems.filter(function (x) { return x.id !== id; });
         if (!isPlug && !isCur && state.prefs.activeTrackballId === id) { state.prefs.activeTrackballId = ''; syncTrackballUi(); }
         if (isCur && state.prefs.activeCursorId === id) { state.prefs.activeCursorId = ''; syncTrackballUi(); }
-        persist('Removed.'); openTopPanelAssetManager(kind);
+        persist('Removed.');
       };
     }
     bindMgrCards();
 
+    if ($('#mgrBackSettings')) $('#mgrBackSettings').onclick = function () { view = 'more'; render(); };
+    if ($('#mgrFrontBackBtn')) $('#mgrFrontBackBtn').onclick = function () { view = 'more'; render(); };
     if ($('#mgrTabTb')) $('#mgrTabTb').onclick = function () { openTopPanelAssetManager('trackballs'); };
     if ($('#mgrTabCur')) $('#mgrTabCur').onclick = function () { openTopPanelAssetManager('cursors'); };
     if ($('#mgrTbThemeChk')) $('#mgrTbThemeChk').onchange = function () { state.prefs.trackballThemeColor = !!this.checked; syncTrackballUi(); persist(); };
@@ -4340,7 +4405,7 @@
     if ($('#mgrCurSzRng')) $('#mgrCurSzRng').oninput = function () { state.prefs.cursorSize = parseInt(this.value, 10) || 26; if ($('#mgrCurSzVal')) $('#mgrCurSzVal').textContent = state.prefs.cursorSize + 'px'; syncTrackballUi(); };
     if ($('#mgrResetDefBtn')) $('#mgrResetDefBtn').onclick = function () {
       if (isCur) state.prefs.activeCursorId = ''; else state.prefs.activeTrackballId = '';
-      syncTrackballUi(); persist('Using default ' + (isCur ? 'cursor.' : 'trackball.')); openTopPanelAssetManager(kind);
+      syncTrackballUi(); persist('Using default ' + (isCur ? 'cursor.' : 'trackball.'));
     };
     if ($('#mgrPrimaryAddBtn')) $('#mgrPrimaryAddBtn').onclick = function () {
       pendingAttachmentKind = isPlug ? 'plugin-html' : (isCur ? 'cursor-img' : 'trackball-img');
@@ -4348,32 +4413,14 @@
       else showToast('Native file picker unavailable.');
     };
     if ($('#mgrSecBtn')) $('#mgrSecBtn').onclick = openQuickPluginsDialog;
-    if ($('#mgrToggleFiltBtn')) $('#mgrToggleFiltBtn').onclick = function () { mgrShowFilters = !mgrShowFilters; openTopPanelAssetManager(kind); };
     if ($('#mgrReorderBtn')) $('#mgrReorderBtn').onclick = function () { openReorderAssetListDialog(kind); };
     if ($('#mgrOrderActBtn')) $('#mgrOrderActBtn').onclick = function () { openReorderAssetListDialog(kind); };
     if ($('#mgrSearchInp')) $('#mgrSearchInp').oninput = function () {
       managerQueryMap[kind] = this.value || '';
       var l = filterItems();
       if ($('#mgrResultTotal')) $('#mgrResultTotal').textContent = l.length + ' items';
-      if ($('#mgrCardsList')) { $('#mgrCardsList').innerHTML = renderCards(); bindMgrCards(); }
+      if ($('#mgrCardsList')) { $('#mgrCardsList').innerHTML = renderCardsHtml(); bindMgrCards(); }
     };
-    var subBtns = $$('[data-mgrsub]'); for (var sb0 = 0; sb0 < subBtns.length; sb0++) subBtns[sb0].onclick = function () {
-      activeSubSections[secKey] = this.getAttribute('data-mgrsub') || '__all__'; openTopPanelAssetManager(kind);
-    };
-    if ($('#mgrSubQuickSel')) { $('#mgrSubQuickSel').value = actSub; $('#mgrSubQuickSel').onchange = function () { activeSubSections[secKey] = this.value || '__all__'; openTopPanelAssetManager(kind); }; }
-    if ($('#mgrSubQuickSearch')) $('#mgrSubQuickSearch').oninput = function () { activeSubSecSearch = this.value || ''; openTopPanelAssetManager(kind); };
-    if ($('#mgrAddSubBtn')) $('#mgrAddSubBtn').onclick = function () { openCreateSubsectionDialog(secKey, function () { openTopPanelAssetManager(kind); }); };
-    if ($('#mgrReoSubBtn')) $('#mgrReoSubBtn').onclick = function () { openReorderSubsectionsDialog(secKey, function () { openTopPanelAssetManager(kind); }); };
-    var mcBtns = $$('[data-mgrtax-categories]'); for (var mc = 0; mc < mcBtns.length; mc++) mcBtns[mc].onclick = function () { flt.cat = this.getAttribute('data-mgrtax-categories') || ''; openTopPanelAssetManager(kind); };
-    var mtBtns = $$('[data-mgrtax-tags]'); for (var mt = 0; mt < mtBtns.length; mt++) mtBtns[mt].onclick = function () { flt.tag = this.getAttribute('data-mgrtax-tags') || ''; openTopPanelAssetManager(kind); };
-    if ($('#mgrCatSel')) { $('#mgrCatSel').value = flt.cat || ''; $('#mgrCatSel').onchange = function () { flt.cat = this.value || ''; openTopPanelAssetManager(kind); }; }
-    if ($('#mgrTagSel')) { $('#mgrTagSel').value = flt.tag || ''; $('#mgrTagSel').onchange = function () { flt.tag = this.value || ''; openTopPanelAssetManager(kind); }; }
-    if ($('#mgrCatSearchInp')) $('#mgrCatSearchInp').oninput = function () { flt.catQ = this.value || ''; if ($('#mgrCatSel')) { $('#mgrCatSel').innerHTML = buildSecTaxOptsHtml('categories', catObjs, catCounts, allItems.length, flt.catQ); $('#mgrCatSel').value = flt.cat || ''; } };
-    if ($('#mgrTagSearchInp')) $('#mgrTagSearchInp').oninput = function () { flt.tagQ = this.value || ''; if ($('#mgrTagSel')) { $('#mgrTagSel').innerHTML = buildSecTaxOptsHtml('tags', tagObjs, tagCounts, allItems.length, flt.tagQ); $('#mgrTagSel').value = flt.tag || ''; } };
-    if ($('#mgrCatAddBtn')) $('#mgrCatAddBtn').onclick = function () { openCreateSecTaxDialog(secKey, 'categories', priv, function () { openTopPanelAssetManager(kind); }); };
-    if ($('#mgrTagAddBtn')) $('#mgrTagAddBtn').onclick = function () { openCreateSecTaxDialog(secKey, 'tags', priv, function () { openTopPanelAssetManager(kind); }); };
-    if ($('#mgrCatReoBtn')) $('#mgrCatReoBtn').onclick = function () { openReorderSecTaxDialog(secKey, 'categories', priv, allItems, function () { openTopPanelAssetManager(kind); }); };
-    if ($('#mgrTagReoBtn')) $('#mgrTagReoBtn').onclick = function () { openReorderSecTaxDialog(secKey, 'tags', priv, allItems, function () { openTopPanelAssetManager(kind); }); };
   }
 
   function wireTrackballSystem() {
@@ -4465,9 +4512,19 @@
     }
     if (!orb) return;
 
-    var down = false, moved = false, lpFired = false, lpTimer = null, lastTapTs = 0;
+    var down = false, moved = false, lpFired = false, lpTimer = null, movedResetT = null, lastTapTs = 0, lastTouchAt = 0;
     var sx = 0, sy = 0, lx = 0, ly = 0, swipeZone = '', swipeDyAccum = 0;
     function ptrXY(e) { return (e.touches && e.touches.length) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : { x: e.clientX || 0, y: e.clientY || 0 }; }
+    function updateCursorFastDom() {
+      var w = window.innerWidth || 360, h = window.innerHeight || 640;
+      cursorX = Math.max(8, Math.min(w - 8, cursorX));
+      cursorY = Math.max(8, Math.min(h - 8, cursorY));
+      var curEl = $('#desktopCursor');
+      if (curEl) {
+        curEl.style.left = cursorX + 'px';
+        curEl.style.top = cursorY + 'px';
+      }
+    }
     function detectCursorZone(x, y) {
       var curEl = $('#desktopCursor');
       if (curEl) curEl.style.visibility = 'hidden';
@@ -4481,6 +4538,9 @@
       return '';
     }
     function onStart(e) {
+      if (e.type === 'mousedown') { if (e.button !== 0 || (Date.now() - lastTouchAt < 700)) return; }
+      else if (e.type === 'touchstart') { lastTouchAt = Date.now(); }
+      clearTimeout(movedResetT);
       var p = ptrXY(e);
       down = true; moved = false; lpFired = false; sx = p.x; sy = p.y; lx = p.x; ly = p.y;
       swipeZone = detectCursorZone(cursorX, cursorY);
@@ -4496,6 +4556,11 @@
     }
     function onMove(e) {
       if (!down) return;
+      if (e.type === 'mousemove' && (Date.now() - lastTouchAt < 700)) return;
+      if (e.type === 'touchmove') {
+        lastTouchAt = Date.now();
+        if (e.touches && e.touches.length > 1) return;
+      }
       var p = ptrXY(e), dxT = p.x - sx, dyT = p.y - sy;
       if (!moved && (dxT * dxT + dyT * dyT) > 36) {
         moved = true; clearTimeout(lpTimer);
@@ -4511,7 +4576,9 @@
         return;
       }
       var spd = parseFloat(state.prefs.trackballSensitivity) || 2.2;
-      var stepDx = (p.x - lx) * spd, stepDy = (p.y - ly) * spd;
+      var rawDx = Math.max(-40, Math.min(40, p.x - lx));
+      var rawDy = Math.max(-40, Math.min(40, p.y - ly));
+      var stepDx = rawDx * spd, stepDy = rawDy * spd;
       cursorX += stepDx;
       cursorY += stepDy;
       swipeDyAccum += stepDy;
@@ -4532,20 +4599,27 @@
         var ox = Math.max(-11, Math.min(11, dxT * 0.28)), oy = Math.max(-11, Math.min(11, dyT * 0.28));
         core.style.transform = 'translate(' + ox + 'px,' + oy + 'px)';
       }
-      syncTrackballUi();
+      updateCursorFastDom();
       if (dragLocked) triggerCursorEventAt('mousemove', cursorX, cursorY);
     }
-    function onEnd() {
+    function onEnd(e) {
+      if (e && e.type === 'mouseup' && (Date.now() - lastTouchAt < 700)) return;
+      if (e && (e.type === 'touchend' || e.type === 'touchcancel')) lastTouchAt = Date.now();
       var wasFloatingMove = !!(down && moved && trackballFloatDragReady);
       down = false; clearTimeout(lpTimer);
       orb.classList.remove('rolling');
       if (core) core.style.transform = '';
+      if (moved) {
+        clearTimeout(movedResetT);
+        movedResetT = setTimeout(function () { moved = false; }, 160);
+      }
       if (wasFloatingMove) {
         trackballFloatDragReady = false;
         syncTrackballUi();
         showToast('Trackball positioned.');
       }
     }
+    window.addEventListener('blur', function () { down = false; moved = false; lpFired = false; clearTimeout(lpTimer); orb.classList.remove('rolling'); if (core) core.style.transform = ''; });
     orb.addEventListener('touchstart', onStart, { passive: false });
     orb.addEventListener('touchmove', onMove, { passive: false });
     orb.addEventListener('touchend', onEnd);
@@ -4692,13 +4766,17 @@
     }
     syncFilesTabButtonUi();
 
-    var isMore = view === 'more';
+    var isMoreOrMgr = (view === 'more' || view === 'plugins' || view === 'trackballs' || view === 'cursors');
     var inSubEditor = !!($('#editorScrim') && !$('#editorScrim').classList.contains('hidden'));
-    if ($('#filterRow')) $('#filterRow').classList.toggle('hidden', isMore && !inSubEditor);
-    if ($('#homeIconStrip')) $('#homeIconStrip').classList.toggle('hidden', isMore && !inSubEditor);
-    $('#toolbar').classList.toggle('hidden', isMore && !inSubEditor);
-    $('#bottomActions').classList.toggle('hidden', !inSubEditor && (isMore || selectMode));
-    $('#selectActions').classList.toggle('hidden', inSubEditor || isMore || !selectMode);
+    if ($('#filterRow')) $('#filterRow').classList.toggle('hidden', false);
+    if ($('#homeIconStrip')) $('#homeIconStrip').classList.toggle('hidden', false);
+    $('#toolbar').classList.toggle('hidden', false);
+    $('#bottomActions').classList.toggle('hidden', !inSubEditor && !!selectMode);
+    $('#selectActions').classList.toggle('hidden', inSubEditor || isMoreOrMgr || !selectMode);
+    for (var si0 = 0; si0 < segs.length; si0++) {
+      var sv0 = segs[si0].getAttribute('data-view');
+      if (isMoreOrMgr && sv0 === 'more') segs[si0].classList.add('active');
+    }
     syncDockPlacement();
     $('#universalSearchBtn').classList.toggle('active', universalSearch);
     if ($('#searchScopeSel')) {
@@ -4748,6 +4826,7 @@
     else if (view === 'notes' || view === 'articles') renderNotesOrFolder();
     else if (view === 'pinned') renderPinnedSection();
     else if (view === 'folders') renderFolders();
+    else if (view === 'plugins' || view === 'trackballs' || view === 'cursors') renderAssetManagerView(view);
     else renderMore();
   }
 
@@ -4790,8 +4869,13 @@
     var subF = getActiveSubFilter('files');
     if (subF === '__all__') return all;
     return all.filter(function (it) {
-      if (it.kind === 'sfile') return itemMatchesSubsection(it.sfile, 'files');
-      if (it.kind === 'file') return itemMatchesSubsection(it.folder, 'files');
+      if (it.kind === 'sfile') return itemMatchesSubsection(it.sfile, 'files', 'sfile');
+      if (it.kind === 'file') {
+        if (subF === '__pinned_sub') return !!(it.file && it.file.pinnedSub);
+        if (subF === '__type_files') return true;
+        if (subF === '__type_folders' || subF === '__type_notes' || subF === '__type_articles') return false;
+        return itemMatchesSubsection(it.folder, 'files', 'file');
+      }
       return subF === '__root__';
     });
   }
@@ -4811,6 +4895,29 @@
     var obj = fi.kind === 'fm' ? fi.entry : (fi.kind === 'sfile' ? fi.sfile : (fi.kind === 'nasset' ? fi.asset : fi.file));
     var numV = (fi.meta && fi.meta.assignedNumber) || (obj && obj.assignedNumber) || '';
     return (((obj && obj.name) || '') + ' ' + ((obj && obj.description) || '') + ' ' + fileItemExtLabel(fi) + ' #' + numV).toLowerCase();
+  }
+
+  function fileItemMatchesQuery(fi, eq) {
+    if (!eq) return true;
+    var ex = fileItemExtLabel(fi).toLowerCase();
+    if (ex.indexOf(eq) === 0 || ex.indexOf(eq) >= 0) return true;
+    var obj = fi.kind === 'fm' ? fi.entry : (fi.kind === 'sfile' ? fi.sfile : (fi.kind === 'nasset' ? fi.asset : fi.file));
+    var nameLow = ((obj && obj.name) || '').toLowerCase();
+    var words = nameLow.split(/[\s._-]+/);
+    for (var w = 0; w < words.length; w++) if (words[w].indexOf(eq) === 0) return true;
+    return fileItemSearchText(fi).indexOf(eq) >= 0;
+  }
+
+  function buildExtScrollChipsHtml(activePool, extCounts, extsSorted, eq) {
+    var html = '<button type="button" class="subtab-btn' + (fileExtFilter === 'all' ? ' active' : '') + '" data-fext="all">All Ext (' + activePool.length + ')</button>';
+    var shown = 0;
+    for (var xi = 0; xi < extsSorted.length; xi++) {
+      var xk = extsSorted[xi], xLow = xk.toLowerCase();
+      if (eq && xLow.indexOf(eq) < 0) continue;
+      shown++;
+      html += '<button type="button" class="subtab-btn' + (fileExtFilter === xk ? ' active' : '') + '" data-fext="' + esc(xk) + '">' + esc(xk) + ' (' + extCounts[xk] + ')</button>';
+    }
+    return { html: html, shown: shown };
   }
 
   function filterFilesPoolByTypeAndExt(allFiles) {
@@ -4833,10 +4940,11 @@
     var eq = String(fileExtQuery || '').trim().toLowerCase();
     var filteredPool = activePool.filter(function (fi) {
       if (fileExtFilter !== 'all' && fileItemExtLabel(fi) !== fileExtFilter) return false;
-      if (eq && fileItemSearchText(fi).indexOf(eq) < 0) return false;
+      if (eq && !fileItemMatchesQuery(fi, eq)) return false;
       return true;
     });
-    var pills = '<div class="folder-subtabs">' +
+    var pills = '<div class="sec-tax-box"><div class="sec-tax-head"><span class="sec-tax-title">Formats <span class="sec-tax-cnt">(' + allFiles.length + ')</span></span></div>' +
+      '<div class="folder-subtabs">' +
       '<button class="subtab-btn' + (fileTypeTab === 'all' ? ' active' : '') + '" data-ftype="all">All (' + allFiles.length + ')</button>' +
       (groups.folders.length ? ('<button class="subtab-btn' + (fileTypeTab === 'folders' ? ' active' : '') + '" data-ftype="folders">Folders (' + groups.folders.length + ')</button>') : '') +
       '<button class="subtab-btn' + (fileTypeTab === 'images' ? ' active' : '') + '" data-ftype="images">Images (' + groups.images.length + ')</button>' +
@@ -4845,20 +4953,16 @@
       '<button class="subtab-btn' + (fileTypeTab === 'archives' ? ' active' : '') + '" data-ftype="archives">Archives (' + groups.archives.length + ')</button>' +
       '<button class="subtab-btn' + (fileTypeTab === 'audio' ? ' active' : '') + '" data-ftype="audio">Audio (' + groups.audio.length + ')</button>' +
       '<button class="subtab-btn' + (fileTypeTab === 'other' ? ' active' : '') + '" data-ftype="other">Other (' + groups.other.length + ')</button>' +
-    '</div>';
+    '</div></div>';
     if (activePool.length) {
-      var extHtml = '<div class="file-ext-bar">' +
+      var chipRes = buildExtScrollChipsHtml(activePool, extCounts, extsSorted, eq);
+      var extHtml = '<div class="sec-tax-box"><div class="sec-tax-head"><span class="sec-tax-title">Subformats / Extensions <span class="sec-tax-cnt" id="extMatchCnt">(' + chipRes.shown + ')</span></span></div>' +
+        '<div class="file-ext-bar">' +
         '<input class="dialog-input file-ext-search" id="fileExtSearchInp" placeholder="Search ext/name..." value="' + esc(fileExtQuery || '') + '" autocomplete="off">' +
-        '<div class="file-ext-scroll">' +
-        '<button type="button" class="subtab-btn' + (fileExtFilter === 'all' ? ' active' : '') + '" data-fext="all">All Ext (' + activePool.length + ')</button>';
-      for (var xi = 0; xi < extsSorted.length; xi++) {
-        var xk = extsSorted[xi];
-        extHtml += '<button type="button" class="subtab-btn' + (fileExtFilter === xk ? ' active' : '') + '" data-fext="' + esc(xk) + '">' + esc(xk) + ' (' + extCounts[xk] + ')</button>';
-      }
-      extHtml += '</div></div>';
+        '<div class="file-ext-scroll" id="fileExtScroll">' + chipRes.html + '</div></div></div>';
       pills += extHtml;
     }
-    return { filteredPool: filteredPool, pillsHtml: pills };
+    return { filteredPool: filteredPool, pillsHtml: pills, activePool: activePool, extCounts: extCounts, extsSorted: extsSorted };
   }
 
   function renderFileCardItem(fi, priv) {
@@ -4893,12 +4997,34 @@
     return html;
   }
 
-  function wireFileOrgControls() {
+  function wireFileOrgControls(orgRes, onLiveExtRefresh) {
     var fBtns = $$('[data-ftype]');
     for (var b = 0; b < fBtns.length; b++) fBtns[b].onclick = function () { fileTypeTab = this.getAttribute('data-ftype') || 'all'; fileExtFilter = 'all'; render(); };
-    var eBtns = $$('[data-fext]');
-    for (var eb = 0; eb < eBtns.length; eb++) eBtns[eb].onclick = function () { fileExtFilter = this.getAttribute('data-fext') || 'all'; render(); };
-    if ($('#fileExtSearchInp')) $('#fileExtSearchInp').oninput = function () { fileExtQuery = this.value || ''; render(); var inp = $('#fileExtSearchInp'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } };
+    function bindExtBtns() {
+      var eBtns = $$('[data-fext]');
+      for (var eb = 0; eb < eBtns.length; eb++) eBtns[eb].onclick = function () { fileExtFilter = this.getAttribute('data-fext') || 'all'; render(); };
+    }
+    bindExtBtns();
+    if ($('#fileExtSearchInp')) $('#fileExtSearchInp').oninput = function () {
+      fileExtQuery = this.value || '';
+      if (orgRes && typeof onLiveExtRefresh === 'function') {
+        var eq = String(fileExtQuery || '').trim().toLowerCase();
+        var chipRes = buildExtScrollChipsHtml(orgRes.activePool, orgRes.extCounts, orgRes.extsSorted, eq);
+        if ($('#fileExtScroll')) {
+          $('#fileExtScroll').innerHTML = chipRes.html;
+          bindExtBtns();
+        }
+        if ($('#extMatchCnt')) $('#extMatchCnt').textContent = '(' + chipRes.shown + ')';
+        var newPool = orgRes.activePool.filter(function (fi) {
+          if (fileExtFilter !== 'all' && fileItemExtLabel(fi) !== fileExtFilter) return false;
+          if (eq && !fileItemMatchesQuery(fi, eq)) return false;
+          return true;
+        });
+        onLiveExtRefresh(newPool);
+        return;
+      }
+      render(); var inp = $('#fileExtSearchInp'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    };
   }
 
   function renderFilesSection() {
@@ -4909,7 +5035,7 @@
     var res = filterFilesPoolByTypeAndExt(allFiles);
     var filteredPool = res.filteredPool, pills = subHtml + taxHtml + res.pillsHtml;
 
-    var area = $('#contentArea');
+    var area = $('#contentArea'), liveFilesPool = filteredPool.slice();
     var secReorderBtn = '<button class="subtab-btn reorder-pill-btn' + (activeDialogTriggerId === 'btnReorderFilesSec' ? ' active' : '') + '" id="btnReorderFilesSec" style="margin-left:7px">&#8645; ' + esc(t('reorder')) + '</button>';
     if (filteredPool.length) {
       var titleSuffix = fileTypeTab !== 'all' ? (' · ' + fileTypeTab.toUpperCase()) : '';
@@ -4918,17 +5044,31 @@
       var holder = document.createElement('div');
       holder.innerHTML = buildOrganizedFilesHtml(filteredPool, priv);
       mountScrollableContent(area, holder, filteredPool.length);
-      if ($('#btnReorderFilesSec')) $('#btnReorderFilesSec').onclick = function () {
-        activeDialogTriggerId = this.id; this.classList.add('active');
-        if (filteredPool.length < 2) { showToast('Add 2+ files to reorder.'); return; }
-        openReorderSectionDialog(filteredPool);
-      };
     } else {
       renderItemGrid((priv ? t('priv') + ' ' : '') + t('files'), [], priv, '', 'Files created or imported in any section, folder, or note appear here organized by type & extension.', null, pills);
     }
+    if ($('#btnReorderFilesSec')) $('#btnReorderFilesSec').onclick = function () {
+      activeDialogTriggerId = this.id; this.classList.add('active');
+      if (liveFilesPool.length < 2) { showToast('Add 2+ files to reorder.'); return; }
+      openReorderSectionDialog(liveFilesPool);
+    };
     wireSubsectionBar('files');
     wireSectionTaxBlocks(scTaxKey, priv, allFilesRaw);
-    wireFileOrgControls();
+    wireFileOrgControls(res, function (newPool) {
+      liveFilesPool = newPool;
+      var cntEl = $('#topDrawerBody .result-total');
+      if (cntEl) cntEl.textContent = newPool.length + ' items';
+      area.innerHTML = '';
+      if (newPool.length) {
+        var h2 = document.createElement('div');
+        h2.innerHTML = buildOrganizedFilesHtml(newPool, priv);
+        mountScrollableContent(area, h2, newPool.length);
+      } else {
+        var em = document.createElement('div'); em.className = 'empty-state';
+        em.innerHTML = '<div class="empty-icon">&#128193;</div><h3>No matching files</h3><p>Try another extension or search letter.</p>';
+        area.appendChild(em);
+      }
+    });
   }
 
   function renderUniversalList() {
@@ -5367,7 +5507,7 @@
 
       var isFileView = folderSubTab === 'files';
       if (isFileView) {
-        var fRes = filterFilesPoolByTypeAndExt(items);
+        var fRes = filterFilesPoolByTypeAndExt(items), liveFolderPool = fRes.filteredPool.slice();
         var bannerHtml = folderDescHtml + subSecHtml + taxBarHtml + subTabsHtml + fRes.pillsHtml;
         var area = $('#contentArea');
         var secReorderBtn = '<button class="subtab-btn reorder-pill-btn' + (activeDialogTriggerId === 'btnReorderSection' ? ' active' : '') + '" id="btnReorderSection" style="margin-left:7px">&#8645; ' + esc(t('reorder')) + '</button>';
@@ -5380,15 +5520,29 @@
           var fHolder = document.createElement('div');
           fHolder.innerHTML = buildOrganizedFilesHtml(fRes.filteredPool, priv);
           mountScrollableContent(area, fHolder, fRes.filteredPool.length);
-          if ($('#btnReorderSection')) $('#btnReorderSection').onclick = function () {
-            activeDialogTriggerId = this.id; this.classList.add('active');
-            if (fRes.filteredPool.length < 2) { showToast('Add 2+ files to reorder.'); return; }
-            openReorderSectionDialog(fRes.filteredPool);
-          };
         } else {
           renderItemGrid((priv ? t('priv') + ' ' : '') + headingTitle, [], priv, '', 'No matching files in this folder.', selFolder, bannerHtml);
         }
-        wireFileOrgControls();
+        if ($('#btnReorderSection')) $('#btnReorderSection').onclick = function () {
+          activeDialogTriggerId = this.id; this.classList.add('active');
+          if (liveFolderPool.length < 2) { showToast('Add 2+ files to reorder.'); return; }
+          openReorderSectionDialog(liveFolderPool);
+        };
+        wireFileOrgControls(fRes, function (newPool) {
+          liveFolderPool = newPool;
+          var cntEl = $('#topDrawerBody .result-total');
+          if (cntEl) cntEl.textContent = newPool.length + ' items';
+          area.innerHTML = '';
+          if (newPool.length) {
+            var h2 = document.createElement('div');
+            h2.innerHTML = buildOrganizedFilesHtml(newPool, priv);
+            mountScrollableContent(area, h2, newPool.length);
+          } else {
+            var em = document.createElement('div'); em.className = 'empty-state';
+            em.innerHTML = '<div class="empty-icon">&#128193;</div><h3>No matching files</h3><p>Try another extension or search letter.</p>';
+            area.appendChild(em);
+          }
+        });
       } else {
         var fullBannerHtml = folderDescHtml + subSecHtml + taxBarHtml + subTabsHtml;
         renderItemGrid((priv ? t('priv') + ' ' : '') + headingTitle, items, priv, '', 'Use + Note, + Article, + Folder, + File, or + Import below inside this folder.', selFolder, fullBannerHtml);
@@ -5424,43 +5578,70 @@
     return state.fmMeta[k];
   }
 
+  function pinnedPropLabel(item) {
+    if (!item) return '';
+    var pts = [];
+    if (item.pinned) pts.push('Section');
+    if (item.pinnedSub) pts.push('Subsection');
+    if (item.pinnedNotif) pts.push('Notification Bar');
+    return pts.join(', ');
+  }
+
+  function subSectionLabelOf(item) {
+    if (!item || !item.subSectionId) return '';
+    var sub = findSubsectionById(item.subSectionId);
+    return sub ? sub.name : '';
+  }
+
   function openItemPropertiesDialog(info) {
     if (!info) return;
     var pathStr = String(info.path || '');
-    var rows = [
-      ['Name', info.name || 'Untitled'],
-      ['Type', info.type || 'Item'],
-      ['Count #', info.assignedNumber ? ('#' + info.assignedNumber) : '—'],
-      ['Space', info.space || 'Standard'],
-      ['Location', info.location || 'Root'],
-      info.size !== undefined && info.size !== null ? ['Size', fmFormatBytes(info.size)] : null,
-      info.mimeType ? ['MIME Type', info.mimeType] : null,
-      info.category ? ['Category', info.category] : null,
-      info.tags ? ['Tags', info.tags] : null,
-      info.createdAt ? ['Created', formatDateTimeSec(info.createdAt)] : null,
-      info.updatedAt ? ['Modified', formatDateTimeSec(info.updatedAt)] : null,
-      pathStr ? ['Path', pathStr] : null
+    var hasBytes = (info.size !== undefined && info.size !== null);
+    var sizeText = hasBytes ? (fmFormatBytes(info.size) + ' (' + Number(info.size || 0).toLocaleString() + ' bytes)') : '—';
+    var tiles = [
+      { k: 'Name', v: info.name || 'Untitled', full: true },
+      { k: 'Type', v: info.type || 'Item' },
+      { k: 'Size', v: sizeText },
+      { k: 'Count #', v: info.assignedNumber ? ('#' + info.assignedNumber) : '—' },
+      { k: 'Space', v: info.space || 'Standard' },
+      { k: 'Location', v: info.location || 'Root', full: true },
+      info.subSectionName ? { k: 'Subsection', v: info.subSectionName } : null,
+      info.mimeType ? { k: 'MIME Type', v: info.mimeType } : null,
+      info.category ? { k: 'Category', v: info.category } : null,
+      info.pinnedLabel ? { k: 'Pinned', v: info.pinnedLabel } : null,
+      info.locked !== undefined ? { k: 'Lock', v: info.locked ? 'Locked' : 'Unlocked' } : null,
+      info.details ? { k: 'Contents', v: info.details } : null,
+      info.tags ? { k: 'Tags', v: info.tags, full: true } : null,
+      { k: 'Created', v: info.createdAt ? formatDateTimeMs(info.createdAt) : '--' },
+      { k: 'Last Modified', v: info.updatedAt ? formatDateTimeMs(info.updatedAt) : '--' },
+      pathStr ? { k: 'Path', v: pathStr, full: true } : null
     ].filter(Boolean);
-    var html = '<div class="trash-folder-list" style="max-height:52vh">';
-    for (var i = 0; i < rows.length; i++) {
-      html += '<div class="swap-row"><div class="swap-row-main" style="flex-direction:column;align-items:flex-start;gap:2px">' +
-        '<span class="swap-rank" style="font-size:9px">' + esc(rows[i][0]) + '</span>' +
-        '<span class="swap-title" style="white-space:normal;word-break:break-all;font-size:11.5px">' + esc(String(rows[i][1])) + '</span>' +
-        '</div></div>';
+    var html = '<p class="dialog-copy" style="margin:0 0 6px;font-size:10px;opacity:0.78">Long-press any block to copy its value.</p><div class="prop-grid">';
+    for (var i = 0; i < tiles.length; i++) {
+      var tl = tiles[i];
+      html += '<div class="prop-tile' + (tl.full ? ' full' : '') + '" data-prop-lbl="' + esc(tl.k) + '" data-prop-val="' + esc(String(tl.v)) + '">' +
+        '<span class="prop-k">' + esc(tl.k) + '</span>' +
+        '<span class="prop-v">' + esc(String(tl.v)) + '</span>' +
+      '</div>';
     }
     html += '</div>';
-    var acts = [{ label: 'Close', onClick: closeDialog }];
-    if (pathStr) {
-      acts.push({ label: 'Copy Path', onClick: function () {
-        if (hasNative() && window.NativeNotes.copyText) window.NativeNotes.copyText(pathStr);
-        showToast('Path copied.');
-      } });
-    }
     showDialog({
       dialogId: 'item-props:' + (info.id || info.name || ''),
-      icon: '&#9432;', eyebrow: 'ITEM PROPERTIES', title: info.name || 'Properties', body: html,
-      actions: acts
+      icon: '&#9432;', eyebrow: 'ITEM PROPERTIES', title: info.name || 'Properties',
+      wide: true, modalClass: 'prop-modal', body: html,
+      actions: [{ label: 'Close', onClick: closeDialog }]
     });
+    var propTiles = $$('.prop-tile', $('#dialogBody'));
+    for (var pt = 0; pt < propTiles.length; pt++) {
+      (function (tileEl) {
+        bindTapAndLongPress(tileEl, function () {}, function () {
+          var v = tileEl.getAttribute('data-prop-val') || '', lbl = tileEl.getAttribute('data-prop-lbl') || 'Value';
+          if (hasNative() && window.NativeNotes.copyText) window.NativeNotes.copyText(v);
+          flashControl(tileEl, 360);
+          showToast('Copied ' + lbl + '.');
+        });
+      })(propTiles[pt]);
+    }
   }
 
   function fmEnsureEntryNumbers(list, isPriv) {
@@ -5610,8 +5791,8 @@
       if (!isTr && filter === 'hidden' && !(m.hidden || en.hiddenDot)) continue;
       if (!isTr && filter === 'archived' && !m.archived) continue;
       if ((filter === 'all' || isTr || filter === 'drafts') && (m.hidden || m.archived)) continue;
-      if (subF === '__root__' && m.subSectionId) continue;
-      if (subF && subF !== '__all__' && subF !== '__root__' && m.subSectionId !== subF) continue;
+      var subCheckItem = { subSectionId: m.subSectionId, pinnedSub: !!m.pinnedSub, isDir: !!en.isDir };
+      if (!itemMatchesSubsection(subCheckItem, 'filemanager', en.isDir ? 'folder' : 'fm')) continue;
       if (flt.cat && (m.category || '').toLowerCase() !== flt.cat.toLowerCase()) continue;
       if (flt.tag && splitTags(m.tags || '').map(function (x) { return x.toLowerCase(); }).indexOf(flt.tag.toLowerCase()) < 0) continue;
       if (qLow && ('#' + (m.assignedNumber || '') + ' ' + en.name + ' ' + (m.category || '') + ' ' + (m.tags || '') + ' ' + (en.ext || '')).toLowerCase().indexOf(qLow) < 0) continue;
@@ -5767,7 +5948,7 @@
       (!entry.isDir ? ['preview', SVG_COVER, 'Preview', ''] : null),
       (!entry.isDir ? ['open_ext', SVG_UPLOAD, 'Other App', ''] : null),
       (!entry.isDir ? ['to_mt', SVG_PLAY, 'Mini Theatre', ''] : null),
-      ['pin', SVG_PIN, m.pinned ? 'Unpin' : 'Pin', m.pinned ? 'active-opt' : ''],
+      ['pinopt', SVG_PIN, (m.pinned || m.pinnedSub) ? 'Pin (ON)' : 'Pin Options', (m.pinned || m.pinnedSub) ? 'active-opt' : ''],
       ['assign', SVG_EDIT_SM, 'Assign # (' + (m.assignedNumber || '-') + ')', ''],
       ['subsec', SVG_CAT, 'Subsection', m.subSectionId ? 'active-opt' : ''],
       ['category', SVG_TAG, 'Category', m.category ? 'active-opt' : ''],
@@ -5808,8 +5989,9 @@
         openItemPropertiesDialog({
           id: entry.path, name: entry.name, type: entry.isDir ? 'Storage Folder' : ('File' + (entry.ext ? (' (.' + entry.ext.toUpperCase() + ')') : '')),
           assignedNumber: m.assignedNumber, space: 'Files + (Device Storage)', location: fmCurrentPath,
-          size: entry.isDir ? null : entry.size, mimeType: entry.mimeType, category: m.category, tags: m.tags,
-          updatedAt: entry.updatedAt, path: entry.path
+          subSectionName: subSectionLabelOf(m), pinnedLabel: pinnedPropLabel(m),
+          size: entry.isDir ? null : Number(entry.size || 0), mimeType: entry.mimeType, category: m.category, tags: m.tags,
+          createdAt: entry.createdAt || entry.updatedAt, updatedAt: entry.updatedAt, path: entry.path
         });
         return;
       }
@@ -5857,7 +6039,7 @@
         } else showToast('Share unavailable.');
         return;
       }
-      if (act === 'pin') { m.pinned = !m.pinned; closeDialog(); persist(m.pinned ? 'Pinned.' : 'Unpinned.'); return; }
+      if (act === 'pinopt') { openPinOptionsDialog(m, 'fm'); return; }
       if (act === 'assign') {
         showDialog({
           icon: '#', eyebrow: 'ASSIGN COUNT', title: entry.name,
@@ -5975,9 +6157,45 @@
       '<h2>' + esc(modeTitle) + '</h2>' + secReorderBtn +
       '</div><span class="result-total">' + displayedPool.length + ' items</span></div>' + subBarHtml);
 
+    function bindFmCards(targetArea) {
+      var fMenus = $$('[data-fm-menu]', targetArea);
+      for (var fmi = 0; fmi < fMenus.length; fmi++) fMenus[fmi].onclick = function (e) {
+        e.stopPropagation();
+        var p = this.getAttribute('data-fm-menu');
+        for (var j = 0; j < fmEntries.length; j++) if (fmEntries[j].path === p) { openDeviceEntryActions(fmEntries[j]); return; }
+      };
+      var fNums = $$('[data-fm-num]', targetArea);
+      for (var fni = 0; fni < fNums.length; fni++) fNums[fni].onclick = function (e) {
+        e.stopPropagation();
+        var p = this.getAttribute('data-fm-num'), m0 = getFmOverlay(p, priv);
+        showDialog({
+          icon: '#', eyebrow: 'ASSIGN COUNT', title: p.split('/').pop(),
+          body: '<input class="dialog-input" id="fmCardNumInp" type="number" min="1" value="' + (m0.assignedNumber || 1) + '">',
+          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Assign', primary: true, onClick: function () {
+            m0.assignedNumber = Math.max(1, parseInt($('#fmCardNumInp').value, 10) || 1); closeDialog(); persist('Assigned #' + m0.assignedNumber);
+          } }]
+        });
+      };
+    }
+
     wireSubsectionBar('filemanager');
     wireSectionTaxBlocks('filemanager', priv, fmPool);
-    wireFileOrgControls();
+    wireFileOrgControls(fmTypeRes, function (newPool) {
+      var cntEl = $('#topDrawerBody .result-total');
+      if (cntEl) cntEl.textContent = newPool.length + ' items';
+      var listHost = $('#fmListHost'); if (!listHost) return;
+      listHost.innerHTML = '';
+      if (newPool.length) {
+        var h2 = document.createElement('div');
+        h2.innerHTML = buildOrganizedFilesHtml(newPool, priv);
+        mountScrollableContent(listHost, h2, newPool.length);
+        bindFmCards(listHost);
+      } else {
+        var em = document.createElement('div'); em.className = 'empty-state';
+        em.innerHTML = '<div class="empty-icon">&#128193;</div><h3>No matching files</h3><p>Try another extension or search letter.</p>';
+        listHost.appendChild(em);
+      }
+    });
     if ($('#btnReorderSection')) $('#btnReorderSection').onclick = function () {
       var list = filtered.slice();
       if (list.length < 2) { showToast('Need 2+ items to reorder.'); return; }
@@ -6062,28 +6280,14 @@
     };
 
     // 4. Organized by Format & Sub-Format Grid (Full Files Section Parity)
+    var fmListHost = document.createElement('div');
+    fmListHost.id = 'fmListHost';
+    area.appendChild(fmListHost);
     if (displayedPool.length) {
       var holder = document.createElement('div');
       holder.innerHTML = buildOrganizedFilesHtml(displayedPool, priv);
-      mountScrollableContent(area, holder, displayedPool.length);
-      var fMenus = $$('[data-fm-menu]', area);
-      for (var fmi = 0; fmi < fMenus.length; fmi++) fMenus[fmi].onclick = function (e) {
-        e.stopPropagation();
-        var p = this.getAttribute('data-fm-menu');
-        for (var j = 0; j < fmEntries.length; j++) if (fmEntries[j].path === p) { openDeviceEntryActions(fmEntries[j]); return; }
-      };
-      var fNums = $$('[data-fm-num]', area);
-      for (var fni = 0; fni < fNums.length; fni++) fNums[fni].onclick = function (e) {
-        e.stopPropagation();
-        var p = this.getAttribute('data-fm-num'), m0 = getFmOverlay(p, priv);
-        showDialog({
-          icon: '#', eyebrow: 'ASSIGN COUNT', title: p.split('/').pop(),
-          body: '<input class="dialog-input" id="fmCardNumInp" type="number" min="1" value="' + (m0.assignedNumber || 1) + '">',
-          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Assign', primary: true, onClick: function () {
-            m0.assignedNumber = Math.max(1, parseInt($('#fmCardNumInp').value, 10) || 1); closeDialog(); persist('Assigned #' + m0.assignedNumber);
-          } }]
-        });
-      };
+      mountScrollableContent(fmListHost, holder, displayedPool.length);
+      bindFmCards(fmListHost);
     } else {
       var empty = document.createElement('div'); empty.className = 'empty-state';
       var isFilteredOut = !!(fmHasPerm && fmEntries.length > 0 && !displayedPool.length);
@@ -6093,7 +6297,7 @@
       empty.innerHTML = '<div class="empty-icon">&#128193;</div><h3>' + esc(emptyTitle) + '</h3>' +
         '<p>' + esc(emptyDesc) + '</p>' +
         (isFilteredOut ? '<button type="button" class="act5-btn" id="fmResetFiltersBtn" style="margin-top:8px"><span>Reset Filters &amp; Show All (' + fmEntries.length + ')</span></button>' : '');
-      area.appendChild(empty);
+      fmListHost.appendChild(empty);
       if ($('#fmResetFiltersBtn')) $('#fmResetFiltersBtn').onclick = function () {
         filter = 'all'; fileTypeTab = 'all'; fileExtFilter = 'all'; fileExtQuery = ''; query = '';
         activeSubSections.filemanager = '__all__'; secTaxFilterState.filemanager = { cat: '', tag: '', catQ: '', tagQ: '' };
@@ -6281,9 +6485,9 @@
       ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.6']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.7']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.6</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.7</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -6538,19 +6742,21 @@
   }
 
   function openPinOptionsDialog(item, itemKind) {
-    var canNotif = true;
-    var isSec = !!item.pinned, isBar = canNotif && !!item.pinnedNotif;
+    var canNotif = (itemKind !== 'fm' && itemKind !== 'mt');
+    var isSec = !!item.pinned, isSub = !!item.pinnedSub, isBar = canNotif && !!item.pinnedNotif;
     var stickyChecked = item.notifSticky !== false ? ' checked' : '';
-    var clsSec = (isSec && !isBar) ? ' active-opt' : '';
-    var clsBar = (!isSec && isBar) ? ' active-opt' : '';
-    var clsBoth = (isSec && isBar) ? ' active-opt' : '';
+    var clsSec = isSec ? ' active-opt' : '';
+    var clsSub = isSub ? ' active-opt' : '';
+    var clsBar = isBar ? ' active-opt' : '';
+    var clsBoth = (isSec && isSub && (!canNotif || isBar)) ? ' active-opt' : '';
 
     var body =
-      '<label class="toggle-row"><span>Sticky Notification (Non-dismissible)</span><input type="checkbox" id="pinStickyChk"' + stickyChecked + '></label>' +
+      (canNotif ? '<label class="toggle-row"><span>Sticky Notification (Non-dismissible)</span><input type="checkbox" id="pinStickyChk"' + stickyChecked + '></label>' : '') +
       '<div class="action-hub-grid">' +
-        '<button class="action-hub-btn' + clsSec + '" data-pinopt="sec">' + SVG_PIN + '<span>' + (isSec ? 'Pinned Section (ON)' : 'Pinned Section') + '</span></button>' +
-        '<button class="action-hub-btn' + clsBar + '" data-pinopt="notif">' + SVG_BELL + '<span>' + (isBar ? 'Notification Bar (ON)' : 'Notification Bar') + '</span></button>' +
-        '<button class="action-hub-btn' + clsBoth + '" data-pinopt="both">' + SVG_PIN + '<span>' + ((isSec && isBar) ? 'Pin to Both (ON)' : 'Pin to Both') + '</span></button>' +
+        '<button class="action-hub-btn' + clsSec + '" data-pinopt="sec">' + SVG_PIN + '<span>' + (isSec ? 'Pin Section (ON)' : 'Pin Section') + '</span></button>' +
+        '<button class="action-hub-btn' + clsSub + '" data-pinopt="sub">' + SVG_CAT + '<span>' + (isSub ? 'Pin Subsection (ON)' : 'Pin Subsection') + '</span></button>' +
+        (canNotif ? ('<button class="action-hub-btn' + clsBar + '" data-pinopt="notif">' + SVG_BELL + '<span>' + (isBar ? 'Notification Bar (ON)' : 'Notification Bar') + '</span></button>') : '') +
+        (canNotif ? ('<button class="action-hub-btn' + clsBoth + '" data-pinopt="both">' + SVG_PIN + '<span>Pin to Both</span></button>') : '') +
         '<button class="action-hub-btn danger" data-pinopt="none">' + SVG_DEL + '<span>Unpin All</span></button>' +
       '</div>';
     showDialog({
@@ -6564,31 +6770,35 @@
       var opt = this.getAttribute('data-pinopt'), isSticky = $('#pinStickyChk') ? $('#pinStickyChk').checked : true;
       var blockedPriv = !!item.isPrivate || ((itemKind === 'cat' || itemKind === 'tag') && isPrivateActive());
       if (opt === 'sec') {
-        if (isSec && !isBar) item.pinned = false;
-        else { if (!item.pinned) item.pinOrder = nextPinOrder(); item.pinned = true; item.pinnedNotif = false; }
+        if (isSec) item.pinned = false;
+        else { if (!item.pinned) item.pinOrder = nextPinOrder(); item.pinned = true; }
+      } else if (opt === 'sub') {
+        item.pinnedSub = !item.pinnedSub;
       } else if (opt === 'notif') {
         if (blockedPriv) { showToast('Private items stay off the notification bar.'); return; }
-        if (isBar && !isSec) item.pinnedNotif = false;
-        else { item.pinned = false; item.pinnedNotif = true; item.notifSticky = isSticky; }
+        if (isBar) item.pinnedNotif = false;
+        else { item.pinnedNotif = true; item.notifSticky = isSticky; }
       } else if (opt === 'both') {
         if (blockedPriv) { showToast('Private items stay off the notification bar.'); return; }
-        if (isSec && isBar) { item.pinned = false; item.pinnedNotif = false; }
-        else { if (!item.pinned) item.pinOrder = nextPinOrder(); item.pinned = true; item.pinnedNotif = true; item.notifSticky = isSticky; }
-      } else { item.pinned = false; item.pinnedNotif = false; }
+        if (!item.pinned) item.pinOrder = nextPinOrder();
+        item.pinned = true; item.pinnedSub = true; item.pinnedNotif = true; item.notifSticky = isSticky;
+      } else { item.pinned = false; item.pinnedSub = false; item.pinnedNotif = false; }
       if (item.pinnedNotif && hasNative() && window.NativeNotes.requestNotificationPermission) window.NativeNotes.requestNotificationPermission();
       if (item.updatedAt !== undefined) item.updatedAt = now();
       closeDialog();
-      if (editorNote && item === editorNote) { updateEditorPinButton(); showToast('Pin updated.'); }
+      if (itemKind === 'mt') { writeWorkspace(); syncMiniTheatreUi(); showToast('Pin updated.'); }
+      else if (editorNote && item === editorNote) { updateEditorPinButton(); showToast('Pin updated.'); }
       else persist('Pin updated.');
     };
   }
 
   function updateEditorPinButton() {
     if (!editorNote) return;
-    var active = !!(editorNote.pinned || editorNote.pinnedNotif);
+    var active = !!(editorNote.pinned || editorNote.pinnedSub || editorNote.pinnedNotif);
     $('#editorPin').classList.toggle('active', active);
-    var lbl = (editorNote.pinned && editorNote.pinnedNotif) ? 'Pinned: Both'
-      : (editorNote.pinned ? 'Pinned to Section' : (editorNote.pinnedNotif ? 'Pinned to Notification Bar' : t('pin')));
+    var lbl = (editorNote.pinned && editorNote.pinnedNotif) ? 'Pinned: Section & Bar'
+      : (editorNote.pinnedSub ? 'Pinned to Subsection'
+      : (editorNote.pinned ? 'Pinned to Section' : (editorNote.pinnedNotif ? 'Pinned to Notification Bar' : t('pin'))));
     $('#editorPin').setAttribute('title', lbl);
   }
 
@@ -9988,10 +10198,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '3.0.6',
+      appVersion: '3.0.7',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v3.0.6 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, movable floating trackball, desktop cursor, radial menu, Files + mode, Mini Theatre in Notepad (with Dedicated Lock), Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.7 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, movable floating trackball, desktop cursor, radial menu, Files + mode, Mini Theatre in Notepad (with Dedicated Lock), Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, elementAnimations, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -10043,7 +10253,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 3.0.6 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.7 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -10083,8 +10293,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '3.0.6';
-    vis._documentation.guide = 'Unique Select Notes v3.0.6 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.7';
+    vis._documentation.guide = 'Unique Select Notes v3.0.7 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -10226,7 +10436,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '3.0.6', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.7', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -10251,7 +10461,7 @@
           media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
           tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
           sounds: extractedSnd, soundPackId: syncedSnd ? syncedSnd.id : '',
-          appVersion: obj.appVersion || '3.0.6', assignedNumber: null, createdAt: now(), updatedAt: now()
+          appVersion: obj.appVersion || '3.0.7', assignedNumber: null, createdAt: now(), updatedAt: now()
         };
         state.themes = state.themes || [];
         ensureThemeNumbers();
@@ -10282,7 +10492,7 @@
         animation: obj.animation || { preset: 'none', speedSec: 4, customCss: '' },
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
-        appVersion: obj.appVersion || '3.0.6', assignedNumber: null, createdAt: now(), updatedAt: now()
+        appVersion: obj.appVersion || '3.0.7', assignedNumber: null, createdAt: now(), updatedAt: now()
       };
       state.themes = state.themes || [];
       ensureThemeNumbers();
@@ -10425,10 +10635,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '3.0.6',
+      appVersion: '3.0.7',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.6. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.7. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -10746,7 +10956,7 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.6', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.7', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
@@ -10874,9 +11084,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.6-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.7-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.6-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.7-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -11030,7 +11240,7 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.6', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.7', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -11119,9 +11329,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.6-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.7-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.6-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.7-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -11163,7 +11373,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '3.0.6', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.7', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -11361,7 +11571,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.6', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.7', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -11458,9 +11668,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.6-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.7-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.6-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.7-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -11506,7 +11716,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '3.0.6', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.7', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -11952,13 +12162,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v3.0.6)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v3.0.6 Maps.'],
-      ['8. Trackball, Files +, Notepad Slide Panel & Mini Theatre (v3.0.6)', 'Open the minimal ice-frost arrow handle in Notepad for 10 uniform tool buttons (including direct Fullscreen Mini Theatre launch), Pick Folder/File in Mini Theatre Set Content, or pull up the Bottom Slide Panel for + Note..+ Import above Search. Security & Locks default to Biometric.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v3.0.7)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v3.0.7 Maps.'],
+      ['8. Trackball, Files +, Notepad Slide Panel & Mini Theatre (v3.0.7)', 'Open the minimal ice-frost arrow handle in Notepad for 10 uniform tool buttons (including direct Fullscreen Mini Theatre launch), Pick Folder/File in Mini Theatre Set Content, or pull up the Bottom Slide Panel for + Note..+ Import above Search. Security & Locks default to Biometric.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.6', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.7', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -11974,7 +12184,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.6</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.7</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -12482,8 +12692,7 @@
     var list = mtNormalizeNumbers(), secKey = mtActiveSecKey(), subF = getActiveSubFilter(secKey);
     var flt = getSecTaxFilter(secKey), ql = String(mtQuery || '').trim().toLowerCase();
     return list.filter(function (it) {
-      if (subF === '__root__' && it.subSectionId) return false;
-      if (subF !== '__all__' && subF !== '__root__' && it.subSectionId !== subF) return false;
+      if (!itemMatchesSubsection(it, secKey, it.kind || 'note')) return false;
       if (flt.cat && String(it.category || '').trim().toLowerCase() !== flt.cat.toLowerCase()) return false;
       if (flt.tag) {
         var pts = splitTags(it.tags || '').map(function (x) { return x.toLowerCase(); });
@@ -12718,6 +12927,7 @@
   }
 
   var activeMtItemId = '';
+  var mtTopOpen = false;
   function findMtItem(id) {
     var list = mtEnsureItems();
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
@@ -12730,7 +12940,7 @@
     var fsHtml = '';
     if (miniTheatreFullscreen) {
       var list = mtFilteredItems();
-      fsHtml += '<div class="sec-tax-box" style="margin-bottom:6px"><div class="sec-tax-head"><span class="sec-tax-title">Mini Theatre Items <span class="sec-tax-cnt">(' + list.length + ')</span></span><div style="display:flex;gap:5px;align-items:center"><button type="button" class="mini-pill" id="mtSaveStageBtn">&#10003; Save to List</button>' + (activeMtItemId ? '<button type="button" class="mini-pill danger" id="mtDelStageBtn">' + SVG_DEL + '<span>Delete</span></button>' : '') + '</div></div>';
+      fsHtml += '<div class="sec-tax-box" style="margin-bottom:6px"><div class="sec-tax-head"><span class="sec-tax-title">Mini Theatre Items <span class="sec-tax-cnt">(' + list.length + ')</span></span><div style="display:flex;gap:5px;align-items:center"><button type="button" class="mini-pill" id="mtSaveStageBtn">&#10003; Save to List</button>' + (activeMtItemId ? '<button type="button" class="mini-pill" id="mtPinStageBtn">&#9733; Pin</button><button type="button" class="mini-pill danger" id="mtDelStageBtn">' + SVG_DEL + '<span>Delete</span></button>' : '') + '</div></div>';
       if (list.length) {
         fsHtml += '<div class="sec-tax-pills">';
         for (var i = 0; i < list.length; i++) {
@@ -12780,6 +12990,10 @@
       mtEnsureItems().unshift(ni); activeMtItemId = ni.id;
       writeWorkspace(); renderMiniTheatreFullscreenChrome(); renderMiniTheatreStage(); showToast('Saved to Mini Theatre.');
     };
+    if ($('#mtPinStageBtn')) $('#mtPinStageBtn').onclick = function () {
+      var curMt = findMtItem(activeMtItemId);
+      if (curMt) openPinOptionsDialog(curMt, 'mt');
+    };
     if ($('#mtDelStageBtn')) $('#mtDelStageBtn').onclick = function () {
       state.mtItems = mtEnsureItems().filter(function (x) { return x.id !== activeMtItemId; });
       activeMtItemId = ''; miniTheatreContent = { kind: 'none', title: '', text: '', path: '', mimeType: '' };
@@ -12810,6 +13024,11 @@
     '</div><div class="subsec-bar-wrap">' +
       '<div class="subsec-all-pinned"><button type="button" class="subsec-chip' + (actSub === '__all__' ? ' active' : '') + '" data-mtsub="__all__">All</button></div>' +
       '<div class="subsec-bar"><button type="button" class="subsec-chip' + (actSub === '__root__' ? ' active' : '') + '" data-mtsub="__root__">Root</button>';
+    for (var bs = 0; bs < BUILTIN_SUBSECTIONS.length; bs++) {
+      var bso = BUILTIN_SUBSECTIONS[bs];
+      if (qSub && bso[1].toLowerCase().indexOf(qSub) < 0) continue;
+      subBarHtml += '<button type="button" class="subsec-chip' + (actSub === bso[0] ? ' active' : '') + '" data-mtsub="' + esc(bso[0]) + '">' + esc(bso[1]) + '</button>';
+    }
     for (var s = 0; s < subs.length; s++) {
       var subObj = subs[s];
       subBarHtml += '<button type="button" class="subsec-chip' + (actSub === subObj.id ? ' active' : '') + '" data-mtsub="' + esc(subObj.id) + '"><b>#' + (subObj.order || (s + 1)) + '</b> ' + esc(subObj.name) + '</button>';
@@ -12893,14 +13112,22 @@
     if (pan) pan.classList.toggle('hidden', !miniTheatreOpen);
     if (!miniTheatreOpen) {
       miniTheatreFullscreen = false;
+      mtTopOpen = false;
       if (pan) pan.classList.remove('fullscreen');
+      if ($('#mtTopDrawer')) $('#mtTopDrawer').classList.add('hidden');
       if (fsBot) fsBot.classList.add('hidden');
       if ($('#editorMtFsBtn')) $('#editorMtFsBtn').classList.remove('active');
       syncDockPlacement();
       return;
     }
     pan.classList.toggle('fullscreen', !!miniTheatreFullscreen);
-    if (topRep) topRep.classList.toggle('hidden', !miniTheatreFullscreen);
+    if (!miniTheatreFullscreen) mtTopOpen = false;
+    if ($('#mtTopDrawer')) $('#mtTopDrawer').classList.toggle('hidden', !miniTheatreFullscreen);
+    if ($('#mtTopHandleBtn')) {
+      $('#mtTopHandleBtn').classList.toggle('active', !!mtTopOpen);
+      $('#mtTopHandleBtn').setAttribute('aria-expanded', mtTopOpen ? 'true' : 'false');
+    }
+    if (topRep) topRep.classList.toggle('hidden', !(miniTheatreFullscreen && mtTopOpen));
     if (fsBot) fsBot.classList.toggle('hidden', !miniTheatreFullscreen);
     if (rsz) rsz.classList.toggle('hidden', !!miniTheatreFullscreen || !!miniTheatreMinimized);
     if (minBtn) minBtn.classList.toggle('active', !!miniTheatreMinimized);
@@ -13064,6 +13291,18 @@
         e.preventDefault();
         if (drw._usnSwiped) { drw._usnSwiped = false; return; }
         toggleMiniTheatreFromHandle();
+      };
+    }
+    var mtTopDrw = $('#mtTopDrawer'), mtTopHBtn = $('#mtTopHandleBtn');
+    if (mtTopDrw && mtTopHBtn) {
+      var openMtTop = function () { mtTopOpen = true; syncMiniTheatreUi(); };
+      var closeMtTop = function () { mtTopOpen = false; syncMiniTheatreUi(); };
+      wireDrawerGestures(mtTopDrw, $('#miniTheatreTopReplica'), mtTopHBtn, openMtTop, closeMtTop, 'down', false);
+      mtTopHBtn.onclick = function (e) {
+        e.preventDefault();
+        if (mtTopDrw._usnSwiped) { mtTopDrw._usnSwiped = false; return; }
+        mtTopOpen = !mtTopOpen;
+        syncMiniTheatreUi();
       };
     }
     if (setBtn) setBtn.onclick = openMiniTheatreContentPicker;
@@ -13851,6 +14090,8 @@
           id: note.id, name: note.title || 'Untitled', type: note.isDraft ? 'Draft' : (note.kind === 'article' ? 'Article' : 'Note'),
           assignedNumber: note.assignedNumber, space: note.isPrivate ? 'Private' : 'Standard',
           location: nFld ? folderPathName(nFld.id) : nSec,
+          subSectionName: subSectionLabelOf(note), pinnedLabel: pinnedPropLabel(note), locked: !!note.locked,
+          size: computeTextByteSize((note.title || '') + ' ' + (note.description || '') + ' ' + plainText(note.content || '')),
           category: note.category, tags: note.tags, createdAt: note.createdAt, updatedAt: note.updatedAt, path: nPath
         });
         return;
@@ -13943,10 +14184,13 @@
       if (act === 'open') { closeDialog(); openFolderSafely(folder); return; }
       if (act === 'props') {
         var fPath = (folder.isPrivate ? 'Private' : 'Standard') + '/' + sectionOriginName(folder.originSection || 'folders') + '/' + folderPathName(folder.id);
+        var fStats = computeFolderSizeStats(folder);
         openItemPropertiesDialog({
           id: folder.id, name: folder.name, type: folder.parentId ? 'Subfolder' : 'Folder',
           assignedNumber: folder.assignedNumber, space: folder.isPrivate ? 'Private' : 'Standard',
           location: folder.parentId ? folderPathName(folder.parentId) : 'Root',
+          subSectionName: subSectionLabelOf(folder), pinnedLabel: pinnedPropLabel(folder), locked: !!folder.locked,
+          size: fStats.bytes, details: fStats.items + ' item(s)',
           category: folder.category, tags: folder.tags, createdAt: folder.createdAt, updatedAt: folder.updatedAt, path: fPath
         });
         return;
@@ -14016,6 +14260,8 @@
         openItemPropertiesDialog({
           id: file.id, name: file.name || 'File', type: 'Folder File', assignedNumber: file.assignedNumber,
           space: file.isPrivate ? 'Private' : 'Standard', location: folderPathName(folder.id),
+          subSectionName: subSectionLabelOf(folder), pinnedLabel: pinnedPropLabel(file),
+          size: Number(file.size || computeTextByteSize(file.name || '')),
           mimeType: file.mimeType, category: file.category, tags: file.tags,
           createdAt: file.addedAt, updatedAt: file.updatedAt || file.addedAt,
           path: file.path || ((file.isPrivate ? 'Private' : 'Standard') + '/' + folderPathName(folder.id) + '/' + (file.name || 'file'))
@@ -14097,6 +14343,8 @@
         openItemPropertiesDialog({
           id: sf.id, name: sf.name || 'File', type: 'File', assignedNumber: sf.assignedNumber,
           space: sf.isPrivate ? 'Private' : 'Standard', location: sectionOriginName(origSec),
+          subSectionName: subSectionLabelOf(sf), pinnedLabel: pinnedPropLabel(sf),
+          size: Number(sf.size || computeTextByteSize(sf.name || '')),
           mimeType: sf.mimeType, category: sf.category, tags: sf.tags,
           createdAt: sf.createdAt, updatedAt: sf.updatedAt,
           path: sf.path || ((sf.isPrivate ? 'Private' : 'Standard') + '/' + sectionOriginName(origSec) + '/' + (sf.name || 'file'))
@@ -14188,7 +14436,8 @@
         openItemPropertiesDialog({
           id: asset.id || nt.id, name: asset.name || 'Attachment', type: 'Note Attachment',
           assignedNumber: nt.assignedNumber, space: nt.isPrivate ? 'Private' : 'Standard',
-          location: nt.title || 'Note', mimeType: asset.mimeType,
+          location: nt.title || 'Note', mimeType: asset.mimeType, pinnedLabel: pinnedPropLabel(nt),
+          size: Number(asset.size || computeTextByteSize(asset.name || '')),
           createdAt: nt.createdAt, updatedAt: nt.updatedAt, path: asset.path
         });
         return;
@@ -14890,7 +15139,11 @@
     currentDialogSpec = { dialogId: cfg.dialogId || null, reopen: cfg.reopen || null };
     if ($('#dialogBackBtn')) $('#dialogBackBtn').classList.toggle('hidden', modalStack.length === 0);
 
-    var card = $('#dialogCard'); if (card) card.classList.toggle('wide-modal', !!cfg.wide);
+    var card = $('#dialogCard');
+    if (card) {
+      card.classList.toggle('wide-modal', !!cfg.wide);
+      card.classList.toggle('prop-modal', cfg.modalClass === 'prop-modal');
+    }
     $('#dialogIcon').innerHTML = cfg.icon || '*';
     $('#dialogEyebrow').textContent = cfg.eyebrow || 'WORKSPACE';
     $('#dialogTitle').textContent = cfg.title || '';
@@ -14917,6 +15170,7 @@
   }
   function closeDialog() {
     if (dragCleanupFn) { try { dragCleanupFn(); } catch (e) { } dragCleanupFn = null; }
+    if ($('#dialogCard')) $('#dialogCard').classList.remove('prop-modal');
     $('#dialogScrim').classList.add('hidden');
     syncDialogBottomDrawer(null);
     if (typeof syncDockPlacement === 'function') syncDockPlacement();
@@ -15090,7 +15344,12 @@
             el.classList.contains('strip-icon-btn') || el.classList.contains('pill-btn') ||
             el.classList.contains('ed-icon-pill') || el.classList.contains('ed-act-btn') ||
             el.classList.contains('ed-hdr-icon') || el.classList.contains('count-badge') ||
-            el.classList.contains('action-hub-btn') || el.classList.contains('icon-pill'))) {
+            el.classList.contains('action-hub-btn') || el.classList.contains('icon-pill') ||
+            el.classList.contains('more-card') || el.classList.contains('lock-tab-btn') ||
+            el.classList.contains('lock-key-pill') || el.classList.contains('lock-rst-pill') ||
+            el.classList.contains('apply-chk-btn') || el.classList.contains('tax-act-btn') ||
+            el.classList.contains('mt-icon-btn') || el.classList.contains('radial-arc-btn') ||
+            el.classList.contains('radial-item') || el.classList.contains('prop-tile'))) {
           flashControl(el, 280);
           break;
         }

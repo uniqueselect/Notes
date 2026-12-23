@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.6</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.7</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -195,11 +195,6 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
               <span data-seg="articles">Articles</span>
             </button>
-            <button class="segment" data-view="pinned" type="button">
-              <b class="seg-cnt" id="segCntPinned">0</b>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>
-              <span data-seg="pinned">Pinned</span>
-            </button>
             <button class="segment" data-view="folders" type="button">
               <b class="seg-cnt" id="segCntFolders">0</b>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
@@ -209,6 +204,11 @@
               <b class="seg-cnt" id="segCntFiles">0</b>
               <svg id="navFilesSvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6.5l-7.8 7.8a2.5 2.5 0 1 0 3.5 3.5l7.8-7.8a4.5 4.5 0 1 0-6.4-6.4L5.8 11.4a6.5 6.5 0 1 0 9.2 9.2l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
               <span data-seg="files" id="navFilesLabel">Files</span>
+            </button>
+            <button class="segment" data-view="pinned" type="button">
+              <b class="seg-cnt" id="segCntPinned">0</b>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>
+              <span data-seg="pinned">Pinned</span>
             </button>
             <button class="segment" data-view="more" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.02 7.02 0 0 0-1.62-.94l-.36-2.54A.484.484 0 0 0 14 2h-4c-.25 0-.45.17-.49.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.47a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.48.48 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.25.41.49.41h4c.25 0 .45-.17.49-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
@@ -295,7 +295,12 @@
           <span class="edge-grip"></span>
         </button>
         <div class="mini-theatre-panel hidden" id="miniTheatrePanel">
-          <div class="top-edge-body hidden" id="miniTheatreTopReplica"></div>
+          <div class="top-drawer mt-fs-top-drawer hidden" id="mtTopDrawer">
+            <button class="edge-handle top-edge-handle" id="mtTopHandleBtn" type="button" aria-expanded="false" aria-label="Toggle Mini Theatre top slide panel">
+              <span class="edge-grip"></span>
+            </button>
+            <div class="top-edge-body hidden" id="miniTheatreTopReplica"></div>
+          </div>
           <div class="mini-theatre-bar" id="miniTheatreBar">
             <span class="mt-title" id="mtTitleLbl">Mini Theatre</span>
             <div class="mt-bar-btns">
