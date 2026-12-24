@@ -41,11 +41,15 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -126,14 +130,14 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (Build.VERSION.SDK_INT >= 21) return intercept(request.getUrl());
+                if (Build.VERSION.SDK_INT >= 21) return intercept(request.getUrl(), request.getRequestHeaders());
                 return null;
             }
 
             @SuppressWarnings("deprecation")
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, String url) {
-                if (Build.VERSION.SDK_INT < 21 && url != null) return intercept(Uri.parse(url));
+                if (Build.VERSION.SDK_INT < 21 && url != null) return intercept(Uri.parse(url), null);
                 return null;
             }
 
@@ -898,15 +902,96 @@ public class MainActivity extends Activity {
         });
     }
 
-    private WebResourceResponse intercept(Uri uri) {
+    private static final class BoundedRafInputStream extends InputStream {
+        private final RandomAccessFile raf;
+        private long remaining;
+
+        BoundedRafInputStream(RandomAccessFile raf, long start, long length) throws IOException {
+            this.raf = raf;
+            this.remaining = length;
+            raf.seek(start);
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0) return -1;
+            int b = raf.read();
+            if (b >= 0) remaining--;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (remaining <= 0) return -1;
+            int toRead = (int) Math.min(len, remaining);
+            int n = raf.read(b, off, toRead);
+            if (n > 0) remaining -= n;
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            raf.close();
+        }
+    }
+
+    private static WebResourceResponse serveSeekableFile(File target, String finalMime, Map<String, String> reqHeaders) throws IOException {
+        String enc = finalMime.startsWith("text/") || "application/json".equals(finalMime) ? "UTF-8" : null;
+        if (Build.VERSION.SDK_INT < 21) {
+            return new WebResourceResponse(finalMime, enc, new FileInputStream(target));
+        }
+        long total = target.length();
+        String rangeHdr = null;
+        if (reqHeaders != null) {
+            for (Map.Entry<String, String> e : reqHeaders.entrySet()) {
+                if ("range".equalsIgnoreCase(e.getKey())) { rangeHdr = e.getValue(); break; }
+            }
+        }
+        if (rangeHdr != null && rangeHdr.trim().toLowerCase().startsWith("bytes=") && total > 0) {
+            String spec = rangeHdr.trim().substring(6).split(",")[0].trim();
+            String[] parts = spec.split("-", -1);
+            long start = 0, end = total - 1;
+            try {
+                if (parts[0].isEmpty() && parts.length > 1 && !parts[1].isEmpty()) {
+                    long suffix = Long.parseLong(parts[1]);
+                    start = Math.max(0, total - suffix);
+                } else {
+                    if (!parts[0].isEmpty()) start = Long.parseLong(parts[0]);
+                    if (parts.length > 1 && !parts[1].isEmpty()) end = Math.min(total - 1, Long.parseLong(parts[1]));
+                }
+            } catch (NumberFormatException ignored) { start = 0; end = total - 1; }
+            if (start >= total || end < start) {
+                Map<String, String> hdr416 = new HashMap<>();
+                hdr416.put("Content-Range", "bytes */" + total);
+                return new WebResourceResponse("text/plain", "UTF-8", 416, "Range Not Satisfiable", hdr416, new ByteArrayInputStream(new byte[0]));
+            }
+            long contentLen = (end - start) + 1;
+            Map<String, String> hdrs = new HashMap<>();
+            hdrs.put("Accept-Ranges", "bytes");
+            hdrs.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
+            hdrs.put("Content-Length", String.valueOf(contentLen));
+            RandomAccessFile raf = new RandomAccessFile(target, "r");
+            return new WebResourceResponse(finalMime, enc, 206, "Partial Content", hdrs, new BoundedRafInputStream(raf, start, contentLen));
+        }
+        Map<String, String> okHdrs = new HashMap<>();
+        okHdrs.put("Accept-Ranges", "bytes");
+        okHdrs.put("Content-Length", String.valueOf(total));
+        return new WebResourceResponse(finalMime, enc, 200, "OK", okHdrs, new FileInputStream(target));
+    }
+
+    private WebResourceResponse intercept(Uri uri, Map<String, String> reqHeaders) {
         if (uri == null || !"https".equals(uri.getScheme()) || !ASSET_HOST.equals(uri.getHost())) return null;
         if ("/local-attachment".equals(uri.getPath())) {
             try {
                 String path = uri.getQueryParameter("path");
-                InputStream stream = bridge.attachmentStream(path);
                 String mime = uri.getQueryParameter("mime");
-                return new WebResourceResponse(mime == null || mime.isEmpty() ? "application/octet-stream" : mime,
-                        null, stream);
+                String finalMime = (mime == null || mime.isEmpty()) ? mimeType(path == null ? "" : path) : mime;
+                if (Build.VERSION.SDK_INT >= 21 && (finalMime.startsWith("video/") || finalMime.startsWith("audio/"))) {
+                    File seekable = bridge.resolveAttachmentToSeekableTemp(path);
+                    if (seekable != null && seekable.isFile()) return serveSeekableFile(seekable, finalMime, reqHeaders);
+                }
+                InputStream stream = bridge.attachmentStream(path);
+                return new WebResourceResponse(finalMime, null, stream);
             } catch (Exception error) {
                 return notFound();
             }
@@ -918,9 +1003,7 @@ public class MainActivity extends Activity {
                 if (target == null || !target.isFile()) return notFound();
                 String mime = uri.getQueryParameter("mime");
                 String finalMime = (mime == null || mime.isEmpty()) ? mimeType(target.getName()) : mime;
-                return new WebResourceResponse(finalMime,
-                        finalMime.startsWith("text/") || "application/json".equals(finalMime) ? "UTF-8" : null,
-                        new FileInputStream(target));
+                return serveSeekableFile(target, finalMime, reqHeaders);
             } catch (Exception error) {
                 return notFound();
             }
@@ -974,9 +1057,19 @@ public class MainActivity extends Activity {
         if ("gif".equals(extension)) return "image/gif";
         if ("webp".equals(extension)) return "image/webp";
         if ("mp3".equals(extension)) return "audio/mpeg";
+        if ("m4a".equals(extension) || "aac".equals(extension)) return "audio/mp4";
         if ("wav".equals(extension)) return "audio/wav";
-        if ("ogg".equals(extension)) return "audio/ogg";
-        if ("mp4".equals(extension)) return "video/mp4";
+        if ("ogg".equals(extension) || "oga".equals(extension)) return "audio/ogg";
+        if ("opus".equals(extension)) return "audio/opus";
+        if ("flac".equals(extension)) return "audio/flac";
+        if ("mp4".equals(extension) || "m4v".equals(extension)) return "video/mp4";
+        if ("webm".equals(extension)) return "video/webm";
+        if ("mkv".equals(extension)) return "video/x-matroska";
+        if ("3gp".equals(extension)) return "video/3gpp";
+        if ("mov".equals(extension)) return "video/quicktime";
+        if ("avi".equals(extension)) return "video/x-msvideo";
+        if ("pdf".equals(extension)) return "application/pdf";
+        if ("txt".equals(extension) || "md".equals(extension) || "csv".equals(extension) || "log".equals(extension)) return "text/plain";
         if ("woff2".equals(extension)) return "font/woff2";
         if ("woff".equals(extension)) return "font/woff";
         if ("ttf".equals(extension)) return "font/ttf";

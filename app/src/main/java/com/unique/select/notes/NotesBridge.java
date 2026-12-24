@@ -42,6 +42,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,6 +52,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 /** JavaScript-to-Android bridge for AES-256 Private Gate, per-section locks, notifications, PDF/MD & ZIP/7z export. */
@@ -175,7 +177,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.8")
+                    .put("versionName", "3.0.9")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1260,6 +1262,32 @@ public final class NotesBridge {
     InputStream attachmentStream(String path) throws Exception { return WebAttachmentStorage.openPlainStream(activity, safeAttachmentPath(path)); }
     byte[] attachmentBytes(String path) throws Exception { return WebAttachmentStorage.readPlainBytes(activity, safeAttachmentPath(path)); }
     String safeAttachmentPathPublic(String path) throws Exception { return safeAttachmentPath(path); }
+
+    File resolveAttachmentToSeekableTemp(String path) {
+        try {
+            String safe = safeAttachmentPath(path);
+            File src = new File(safe);
+            if (!src.isFile()) return null;
+            File cacheDir = new File(activity.getCacheDir(), "media_cache");
+            if (!cacheDir.exists()) cacheDir.mkdirs();
+            String key = safe + "|" + src.length() + "|" + src.lastModified();
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] dig = md.digest(key.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 12; i++) sb.append(String.format("%02x", dig[i] & 0xff));
+            File out = new File(cacheDir, sb.toString() + ".bin");
+            if (out.isFile() && out.length() > 0) return out;
+            try (InputStream in = WebAttachmentStorage.openPlainStream(activity, safe);
+                 FileOutputStream fos = new FileOutputStream(out)) {
+                byte[] buf = new byte[32 * 1024];
+                int n;
+                while ((n = in.read(buf)) >= 0) if (n > 0) fos.write(buf, 0, n);
+            }
+            return out;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
 
     private String safeAttachmentPath(String path) throws Exception {
         if (path == null || path.trim().isEmpty()) throw new IllegalArgumentException("Attachment path is missing.");
@@ -2694,6 +2722,120 @@ public final class NotesBridge {
                 }
             }
         });
+    }
+
+    @JavascriptInterface
+    public String listArchiveEntries(final String sourceType, final String sourcePath, final String archiveName, final String password) {
+        File tmpRef = null;
+        try {
+            StringBuilder nmBuf = new StringBuilder();
+            File srcFile = resolveSourceArchiveToTemp(sourceType, sourcePath, nmBuf);
+            if (!"device".equals(sourceType)) tmpRef = srcFile;
+            String useName = blank(archiveName, nmBuf.toString());
+            String lower = blank(useName, srcFile.getName()).toLowerCase();
+            char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
+            JSONArray arr = new JSONArray();
+            if (lower.endsWith(".7z")) {
+                try (SevenZFile archive = (pw == null) ? new SevenZFile(srcFile) : new SevenZFile(srcFile, pw)) {
+                    SevenZArchiveEntry e;
+                    while ((e = archive.getNextEntry()) != null) {
+                        if (e.isDirectory()) continue;
+                        String rel = normalizeArchiveRelPath(e.getName());
+                        if (rel.isEmpty()) continue;
+                        String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                        arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
+                                .put("size", Math.max(0L, e.getSize())).put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                    }
+                }
+            } else if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".tar")) {
+                boolean gz = lower.endsWith(".gz") || lower.endsWith(".tgz");
+                try (InputStream fis = new BufferedInputStream(new FileInputStream(srcFile));
+                     InputStream uncomp = gz ? new GZIPInputStream(fis) : fis;
+                     TarArchiveInputStream tis = new TarArchiveInputStream(uncomp)) {
+                    TarArchiveEntry e;
+                    while ((e = tis.getNextTarEntry()) != null) {
+                        if (e.isDirectory()) continue;
+                        String rel = normalizeArchiveRelPath(e.getName());
+                        if (rel.isEmpty()) continue;
+                        String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                        arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
+                                .put("size", Math.max(0L, e.getSize())).put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                    }
+                }
+            } else if (lower.endsWith(".gz")) {
+                String stripped = useName.replaceAll("(?i)\\.gz$", "");
+                if (stripped.isEmpty()) stripped = "extracted.bin";
+                arr.put(new JSONObject().put("relPath", stripped).put("name", stripped)
+                        .put("size", srcFile.length()).put("isDir", false).put("mimeType", guessMimeFromName(stripped)));
+            } else if (pw == null) {
+                try (ZipFile zf = new ZipFile(srcFile)) {
+                    Enumeration<? extends ZipEntry> en = zf.entries();
+                    while (en.hasMoreElements()) {
+                        ZipEntry ze = en.nextElement();
+                        if (ze.isDirectory()) continue;
+                        String rel = normalizeArchiveRelPath(ze.getName());
+                        if (rel.isEmpty()) continue;
+                        String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                        arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
+                                .put("size", Math.max(0L, ze.getSize())).put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                    }
+                }
+            } else {
+                Map<String, byte[]> entries = ArchiveExporter.extractZipEntries(srcFile, pw);
+                for (Map.Entry<String, byte[]> e : entries.entrySet()) {
+                    String rel = normalizeArchiveRelPath(e.getKey());
+                    if (rel.isEmpty()) continue;
+                    String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                    arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
+                            .put("size", e.getValue().length).put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                }
+            }
+            return new JSONObject().put("ok", true).put("archiveName", useName).put("count", arr.length()).put("entries", arr).toString();
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? "Could not read archive." : e.getMessage();
+            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted");
+            try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
+            catch (Exception ignored) { return errorJson(e); }
+        } finally {
+            if (tmpRef != null) tmpRef.delete();
+        }
+    }
+
+    @JavascriptInterface
+    public String extractArchiveEntryForView(final String sourceType, final String sourcePath, final String archiveName, final String entryRelPath, final String password) {
+        File tmpRef = null;
+        try {
+            String targetRel = normalizeArchiveRelPath(entryRelPath);
+            if (targetRel.isEmpty()) throw new IllegalArgumentException("Entry path missing.");
+            StringBuilder nmBuf = new StringBuilder();
+            File srcFile = resolveSourceArchiveToTemp(sourceType, sourcePath, nmBuf);
+            if (!"device".equals(sourceType)) tmpRef = srcFile;
+            String useName = blank(archiveName, nmBuf.toString());
+            char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
+            Map<String, byte[]> map = readArchiveMap(srcFile, useName, pw);
+            byte[] hit = null;
+            for (Map.Entry<String, byte[]> e : map.entrySet()) {
+                if (targetRel.equals(normalizeArchiveRelPath(e.getKey()))) { hit = e.getValue(); break; }
+            }
+            if (hit == null) throw new IllegalArgumentException("Entry not found inside archive.");
+            String baseName = targetRel.contains("/") ? targetRel.substring(targetRel.lastIndexOf('/') + 1) : targetRel;
+            String mime = guessMimeFromName(baseName);
+            String stored = WebAttachmentStorage.saveBytes(activity, hit, "extracted-file");
+            boolean isText = mime.startsWith("text/") || mime.contains("json") || mime.contains("xml") || mime.contains("javascript") || baseName.toLowerCase().matches(".*\\.(txt|md|log|csv|json|xml|html?|css|js|ts|py|java|c|cpp|h|sh|ya?ml|ini|conf|sql)$");
+            String textVal = "";
+            if (isText && hit.length <= 512 * 1024) {
+                textVal = new String(hit, StandardCharsets.UTF_8);
+            }
+            return new JSONObject().put("ok", true).put("path", stored).put("name", baseName)
+                    .put("mimeType", mime).put("size", hit.length).put("isText", isText).put("text", textVal).toString();
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? "Could not open archive entry." : e.getMessage();
+            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted");
+            try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
+            catch (Exception ignored) { return errorJson(e); }
+        } finally {
+            if (tmpRef != null) tmpRef.delete();
+        }
     }
 
     private static String blank(String value, String fallback) { return value == null || value.trim().isEmpty() ? fallback : value; }

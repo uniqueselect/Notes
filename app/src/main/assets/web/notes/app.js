@@ -112,8 +112,67 @@
       if (typeof mem.__top === 'number' && mem.__top > 0) root.scrollTop = mem.__top;
     }
     applyOnce();
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyOnce);
-    setTimeout(applyOnce, 0);
+    restoreHScroll(root, mem);
+  }
+
+  function wireTopPanelSearchFocus(root) {
+    if (!root) return;
+    var blurTimer = null;
+    function setSearchFocus(inp, on) {
+      clearTimeout(blurTimer);
+      var host = inp ? (inp.closest ? inp.closest('.top-search-section, .sec-tax-stack, .sec-tax-box') : null) : null;
+      var box = inp ? (inp.closest ? inp.closest('.top-search-section, .sec-tax-box') : null) : null;
+      var stacks = $$('.sec-tax-stack', root), boxes = $$('.top-search-section, .sec-tax-box', root);
+      for (var i = 0; i < stacks.length; i++) stacks[i].classList.remove('top-search-host', 'has-active-search');
+      for (var j = 0; j < boxes.length; j++) boxes[j].classList.remove('top-search-host', 'top-search-active');
+      if (!on || !inp || !box) {
+        root.classList.remove('top-focus-searching');
+        return;
+      }
+      root.classList.add('top-focus-searching');
+      box.classList.add('top-search-active');
+      if (host && host !== box) {
+        host.classList.add('top-search-host', 'has-active-search');
+      } else {
+        box.classList.add('top-search-host');
+      }
+    }
+    setSearchFocus(null, false);
+    var inputs = $$('#subsecQuickSearch, #secCatSearchInp, #secTagSearchInp, #fileExtSearchInp, #mtSubQInp, #mtCatSearchInp, #mtTagSearchInp', root);
+    for (var k = 0; k < inputs.length; k++) {
+      (function (inp) {
+        var box = inp.closest ? inp.closest('.top-search-section, .sec-tax-box') : null;
+        if (box && !box.querySelector('.top-search-done-pill')) {
+          var row = inp.parentNode;
+          if (row) {
+            var dBtn = document.createElement('button');
+            dBtn.type = 'button';
+            dBtn.className = 'top-search-done-pill';
+            dBtn.textContent = 'Done';
+            dBtn.onclick = function (e) {
+              e.stopPropagation();
+              setSearchFocus(null, false);
+              if (inp.blur) inp.blur();
+            };
+            row.appendChild(dBtn);
+          }
+        }
+        inp.addEventListener('focus', function () { setSearchFocus(inp, true); });
+        inp.addEventListener('blur', function () {
+          clearTimeout(blurTimer);
+          blurTimer = setTimeout(function () {
+            if (!String(inp.value || '').trim()) setSearchFocus(null, false);
+          }, 160);
+        });
+        if (document.activeElement === inp || String(inp.value || '').trim()) {
+          if (document.activeElement === inp) setSearchFocus(inp, true);
+        }
+      })(inputs[k]);
+    }
+    var sels = $$('#subsecQuickSel, #secCatSel, #secTagSel, #mtSubQSel, #mtCatSel, #mtTagSel', root);
+    for (var s = 0; s < sels.length; s++) {
+      sels[s].addEventListener('change', function () { setSearchFocus(null, false); });
+    }
   }
   var SVG_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
   var SVG_CLIPBOARD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1s-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 16H5V5h2v3h10V5h2v14z"/></svg>';
@@ -2168,12 +2227,33 @@
     return opts;
   }
 
+  function restoreHScroll(root, mem) {
+    if (!root || !mem) return;
+    function applyOnce() {
+      var bars = $$('[data-hscroll]', root);
+      for (var i = 0; i < bars.length; i++) {
+        var el = bars[i], k = el.getAttribute('data-hscroll');
+        if (k && typeof mem[k] === 'number' && mem[k] > 0) el.scrollLeft = mem[k];
+        if (!el._usnHScrollHooked) {
+          el._usnHScrollHooked = true;
+          (function (node, key) {
+            node.addEventListener('scroll', function () { mem[key] = node.scrollLeft || 0; });
+          })(el, k);
+        }
+      }
+      if (typeof mem.__top === 'number' && mem.__top > 0) root.scrollTop = mem.__top;
+    }
+    applyOnce();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyOnce);
+    setTimeout(applyOnce, 0);
+  }
+
   function renderSubsectionBar(secKey, priv) {
     if (!secKey) return '';
     if (folderId && secKey.indexOf('folder:') !== 0) return '';
     var subs = getSubsectionsFor(secKey, priv), act = getActiveSubFilter(secKey);
     var ql = String(activeSubSecSearch || '').trim().toLowerCase();
-    var html = '<div class="subsec-quick-row">' +
+    var html = '<div class="top-search-section" data-top-sec="subsec"><div class="subsec-quick-row">' +
       '<input class="dialog-input" id="subsecQuickSearch" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
       '<select class="tax-select" id="subsecQuickSel" aria-label="Subsection">' + buildSubsecQuickOptionsHtml(secKey, priv, act, ql) + '</select>' +
     '</div>';
@@ -2197,7 +2277,7 @@
     html += '</div><div class="subsec-fixed-btns">' +
       '<button type="button" class="subsec-chip add-chip" id="btnAddSubsec" title="Add Subsection" aria-label="Add Subsection">+</button>' +
       '<button type="button" class="subsec-chip reorder-chip' + (activeDialogTriggerId === 'btnReorderSubsec' ? ' active' : '') + '" id="btnReorderSubsec" title="Reorder Subsections">&#8645;</button>' +
-    '</div></div>';
+    '</div></div></div>';
     return html;
   }
 
@@ -3881,6 +3961,7 @@
     snapshotHScroll(tb, topPanelScrollMem);
     tb.innerHTML = html || '';
     restoreHScroll(tb, topPanelScrollMem);
+    wireTopPanelSearchFocus(tb);
   }
 
   function wireDrawerGestures(el, bodyEl, handleBtn, onOpen, onClose, openDir, allowOpenOnly) {
@@ -5813,7 +5894,6 @@
       fileExtQuery = '';
       universalSearch = false;
       folderId = null;
-      clearSelection();
       fmLoadVolumes();
       if (!fmCurrentPath || (fmPrivateRoot && fmCurrentPath.indexOf(fmPrivateRoot) === 0)) {
         fmCurrentPath = (fmVolumes[0] && fmVolumes[0].path) || '';
@@ -5837,7 +5917,6 @@
       fmMode = 'off';
       view = 'files';
       folderId = null;
-      clearSelection();
       render();
       showToast('Returned to Files');
     }
@@ -6012,6 +6091,131 @@
     renderPicker();
   }
 
+  function openArchiveViewerDialog(arcSpec, optPassword) {
+    if (!arcSpec || !arcSpec.path) return;
+    if (!hasNative() || !window.NativeNotes.listArchiveEntries) {
+      showToast('Native archive viewer unavailable.');
+      return;
+    }
+    var srcType = arcSpec.sourceType || 'attachment', srcPath = arcSpec.path, arcName = arcSpec.name || 'Archive', pw = optPassword || '';
+    var res = {};
+    try { res = JSON.parse(window.NativeNotes.listArchiveEntries(srcType, srcPath, arcName, pw) || '{}'); } catch (e) { res = { ok: false, error: 'Failed to inspect archive.' }; }
+    if (!res.ok) {
+      if (res.needPassword) {
+        showDialog({
+          icon: '&#128274;', eyebrow: 'ENCRYPTED ARCHIVE', title: arcName,
+          body: '<input class="dialog-input" id="arcViewPwInp" type="password" placeholder="Enter archive password" autocomplete="off">',
+          actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Unlock & View', primary: true, onClick: function () {
+            var p = ($('#arcViewPwInp') && $('#arcViewPwInp').value) || '';
+            closeDialog(); openArchiveViewerDialog(arcSpec, p);
+          } }]
+        });
+        return;
+      }
+      showToast(res.error || 'Could not read archive.');
+      return;
+    }
+    var entries = Array.isArray(res.entries) ? res.entries : [];
+    var qVal = '';
+    function renderRowsHtml(q) {
+      var ql = String(q || '').trim().toLowerCase(), h = '';
+      for (var i = 0; i < entries.length; i++) {
+        var en = entries[i], rel = en.relPath || en.name || '';
+        if (ql && rel.toLowerCase().indexOf(ql) < 0) continue;
+        h += '<div class="swap-row" data-arc-idx="' + i + '" style="cursor:pointer">' +
+          '<div class="swap-row-main"><span class="swap-rank">' + (i + 1) + '</span>' +
+          '<div><div class="swap-title">' + renderSafeTitleHtml(en.name || rel, 46) + '</div>' +
+          '<div class="dialog-copy" style="margin:0">' + esc(rel + ' · ' + fmFormatBytes(en.size || 0)) + '</div></div></div>' +
+          '<button type="button" class="tax-act-btn" data-arc-idx="' + i + '">View</button></div>';
+      }
+      return h || '<p class="dialog-copy">No matching entries in archive.</p>';
+    }
+    var body =
+      '<div class="sec-tax-box" style="margin-bottom:6px">' +
+        '<div class="sec-tax-head"><span class="sec-tax-title">Archive Contents <span class="sec-tax-cnt">(' + entries.length + ')</span></span>' +
+        '<div style="display:flex;gap:5px"><button type="button" class="tax-act-btn" id="arcToMtBtn">&#9654; Mini Theatre</button><button type="button" class="tax-act-btn" id="arcExtAllBtn">Extract Here</button></div></div>' +
+        '<input class="dialog-input" id="arcViewerSearch" style="margin-bottom:0" placeholder="Search files inside archive..." autocomplete="off">' +
+      '</div>' +
+      '<div class="trash-folder-list" id="arcViewerList" style="max-height:46vh">' + renderRowsHtml('') + '</div>';
+    showDialog({
+      dialogId: 'arc-view:' + srcPath,
+      reopen: function () { openArchiveViewerDialog(arcSpec, pw); },
+      icon: '&#128230;', eyebrow: 'ARCHIVE VIEWER', title: arcName, wide: true, body: body,
+      actions: [{ label: 'Close', onClick: closeDialog }]
+    });
+    function bindEntryClicks() {
+      var rows = $$('[data-arc-idx]', $('#arcViewerList'));
+      for (var r = 0; r < rows.length; r++) rows[r].onclick = function (ev) {
+        if (ev && ev.target && ev.target.closest && ev.target.closest('[data-copy-title]')) return;
+        var idx = parseInt(this.getAttribute('data-arc-idx'), 10), ent = entries[idx];
+        if (!ent || !window.NativeNotes.extractArchiveEntryForView) return;
+        var exRes = {};
+        try { exRes = JSON.parse(window.NativeNotes.extractArchiveEntryForView(srcType, srcPath, arcName, ent.relPath || ent.name, pw) || '{}'); } catch (e2) { exRes = { ok: false }; }
+        if (!exRes.ok || !exRes.path) { showToast(exRes.error || 'Could not open entry.'); return; }
+        var eMime = exRes.mimeType || inferMimeFromName(exRes.name || ent.name || ''), u = attachmentUrl({ path: exRes.path, mimeType: eMime });
+        var pvBody = '<p class="dialog-copy">' + esc(ent.relPath + ' · ' + fmFormatBytes(exRes.size || ent.size || 0)) + '</p>';
+        if (exRes.isText) {
+          pvBody += '<pre class="prop-tile full" style="max-height:46vh;overflow:auto;white-space:pre-wrap;font-size:11px;margin:0">' + esc(exRes.text || '(Empty file)') + '</pre>';
+        } else if (eMime.indexOf('image/') === 0) {
+          pvBody += '<div style="text-align:center"><img src="' + esc(u) + '" style="max-width:100%;max-height:44vh;border-radius:10px"></div>';
+        } else if (eMime.indexOf('video/') === 0) {
+          pvBody += '<video controls playsinline src="' + esc(u) + '" style="width:100%;max-height:44vh;border-radius:10px"></video>';
+        } else if (eMime.indexOf('audio/') === 0) {
+          pvBody += '<audio controls src="' + esc(u) + '" style="width:100%"></audio>';
+        } else {
+          pvBody += '<p class="dialog-copy">Extracted preview ready. Tap <b>Mini Theatre</b> or <b>Save / Open</b>.</p>';
+        }
+        showDialog({
+          dialogId: 'arc-entry:' + ent.relPath,
+          icon: '&#128196;', eyebrow: esc(arcName), title: exRes.name || ent.name || 'Entry', wide: true, body: pvBody,
+          actions: [
+            { label: 'Mini Theatre', onClick: function () {
+              var mk = eMime.indexOf('image/') === 0 ? 'image' : (eMime.indexOf('video/') === 0 ? 'video' : (eMime.indexOf('audio/') === 0 ? 'audio' : (fileTypeGroup({ name: exRes.name, mimeType: eMime }) === 'archives' ? 'archive' : 'file')));
+              launchMiniTheatreWithObj({ kind: mk, title: exRes.name || ent.name, text: exRes.text || '', path: exRes.path, sourceType: 'attachment', mimeType: eMime }, 'arc:' + arcName + ':' + ent.relPath);
+            } },
+            { label: 'Open App', onClick: function () { openExternalWithExactName({ path: exRes.path, name: exRes.name || ent.name, mimeType: eMime }); } },
+            { label: 'Close', primary: true, onClick: goDialogBack }
+          ]
+        });
+      };
+    }
+    bindEntryClicks();
+    if ($('#arcViewerSearch')) $('#arcViewerSearch').oninput = function () {
+      qVal = this.value || '';
+      if ($('#arcViewerList')) { $('#arcViewerList').innerHTML = renderRowsHtml(qVal); bindEntryClicks(); }
+    };
+    if ($('#arcToMtBtn')) $('#arcToMtBtn').onclick = function () {
+      launchMiniTheatreWithObj({ kind: 'archive', title: arcName, text: '', path: srcPath, sourceType: srcType, password: pw, mimeType: arcSpec.mimeType || 'application/zip' }, (srcType === 'device' ? 'fm:' : 'arc:') + srcPath);
+      showToast('Archive loaded in Mini Theatre.');
+    };
+    if ($('#arcExtAllBtn')) $('#arcExtAllBtn').onclick = function () {
+      closeDialog();
+      extractArchivesAt([{ sourceType: srcType, path: srcPath, name: arcName }], captureCurrentLocationContext(), pw);
+    };
+  }
+
+  function ensureActiveEditorNoteFallback() {
+    if (editorNote) return editorNote;
+    var priv = isPrivateActive();
+    for (var i = 0; i < state.notes.length; i++) if (!state.notes[i].trashedAt && !!state.notes[i].isPrivate === priv) return state.notes[i];
+    return null;
+  }
+
+  function launchMiniTheatreWithObj(mtObj, keyHint) {
+    if (!mtObj) return;
+    upsertMtRecord(mtObj, keyHint || '');
+    miniTheatreContent = mtObj;
+    miniTheatreOpen = true;
+    miniTheatreMinimized = false;
+    closeDialog();
+    if (!($('#editorScrim') && !$('#editorScrim').classList.contains('hidden'))) {
+      openEditor(ensureActiveEditorNoteFallback(), null);
+    }
+    miniTheatreOpen = true;
+    miniTheatreMinimized = false;
+    syncMiniTheatreUi();
+  }
+
   function openDeviceEntryActions(entry) {
     if (!entry) return;
     var priv = false, m = getFmOverlay(entry.path, priv);
@@ -6020,8 +6224,9 @@
       (entry.isDir ? ['open_dir', SVG_FOLDER, 'Open Folder', ''] : null),
       (isTxt ? ['open_np', SVG_NOTE, 'In Notepad', ''] : null),
       (!entry.isDir ? ['preview', SVG_COVER, 'Preview', ''] : null),
+      (!entry.isDir && fileTypeGroup(entry) === 'archives' ? ['view_arc', SVG_ARCHIVE, 'View Archive', ''] : null),
       (!entry.isDir ? ['open_ext', SVG_UPLOAD, 'Other App', ''] : null),
-      (!entry.isDir ? ['to_mt', SVG_PLAY, 'Mini Theatre', ''] : null),
+      ['to_mt', SVG_PLAY, 'Mini Theatre', ''],
       ['pinopt', SVG_PIN, (m.pinned || m.pinnedSub) ? 'Pin (ON)' : 'Pin Options', (m.pinned || m.pinnedSub) ? 'active-opt' : ''],
       ['assign', SVG_EDIT_SM, 'Assign # (' + (m.assignedNumber || '-') + ')', ''],
       ['subsec', SVG_CAT, 'Subsection', m.subSectionId ? 'active-opt' : ''],
@@ -6051,6 +6256,7 @@
       if (act === 'open_dir') { closeDialog(); fmCurrentPath = entry.path; render(); return; }
       if (act === 'open_np') { closeDialog(); openDeviceFileInNotepad(entry); return; }
       if (act === 'preview') { closeDialog(); openDeviceFilePreview(entry); return; }
+      if (act === 'view_arc') { closeDialog(); openArchiveViewerDialog({ sourceType: 'device', path: entry.path, name: entry.name, mimeType: entry.mimeType }); return; }
       if (act === 'open_ext') {
         closeDialog();
         if (hasNative() && window.NativeNotes.openDeviceFileExternal) {
@@ -6070,10 +6276,22 @@
         return;
       }
       if (act === 'to_mt') {
-        var mL = (entry.mimeType || '').toLowerCase();
-        var knd = mL.indexOf('image/') === 0 ? 'image' : (mL.indexOf('video/') === 0 ? 'video' : (mL.indexOf('audio/') === 0 ? 'audio' : 'file'));
-        miniTheatreContent = { kind: knd, title: entry.name, text: entry.path, path: deviceFileUrl(entry.path, entry.mimeType), mimeType: entry.mimeType };
-        miniTheatreOpen = true; closeDialog(); syncMiniTheatreUi(); showToast('Loaded "' + entry.name + '" into Mini Theatre.'); return;
+        var mtObj;
+        if (entry.isDir) {
+          mtObj = { kind: 'folder', title: entry.name, text: entry.path, fmPath: entry.path, fmRoot: entry.path, sourceType: 'device', path: entry.path, mimeType: '' };
+        } else if (fileTypeGroup(entry) === 'archives') {
+          mtObj = { kind: 'archive', title: entry.name, text: '', path: entry.path, sourceType: 'device', mimeType: entry.mimeType || 'application/zip' };
+        } else {
+          var mL = (entry.mimeType || '').toLowerCase();
+          var knd = mL.indexOf('image/') === 0 ? 'image' : (mL.indexOf('video/') === 0 ? 'video' : (mL.indexOf('audio/') === 0 ? 'audio' : 'file'));
+          var tx = '';
+          if (knd === 'file' && isTextBasedFile(entry) && hasNative() && window.NativeNotes.readDeviceTextFile) {
+            try { var rd0 = JSON.parse(window.NativeNotes.readDeviceTextFile(entry.path) || '{}'); if (rd0.ok) tx = rd0.text || ''; } catch (e0) { }
+          }
+          mtObj = { kind: knd, title: entry.name, text: tx || entry.path, path: entry.path, sourceType: 'device', mimeType: entry.mimeType || inferMimeFromName(entry.name) };
+        }
+        launchMiniTheatreWithObj(mtObj, 'fm:' + entry.path);
+        showToast('Loaded "' + entry.name + '" into Mini Theatre.'); return;
       }
       if (act === 'export') {
         closeDialog();
@@ -6344,13 +6562,13 @@
       fmCurrentPath = this.getAttribute('data-fm-vol');
       filter = 'all'; fileTypeTab = 'all'; fileExtFilter = 'all'; fileExtQuery = '';
       activeSubSections.filemanager = '__all__';
-      clearSelection(); render();
+      render();
     };
     if ($('#fmUpDirBtn')) $('#fmUpDirBtn').onclick = function () {
       var idx = fmCurrentPath.lastIndexOf('/');
       if (idx > 0) fmCurrentPath = fmCurrentPath.slice(0, idx);
       if (activeRoot && fmCurrentPath.length < activeRoot.length) fmCurrentPath = activeRoot;
-      clearSelection(); render();
+      render();
     };
 
     // 4. Organized by Format & Sub-Format Grid (Full Files Section Parity)
@@ -6560,9 +6778,9 @@
       ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.8']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.9']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.8</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.9</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -6769,7 +6987,7 @@
     var finish = function () {
       wholePrivate = false; resetAllSectionPrivate();
       if (targetView) view = targetView;
-      folderId = null; clearSelection(); render(); showToast('Returned to Standard Space');
+      folderId = null; render(); showToast('Returned to Standard Space');
     };
     if (lockConfig.sectionLocks && lockConfig.sectionLocks.std_whole && !sessionUnlocked.std_whole) {
       promptUnlock('std_whole', 'Standard Space Locked', 'Verify to enter Standard Space.', true, finish);
@@ -6783,7 +7001,7 @@
       : 'whole';
     enterPrivateScope(lockKey, 'Private Space', function () {
       wholePrivate = true; if (targetView) view = targetView;
-      folderId = null; clearSelection(); render(); showToast('Private Space active');
+      folderId = null; render(); showToast('Private Space active');
     });
   }
 
@@ -6796,7 +7014,7 @@
         if (secKey === 'categories' || secKey === 'tags') view = secKey;
         else if (view === 'folders') folderFilter = secKey;
         else filter = secKey;
-        clearSelection(); render(); showToast('Standard ' + secKey);
+        render(); showToast('Standard ' + secKey);
       });
       return;
     }
@@ -6805,7 +7023,7 @@
       if (secKey === 'categories' || secKey === 'tags') view = secKey;
       else if (view === 'folders') folderFilter = secKey;
       else filter = secKey;
-      clearSelection(); render(); showToast('Private ' + secKey + ' active');
+      render(); showToast('Private ' + secKey + ' active');
     });
   }
 
@@ -7072,21 +7290,36 @@
   }
 
   // ---- Selection, Quick/Bulk Actions & Dual-Space Folder Modal (Std + Priv Dropdowns w/ # Numbers & ✓ Checkmarks) ----
+  var fmSelSnapMap = {};
   function selectedCount() { var c = 0; for (var k in selectedKeys) if (selectedKeys.hasOwnProperty(k) && selectedKeys[k]) c++; return c; }
   var cardHoldTimer = null, cardHoldResetT = null, cardHoldFired = false;
-  function clearSelection() { selectedKeys = {}; selectionOrder = []; selectMode = false; cardHoldFired = false; clearTimeout(cardHoldResetT); }
+  function clearSelection() { selectedKeys = {}; selectionOrder = []; fmSelSnapMap = {}; selectMode = false; cardHoldFired = false; clearTimeout(cardHoldResetT); }
+  function captureFmSnap(path) {
+    for (var i = 0; i < fmEntries.length; i++) if (fmEntries[i].path === path) {
+      var e = fmEntries[i];
+      fmSelSnapMap[path] = { path: e.path, name: e.name, isDir: !!e.isDir, size: e.size || 0, mimeType: e.mimeType || inferMimeFromName(e.name || ''), ext: e.ext || '', dir: fmCurrentPath || path.slice(0, Math.max(0, path.lastIndexOf('/'))) };
+      return fmSelSnapMap[path];
+    }
+    return fmSelSnapMap[path] || { path: path, name: path.split('/').pop(), isDir: false, size: 0, mimeType: inferMimeFromName(path), dir: path.slice(0, Math.max(0, path.lastIndexOf('/'))) };
+  }
   function toggleKeySelected(key) {
     if (selectedKeys[key]) {
       delete selectedKeys[key];
       selectionOrder = selectionOrder.filter(function (x) { return x !== key; });
+      if (key.indexOf('fm:') === 0) delete fmSelSnapMap[key.slice(3)];
     } else {
       selectedKeys[key] = true;
       if (selectionOrder.indexOf(key) < 0) selectionOrder.push(key);
+      if (key.indexOf('fm:') === 0) captureFmSnap(key.slice(3));
     }
     render();
   }
 
   function resolveKeyObject(key) {
+    if (key.indexOf('fm:') === 0) {
+      var p = key.slice(3);
+      return { kind: 'fm', item: captureFmSnap(p), folder: null };
+    }
     var parts = key.split(':');
     if (parts[0] === 'note') { for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === parts[1]) return { kind: 'note', item: state.notes[i], folder: null }; }
     else if (parts[0] === 'folder') { var fl = currentFolder(parts[1]); if (fl) return { kind: 'folder', item: fl, folder: fl }; }
@@ -7127,6 +7360,7 @@
       } else {
         selectedKeys[keys[b]] = true;
         if (selectionOrder.indexOf(keys[b]) < 0) selectionOrder.push(keys[b]);
+        if (keys[b].indexOf('fm:') === 0) captureFmSnap(keys[b].slice(3));
       }
     }
     render();
@@ -7134,7 +7368,7 @@
   }
 
   function gatherSelectedItems() {
-    var notes = [], folders = [], files = [], sfiles = [], ordered = [], seen = {};
+    var notes = [], folders = [], files = [], sfiles = [], fmItems = [], ordered = [], seen = {};
     function collect(k) {
       if (!selectedKeys[k] || seen[k]) return;
       seen[k] = true;
@@ -7144,10 +7378,11 @@
       else if (resolved.kind === 'folder') folders.push(resolved.item);
       else if (resolved.kind === 'file') files.push({ folder: resolved.folder, file: resolved.item });
       else if (resolved.kind === 'sfile') sfiles.push(resolved.item);
+      else if (resolved.kind === 'fm') fmItems.push(resolved.item);
     }
     for (var o = 0; o < selectionOrder.length; o++) collect(selectionOrder[o]);
     for (var k in selectedKeys) if (selectedKeys.hasOwnProperty(k) && selectedKeys[k]) collect(k);
-    return { notes: notes, folders: folders, files: files, sfiles: sfiles, ordered: ordered };
+    return { notes: notes, folders: folders, files: files, sfiles: sfiles, fmItems: fmItems, ordered: ordered };
   }
 
   function activeRealSubId(secKey) {
@@ -7213,14 +7448,13 @@
     var secKeys = getCurrentSectionKeys();
     var btns = [
       ['switchspace', SVG_SPACE, priv ? 'To Standard Space' : 'To Private Space', 'full-span'],
-      ['merge', SVG_REORDER, 'Merge Items', ''],
       ['expsec', SVG_EXP, 'Export Section', ''],
       ['exptxt', SVG_FILE, 'Counts (.txt)', ''],
       ['expzip', SVG_EXP, 'Export All', ''],
       (secKeys.length > 1 ? ['reorder', SVG_REORDER, 'Reorder', ''] : null),
       ['delmenu', SVG_DEL, 'Delete Items', 'danger' + (secKeys.length > 1 ? '' : ' full-span')]
     ];
-    var html = '<p class="dialog-copy">Long-press cards across ANY sections to build a cross-section selection, then Merge or Export. Current: <b>' + esc(sectionDisplayName()) + '</b></p><div class="action-hub-grid">';
+    var html = '<p class="dialog-copy">Long-press cards across ANY sections to build a cross-section selection for Copy, Move, Merge, or Export. Current: <b>' + esc(sectionDisplayName()) + '</b></p><div class="action-hub-grid">';
     for (var i = 0; i < btns.length; i++) if (btns[i]) html += '<button class="action-hub-btn ' + btns[i][3] + '" data-qa="' + btns[i][0] + '">' + btns[i][1] + '<span>' + btns[i][2] + '</span></button>';
     html += '</div>';
     showDialog({
@@ -7233,7 +7467,6 @@
     for (var j = 0; j < els.length; j++) els[j].onclick = function () {
       var a = this.getAttribute('data-qa');
       if (a === 'switchspace') { closeDialog(); toggleWholePrivate(); return; }
-      if (a === 'merge') { openMergeDialog(null); return; }
       if (a === 'expsec') { openExportArchiveDialog(false, currentExportScopeFromView()); return; }
       if (a === 'exptxt') { openExportTxtDialog(false); return; }
       if (a === 'expzip') { openExportArchiveDialog(false, 'all'); return; }
@@ -7721,211 +7954,328 @@
     };
   }
 
-  function openMergeDialog(preSel) {
-    var sel = preSel || gatherSelectedItems();
-    var mNotes = [], mFolders = [];
-    if (sel.ordered && sel.ordered.length) {
-      for (var o = 0; o < sel.ordered.length; o++) {
-        if (sel.ordered[o].kind === 'note') mNotes.push(sel.ordered[o].item);
-        else if (sel.ordered[o].kind === 'folder') mFolders.push(sel.ordered[o].item);
-      }
-    } else {
-      mNotes = (sel.notes || []).slice();
-      mFolders = (sel.folders || []).slice();
+  function resolveMergeItemsList(ordered) {
+    var out = [];
+    for (var i = 0; i < (ordered || []).length; i++) {
+      var o = ordered[i];
+      if (!o || !o.item) continue;
+      if (o.kind === 'fm') out.push(o);
+      else out.push(o);
     }
-    var canMergeNotes = mNotes.length >= 2, canMergeFolders = mFolders.length >= 2;
-    if (!canMergeNotes && !canMergeFolders) {
-      // Offer multi-checkbox picker from active space so user can also merge directly from Workspace Actions
-      var priv = isPrivateActive();
-      var availNotes = [], availFolders = [];
-      for (var i = 0; i < state.notes.length; i++) if (!!state.notes[i].isPrivate === priv && !state.notes[i].trashedAt) availNotes.push(state.notes[i]);
-      for (var j = 0; j < state.folders.length; j++) if (!!state.folders[j].isPrivate === priv && !state.folders[j].trashedAt) availFolders.push(state.folders[j]);
-      if (availNotes.length < 2 && availFolders.length < 2) {
-        showToast('Need at least 2 notes, articles, or folders to merge.');
-        return;
+    return out;
+  }
+
+  function extractMergeReadableItem(entry) {
+    var k = entry.kind, it = entry.item;
+    if (k === 'note') {
+      return {
+        title: it.title || 'Untitled', desc: it.description || '', html: it.content || '',
+        text: plainText(it.content || ''), category: it.category || '', tags: it.tags || '',
+        assets: it.assets || [], cover: (it.featureImage && it.featureImage.path) ? it.featureImage : null
+      };
+    }
+    if (k === 'folder') {
+      var subNotes = [], subFiles = [];
+      for (var n = 0; n < state.notes.length; n++) if (state.notes[n].folderId === it.id && !state.notes[n].trashedAt) subNotes.push(state.notes[n].title || 'Untitled');
+      for (var a = 0; a < (it.attachments || []).length; a++) subFiles.push(it.attachments[a].name || 'file');
+      var summary = (it.description ? (it.description + '\n') : '') + 'Folder items: ' + subNotes.join(', ') + (subFiles.length ? ('\nFiles: ' + subFiles.join(', ')) : '');
+      return { title: it.name || 'Folder', desc: it.description || '', html: '<p>' + esc(summary).replace(/\n/g, '<br>') + '</p>', text: summary, category: it.category || '', tags: it.tags || '', assets: [], cover: it.cover || null };
+    }
+    if (k === 'file' || k === 'sfile') {
+      var txt = it.description || '';
+      if (it.path && hasNative() && window.NativeNotes.readAttachmentText && isTextBasedFile(it)) {
+        try {
+          var r = JSON.parse(window.NativeNotes.readAttachmentText(it.path) || '{}');
+          if (r.ok && typeof r.text === 'string') txt = r.text;
+        } catch (e) { }
       }
-      var listHtml = '<p class="dialog-copy">Pick 2 or more items to merge in order, or long-press cards across sections first.</p>' +
-        '<div class="trash-folder-list" style="max-height:46vh">';
-      for (var ni = 0; ni < availNotes.length; ni++) {
-        var an = availNotes[ni];
-        listHtml += '<label class="toggle-row"><span>' + (an.kind === 'article' ? '[Article] ' : '') + '#' + (an.assignedNumber || '-') + ' ' + esc(an.title || 'Untitled') + '</span><input type="checkbox" class="merge-pick-chk" data-mtype="note" value="' + esc(an.id) + '"></label>';
+      return { title: it.name || 'File', desc: it.description || '', html: '<pre>' + esc(txt) + '</pre>', text: txt, category: it.category || '', tags: it.tags || '', assets: [], cover: null };
+    }
+    var fmTxt = '';
+    if (it.path && !it.isDir && hasNative() && window.NativeNotes.readDeviceTextFile && isTextBasedFile(it)) {
+      try {
+        var r2 = JSON.parse(window.NativeNotes.readDeviceTextFile(it.path) || '{}');
+        if (r2.ok && typeof r2.text === 'string') fmTxt = r2.text;
+      } catch (e) { }
+    }
+    return { title: it.name || 'Storage Item', desc: '', html: fmTxt ? ('<pre>' + esc(fmTxt) + '</pre>') : ('<p>' + esc(it.path || '') + '</p>'), text: fmTxt || (it.path || ''), category: '', tags: '', assets: [], cover: null };
+  }
+
+  function removeMergedOriginals(seq) {
+    for (var r = 0; r < seq.length; r++) {
+      var e = seq[r];
+      if (e.kind === 'note') trashItemCleanly(e.item, 'note', true);
+      else if (e.kind === 'folder') trashItemCleanly(e.item, 'folder', true);
+      else if (e.kind === 'sfile') trashItemCleanly(e.item, 'sfile', true);
+      else if (e.kind === 'file' && e.folder) {
+        var ob = getItemBucket(e.item, 'file', e.folder), on = e.item.assignedNumber;
+        e.folder.attachments = (e.folder.attachments || []).filter(function (x) { return x.id !== e.item.id; });
+        shiftBucketAfterRemove(ob, on); e.folder.updatedAt = now();
+      } else if (e.kind === 'fm' && e.item && e.item.path && hasNative() && window.NativeNotes.deleteDeviceEntry) {
+        try { window.NativeNotes.deleteDeviceEntry(e.item.path); } catch (ex) { }
+        if (state.fmMeta) delete state.fmMeta[fmMetaKey(e.item.path, false)];
       }
-      for (var fi = 0; fi < availFolders.length; fi++) {
-        var af = availFolders[fi];
-        listHtml += '<label class="toggle-row"><span>[Folder] #' + (af.assignedNumber || '-') + ' ' + esc(folderPathName(af.id)) + '</span><input type="checkbox" class="merge-pick-chk" data-mtype="folder" value="' + esc(af.id) + '"></label>';
-      }
-      listHtml += '</div>';
-      showDialog({
-        dialogId: 'merge-picker',
-        reopen: function () { openMergeDialog(null); },
-        icon: '&#8645;', eyebrow: 'MERGE ITEMS', title: 'Select Items to Merge', body: listHtml,
-        actions: [
-          { label: 'Cancel', onClick: closeDialog },
-          { label: 'Next', primary: true, onClick: function () {
-            var chks = $$('.merge-pick-chk'), pNotes = [], pFlds = [];
-            for (var c = 0; c < chks.length; c++) if (chks[c].checked) {
-              var id = chks[c].value;
-              if (chks[c].getAttribute('data-mtype') === 'note') { for (var x = 0; x < state.notes.length; x++) if (state.notes[x].id === id) pNotes.push(state.notes[x]); }
-              else { var f = currentFolder(id); if (f) pFlds.push(f); }
+    }
+  }
+
+  function executeCrossSpaceMerge(seq, cfg) {
+    var first = seq[0], ts = now(), newTitle = cfg.title;
+    var destKind = cfg.destKind || first.kind;
+    if (destKind === 'folder' && first.kind === 'folder') {
+      var fFirst = first.item;
+      var mergedFolder = {
+        id: uid(), name: newTitle, description: '',
+        category: fFirst.category || '', tags: fFirst.tags || '',
+        parentId: fFirst.parentId || null, subSectionId: cfg.subId !== undefined ? cfg.subId : (fFirst.subSectionId || null),
+        originSection: fFirst.originSection || 'folders',
+        createdAt: ts, updatedAt: ts, pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+        hidden: false, archived: false, locked: false, isPrivate: !!fFirst.isPrivate, trashedAt: null,
+        expiresAt: null, expireAction: 'archive', attachments: [], assignedNumber: null,
+        cover: fFirst.cover ? clone(fFirst.cover) : null
+      };
+      var mfBkt = getItemBucket(mergedFolder, 'folder');
+      insertIntoBucketAt(mergedFolder, mfBkt, nextFreeNumberInBucket(mfBkt));
+      state.folders.unshift(mergedFolder);
+      var mergedDescParts = [], movedCnt = 0;
+      for (var fi = 0; fi < seq.length; fi++) {
+        var cur = seq[fi];
+        if (cur.kind === 'folder') {
+          var srcF = cur.item;
+          if (srcF.description) mergedDescParts.push(srcF.description);
+          var sAtts = srcF.attachments || [];
+          for (var ai = 0; ai < sAtts.length; ai++) {
+            var fc = clone(sAtts[ai]); fc.id = uid(); fc.isPrivate = !!mergedFolder.isPrivate; fc.assignedNumber = null;
+            var ab = getItemBucket(fc, 'file', mergedFolder);
+            insertIntoBucketAt(fc, ab, nextFreeNumberInBucket(ab));
+            mergedFolder.attachments.push(fc);
+          }
+          for (var ni = 0; ni < state.notes.length; ni++) {
+            var sn = state.notes[ni];
+            if (sn.folderId === srcF.id && !sn.trashedAt) {
+              movedCnt++;
+              var nc = cfg.keepOrig ? clone(sn) : sn;
+              if (cfg.keepOrig) { nc.id = uid(); nc.assignedNumber = null; state.notes.unshift(nc); }
+              var oNB = getItemBucket(nc, 'note'), oNN = nc.assignedNumber;
+              nc.folderId = mergedFolder.id; nc.isPrivate = !!mergedFolder.isPrivate; nc.updatedAt = ts;
+              var nNB = getItemBucket(nc, 'note');
+              if (oNB !== nNB || cfg.keepOrig) {
+                if (!cfg.keepOrig) shiftBucketAfterRemove(oNB, oNN);
+                insertIntoBucketAt(nc, nNB, nextFreeNumberInBucket(nNB));
+              }
             }
-            if (pNotes.length < 2 && pFlds.length < 2) { showToast('Check at least 2 notes/articles or 2 folders.'); return; }
-            openMergeDialog({ notes: pNotes, folders: pFlds, files: [], sfiles: [], ordered: [] });
-          } }
-        ]
-      });
-      return;
+          }
+        } else if (cur.kind === 'note') {
+          movedCnt++;
+          var nc2 = cfg.keepOrig ? clone(cur.item) : cur.item;
+          if (cfg.keepOrig) { nc2.id = uid(); nc2.assignedNumber = null; state.notes.unshift(nc2); }
+          var o2 = getItemBucket(nc2, 'note'), n2 = nc2.assignedNumber;
+          nc2.folderId = mergedFolder.id; nc2.isPrivate = !!mergedFolder.isPrivate; nc2.updatedAt = ts;
+          if (!cfg.keepOrig) shiftBucketAfterRemove(o2, n2);
+          insertIntoBucketAt(nc2, getItemBucket(nc2, 'note'), nextFreeNumberInBucket(getItemBucket(nc2, 'note')));
+        } else if ((cur.kind === 'file' || cur.kind === 'sfile') && cur.item.path) {
+          var fc2 = clone(cur.item); fc2.id = uid(); fc2.isPrivate = !!mergedFolder.isPrivate; fc2.assignedNumber = null;
+          var ab2 = getItemBucket(fc2, 'file', mergedFolder);
+          insertIntoBucketAt(fc2, ab2, nextFreeNumberInBucket(ab2));
+          mergedFolder.attachments.push(fc2);
+        }
+      }
+      mergedFolder.description = mergedDescParts.join(' · ').slice(0, 120);
+      if (!cfg.keepOrig) {
+        var nonNotes = seq.filter(function (x) { return x.kind !== 'note'; });
+        removeMergedOriginals(nonNotes);
+      }
+      return { label: mergedFolder.name, summary: seq.length + ' items → ' + (mergedFolder.isPrivate ? 'Private' : 'Standard') + ' Folder' };
     }
 
-    var mergeType = (canMergeNotes && (!canMergeFolders || mNotes.length >= mFolders.length)) ? 'notes' : 'folders';
-    var itemsArr = mergeType === 'notes' ? mNotes : mFolders;
+    var textParts = [], htmlParts = [], descParts = [], catList = [], tagList = [], mergedAssets = [], cover = null;
+    for (var i = 0; i < seq.length; i++) {
+      var part = extractMergeReadableItem(seq[i]);
+      if (part.title) {
+        htmlParts.push('<h3>' + esc(part.title) + '</h3>');
+        textParts.push('=== ' + part.title + ' ===\n' + (part.text || ''));
+      } else if (part.text) {
+        textParts.push(part.text);
+      }
+      if (part.desc) descParts.push(part.desc);
+      if (part.assets && part.assets.length) {
+        var rawH = part.html || '';
+        for (var a = 0; a < part.assets.length; a++) {
+          var oA = part.assets[a].id, nA = uid(), ac = clone(part.assets[a]); ac.id = nA;
+          mergedAssets.push(ac);
+          rawH = rawH.split('data-asset-id="' + oA + '"').join('data-asset-id="' + nA + '"')
+                     .split('data-vid-cfg="' + oA + '"').join('data-vid-cfg="' + nA + '"');
+        }
+        htmlParts.push(rawH);
+      } else if (part.html) {
+        htmlParts.push(part.html);
+      }
+      if (!cover && part.cover) cover = clone(part.cover);
+      if (part.category && catList.indexOf(part.category) < 0) catList.push(part.category);
+      if (part.tags) {
+        var sp = splitTags(part.tags);
+        for (var ti = 0; ti < sp.length; ti++) if (tagList.indexOf(sp[ti]) < 0) tagList.push(sp[ti]);
+      }
+    }
+
+    if (first.kind === 'fm' || destKind === 'fm') {
+      var targetDir = (first.item && first.item.dir) || fmCurrentPath || (fmVolumes[0] && fmVolumes[0].path) || '';
+      var fNm = newTitle.replace(/[\\/:*?"<>|]+/g, '_');
+      if (fNm.indexOf('.') < 0) fNm += '.txt';
+      if (targetDir && hasNative() && window.NativeNotes.createDeviceTextFile) {
+        var resFm = JSON.parse(window.NativeNotes.createDeviceTextFile(targetDir, fNm, textParts.join('\n\n')) || '{}');
+        if (!resFm.ok) throw new Error(resFm.error || 'Could not create merged storage file.');
+      }
+      if (!cfg.keepOrig) removeMergedOriginals(seq);
+      return { label: fNm, summary: seq.length + ' items merged → Files +' };
+    }
+
+    if (first.kind === 'sfile' || first.kind === 'file' || destKind === 'file') {
+      var mfNm = newTitle.replace(/[\\/:*?"<>|]+/g, '_');
+      if (mfNm.indexOf('.') < 0) mfNm += '.txt';
+      var fPriv = !!(first.item && first.item.isPrivate);
+      var fSub = (first.item && first.item.subSectionId) || null;
+      var fPath = '';
+      if (hasNative() && window.NativeNotes.createLocalFile) {
+        var fr = JSON.parse(window.NativeNotes.createLocalFile(mfNm, textParts.join('\n\n'), inferMimeFromName(mfNm)) || '{}');
+        if (fr.ok && fr.path) fPath = fr.path;
+      }
+      if (first.kind === 'file' && first.folder) {
+        var attM = {
+          id: uid(), kind: 'file', path: fPath, name: mfNm, mimeType: inferMimeFromName(mfNm),
+          description: descParts.join(' · ').slice(0, 120), category: catList[0] || '', tags: tagList.join(', '),
+          pinned: false, pinnedSub: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+          isPrivate: !!first.folder.isPrivate, addedAt: ts, assignedNumber: null
+        };
+        var abM = getItemBucket(attM, 'file', first.folder);
+        insertIntoBucketAt(attM, abM, nextFreeNumberInBucket(abM));
+        first.folder.attachments.unshift(attM);
+        first.folder.updatedAt = ts;
+      } else {
+        var sfM = {
+          id: uid(), kind: 'file', path: fPath, name: mfNm, mimeType: inferMimeFromName(mfNm),
+          description: descParts.join(' · ').slice(0, 120), category: catList[0] || '', tags: tagList.join(', '),
+          originSection: (first.item && first.item.originSection) || 'files', subSectionId: fSub,
+          createdAt: ts, updatedAt: ts, pinned: false, pinnedSub: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+          archived: false, hidden: false, isPrivate: fPriv, trashedAt: null, assignedNumber: null
+        };
+        var sbM = getItemBucket(sfM, 'sfile');
+        insertIntoBucketAt(sfM, sbM, nextFreeNumberInBucket(sbM));
+        state.files = state.files || [];
+        state.files.unshift(sfM);
+      }
+      if (!cfg.keepOrig) removeMergedOriginals(seq);
+      return { label: mfNm, summary: seq.length + ' items merged → ' + (fPriv ? 'Private' : 'Standard') + ' File' };
+    }
+
+    var nFirst = first.item || {};
+    var resNoteKind = (cfg.noteKind === 'article' || cfg.noteKind === 'note') ? cfg.noteKind : (nFirst.kind === 'article' ? 'article' : 'note');
+    var mergedNote = {
+      id: uid(), title: newTitle,
+      description: descParts.join(' · ').slice(0, 120),
+      content: htmlParts.join('<hr>'),
+      createdAt: ts, updatedAt: ts,
+      folderId: nFirst.folderId || null,
+      subSectionId: nFirst.subSectionId || null,
+      kind: resNoteKind, isDraft: false, locked: false,
+      pinned: false, pinnedSub: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
+      assignedNumber: null, category: catList[0] || '', tags: tagList.join(', '),
+      featureImage: cover, featureAuto: false, noAutoCover: false,
+      archived: false, hidden: false, isPrivate: !!nFirst.isPrivate, trashedAt: null,
+      expiresAt: null, expireAction: 'archive', expireFolderId: null, ambience: null,
+      assets: mergedAssets
+    };
+    var mBkt = getItemBucket(mergedNote, 'note');
+    insertIntoBucketAt(mergedNote, mBkt, nextFreeNumberInBucket(mBkt));
+    state.notes.unshift(mergedNote);
+    if (!cfg.keepOrig) removeMergedOriginals(seq);
+    return { label: newTitle, summary: seq.length + ' items merged → ' + (mergedNote.isPrivate ? 'Private ' : 'Standard ') + (resNoteKind === 'article' ? 'Article' : 'Note') };
+  }
+
+  function openMergeDialog(preSel) {
+    var sel = preSel || gatherSelectedItems();
+    var itemsArr = resolveMergeItemsList(sel.ordered);
+    if (itemsArr.length < 2) {
+      showToast('Select 2 or more items (Standard, Private, or Files +) to merge.');
+      return;
+    }
+    var first = itemsArr[0];
+    var firstLoc = first.kind === 'fm'
+      ? ('Files + · ' + ((first.item && first.item.dir) || fmCurrentPath || 'Storage'))
+      : ((first.item && first.item.isPrivate ? 'Private ' : 'Standard ') +
+         (first.kind === 'folder' ? sectionOriginName(first.item.originSection || 'folders')
+          : (first.kind === 'file' && first.folder ? ('Folder: ' + first.folder.name)
+          : (first.kind === 'sfile' ? sectionOriginName(first.item.originSection || 'files')
+          : (first.item && first.item.kind === 'article' ? 'Articles' : 'Notes')))));
     var orderPreview = '';
     for (var p = 0; p < itemsArr.length; p++) {
-      var lbl = mergeType === 'notes' ? (itemsArr[p].title || 'Untitled') : folderPathName(itemsArr[p].id);
-      orderPreview += (p + 1) + '. #' + (itemsArr[p].assignedNumber || '-') + ' ' + lbl + (p < itemsArr.length - 1 ? '  |  ' : '');
+      var e = itemsArr[p], nm = (e.item && (e.item.title || e.item.name)) || 'Item';
+      orderPreview += (p + 1) + '. [' + e.kind.toUpperCase() + '] ' + nm + (p < itemsArr.length - 1 ? '  |  ' : '');
     }
-    var hasArt = false;
-    for (var ha = 0; ha < mNotes.length; ha++) if (mNotes[ha].kind === 'article') { hasArt = true; break; }
-    var privTarget = isPrivateActive();
+    var isFirstFolder = first.kind === 'folder';
+    var isFirstNote = first.kind === 'note';
     var body =
-      (canMergeNotes && canMergeFolders
-        ? '<label class="dialog-label">What to Merge</label><select class="dialog-select" id="mergeWhatSel"><option value="notes" selected>Notes / Articles (' + mNotes.length + ')</option><option value="folders">Folders (' + mFolders.length + ')</option></select>'
-        : '') +
-      '<label class="dialog-label">New Merged Title</label>' +
-      '<input class="dialog-input" id="mergeTitleInp" maxlength="120" placeholder="Enter title for merged ' + (mergeType === 'notes' ? 'note / article' : 'folder') + '">' +
-      '<div class="row-2"><div><label class="dialog-label">Merge Order</label><select class="dialog-select" id="mergeOrderSel"><option value="asc">Ascending (Selection Order: 1 → ' + itemsArr.length + ')</option><option value="desc">Descending (Reverse Order: ' + itemsArr.length + ' → 1)</option><option value="num_asc">Assigned # Ascending</option><option value="num_desc">Assigned # Descending</option></select></div>' +
-      (mergeType === 'notes' ? ('<div><label class="dialog-label">Result Type</label><select class="dialog-select" id="mergeKindSel"><option value="note"' + (hasArt ? '' : ' selected') + '>Note</option><option value="article"' + (hasArt ? ' selected' : '') + '>Article</option></select></div></div>')
-                             : ('<div><label class="dialog-label">Placement</label><select class="dialog-select" id="mergeSubSel">' + buildSubSectionOptionsHtml('folders', privTarget, activeRealSubId('folders')) + '</select></div></div>')) +
-      '<label class="toggle-row"><span>Keep Original Items (uncheck to move originals to Trash)</span><input type="checkbox" id="mergeKeepOrigChk" checked></label>' +
-      '<p class="dialog-copy" style="word-break:break-word">Selection sequence: ' + esc(orderPreview) + '</p>';
+      '<p class="dialog-copy" style="margin-bottom:6px">Target Destination (from #1 selected item): <b>' + esc(firstLoc) + '</b></p>' +
+      '<label class="dialog-label">Merged Title / Filename</label>' +
+      '<input class="dialog-input" id="mergeTitleInp" maxlength="120" placeholder="Enter title for merged output">' +
+      '<div class="row-2">' +
+        '<div><label class="dialog-label">Merge Order</label><select class="dialog-select" id="mergeOrderSel">' +
+          '<option value="asc">Selection Order (1 → ' + itemsArr.length + ')</option>' +
+          '<option value="desc">Reverse Order (' + itemsArr.length + ' → 1)</option>' +
+          '<option value="num_asc">Assigned # Ascending</option>' +
+          '<option value="num_desc">Assigned # Descending</option>' +
+        '</select></div>' +
+        '<div><label class="dialog-label">Unmerged Originals</label><select class="dialog-select" id="mergeOrigPolicy">' +
+          '<option value="keep">Keep Unmerged Items</option>' +
+          '<option value="delete">Delete Unmerged Items</option>' +
+        '</select></div>' +
+      '</div>' +
+      (isFirstNote ? ('<label class="dialog-label">Result Type</label><select class="dialog-select" id="mergeKindSel"><option value="note"' + (first.item.kind === 'article' ? '' : ' selected') + '>Note</option><option value="article"' + (first.item.kind === 'article' ? ' selected' : '') + '>Article</option></select>') : '') +
+      (isFirstFolder ? ('<label class="dialog-label">Subsection Placement</label><select class="dialog-select" id="mergeSubSel">' + buildSubSectionOptionsHtml('folders', !!first.item.isPrivate, first.item.subSectionId || activeRealSubId('folders')) + '</select>') : '') +
+      '<p class="dialog-copy" style="word-break:break-word">Items (' + itemsArr.length + '): ' + esc(orderPreview) + '</p>';
+
+    function readMergeCfg() {
+      var t = ($('#mergeTitleInp') && $('#mergeTitleInp').value || '').trim();
+      var ordMode = $('#mergeOrderSel') ? $('#mergeOrderSel').value : 'asc';
+      var seq = itemsArr.slice();
+      if (ordMode === 'desc') seq.reverse();
+      else if (ordMode === 'num_asc') seq.sort(function (a, b) { return ((a.item && a.item.assignedNumber) || 999999) - ((b.item && b.item.assignedNumber) || 999999); });
+      else if (ordMode === 'num_desc') seq.sort(function (a, b) { return ((b.item && b.item.assignedNumber) || -1) - ((a.item && a.item.assignedNumber) || -1); });
+      return {
+        seq: seq,
+        title: t,
+        destKind: first.kind,
+        noteKind: $('#mergeKindSel') ? $('#mergeKindSel').value : '',
+        subId: $('#mergeSubSel') ? ($('#mergeSubSel').value === '__root__' ? null : $('#mergeSubSel').value) : undefined,
+        keepOrig: (!$('#mergeOrigPolicy') || $('#mergeOrigPolicy').value === 'keep')
+      };
+    }
 
     showDialog({
       dialogId: 'merge-config',
       reopen: function () { openMergeDialog(preSel); },
-      icon: '&#8645;', eyebrow: 'MERGE ' + (mergeType === 'notes' ? 'NOTES / ARTICLES' : 'FOLDERS'), title: 'Merge ' + itemsArr.length + ' Items',
+      icon: '&#8645;', eyebrow: 'CROSS-SPACE MERGE', title: 'Merge ' + itemsArr.length + ' Items',
       wide: true, body: body,
       actions: [
         { label: 'Cancel', onClick: closeDialog },
+        { label: 'Queue Task', onClick: function () {
+          var cfg = readMergeCfg();
+          if (!cfg.title) { showToast('Enter a title for the merged item.'); return; }
+          clipboardTasks.push({
+            id: 'task_' + uid(), op: 'merge', sourceKind: 'mixed', label: 'Merge "' + cfg.title + '" (' + cfg.seq.length + ')',
+            mergeSeq: cfg.seq.map(function (s) { return { key: s.key, kind: s.kind, snap: (s.kind === 'fm' ? clone(s.item) : null) }; }),
+            mergeCfg: { title: cfg.title, destKind: cfg.destKind, noteKind: cfg.noteKind, subId: cfg.subId, keepOrig: cfg.keepOrig },
+            srcLabel: firstLoc, createdAt: now()
+          });
+          clearSelection(); closeDialog(); persist('Merge queued in Tasks List.');
+        } },
         { label: 'Merge Now', primary: true, onClick: function () {
-          var chosenWhat = $('#mergeWhatSel') ? $('#mergeWhatSel').value : mergeType;
-          var newTitle = ($('#mergeTitleInp').value || '').trim();
-          if (!newTitle) { showToast('Enter a title for the merged item.'); return; }
-          var ordMode = $('#mergeOrderSel').value;
-          var keepOrig = $('#mergeKeepOrigChk').checked;
-          var ts = now();
-
-          function sortForMerge(arr) {
-            var copy = arr.slice();
-            if (ordMode === 'desc') copy.reverse();
-            else if (ordMode === 'num_asc') copy.sort(function (a, b) { return (a.assignedNumber || 999999) - (b.assignedNumber || 999999); });
-            else if (ordMode === 'num_desc') copy.sort(function (a, b) { return (b.assignedNumber || -1) - (a.assignedNumber || -1); });
-            return copy;
-          }
-
-          if (chosenWhat === 'notes') {
-            var seq = sortForMerge(mNotes), htmlParts = [], descParts = [], catList = [], tagList = [], mergedAssets = [], cover = null;
-            for (var i = 0; i < seq.length; i++) {
-              var src = seq[i], rawC = src.content || '';
-              if (src.title && seq.length > 1) htmlParts.push('<h3>' + esc(src.title) + '</h3>');
-              if (src.description) descParts.push(src.description);
-              var sAssets = src.assets || [];
-              if (sAssets.length) {
-                for (var a = 0; a < sAssets.length; a++) {
-                  var oldAid = sAssets[a].id, newAid = uid();
-                  var aCopy = clone(sAssets[a]); aCopy.id = newAid;
-                  mergedAssets.push(aCopy);
-                  rawC = rawC.split('data-asset-id="' + oldAid + '"').join('data-asset-id="' + newAid + '"')
-                             .split('data-vid-cfg="' + oldAid + '"').join('data-vid-cfg="' + newAid + '"');
-                }
-              }
-              if (rawC) htmlParts.push(rawC);
-              if (!cover && src.featureImage && src.featureImage.path) cover = clone(src.featureImage);
-              if (src.category && catList.indexOf(src.category) < 0) catList.push(src.category);
-              if (src.tags) {
-                var sp = splitTags(src.tags);
-                for (var ti = 0; ti < sp.length; ti++) if (tagList.indexOf(sp[ti]) < 0) tagList.push(sp[ti]);
-              }
-            }
-            var targetKind = $('#mergeKindSel') ? $('#mergeKindSel').value : (hasArt ? 'article' : 'note');
-            var firstN = seq[0];
-            var mergedNote = {
-              id: uid(), title: newTitle,
-              description: descParts.join(' · ').slice(0, 120),
-              content: htmlParts.join('<hr>'),
-              createdAt: ts, updatedAt: ts,
-              folderId: firstN.folderId || null,
-              subSectionId: firstN.subSectionId || activeRealSubId(targetKind === 'article' ? 'articles' : 'notes'),
-              kind: targetKind, isDraft: false, locked: false,
-              pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
-              assignedNumber: null, category: catList[0] || '', tags: tagList.join(', '),
-              featureImage: cover, featureAuto: false, noAutoCover: false,
-              archived: false, hidden: false, isPrivate: !!firstN.isPrivate, trashedAt: null,
-              expiresAt: null, expireAction: 'archive', expireFolderId: null, ambience: null,
-              assets: mergedAssets
-            };
-            var mBkt = getItemBucket(mergedNote, 'note');
-            insertIntoBucketAt(mergedNote, mBkt, nextFreeNumberInBucket(mBkt));
-            state.notes.unshift(mergedNote);
-            if (!keepOrig) {
-              for (var r = 0; r < seq.length; r++) trashItemCleanly(seq[r], 'note', false);
-            }
-            clearSelection(); closeDialog(); persist('Merged ' + seq.length + ' item(s) into "' + newTitle + '".');
-          } else {
-            var fSeq = sortForMerge(mFolders), fFirst = fSeq[0], subVal = $('#mergeSubSel') ? $('#mergeSubSel').value : '__root__';
-            var mergedFolder = {
-              id: uid(), name: newTitle, description: '',
-              category: fFirst.category || '', tags: fFirst.tags || '',
-              parentId: fFirst.parentId || null,
-              subSectionId: (subVal && subVal !== '__root__') ? subVal : null,
-              originSection: fFirst.originSection || 'folders',
-              createdAt: ts, updatedAt: ts, pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
-              hidden: false, archived: false, locked: false, isPrivate: !!fFirst.isPrivate, trashedAt: null,
-              expiresAt: null, expireAction: 'archive', attachments: [], assignedNumber: null,
-              cover: fFirst.cover ? clone(fFirst.cover) : null
-            };
-            var mfBkt = getItemBucket(mergedFolder, 'folder');
-            insertIntoBucketAt(mergedFolder, mfBkt, nextFreeNumberInBucket(mfBkt));
-            state.folders.unshift(mergedFolder);
-            var mergedDescParts = [], movedNotesCount = 0;
-            for (var fi = 0; fi < fSeq.length; fi++) {
-              var srcF = fSeq[fi];
-              if (srcF.description) mergedDescParts.push(srcF.description);
-              var sAtts = srcF.attachments || [];
-              for (var ai = 0; ai < sAtts.length; ai++) {
-                var fCopy = clone(sAtts[ai]);
-                fCopy.id = uid(); fCopy.isPrivate = !!mergedFolder.isPrivate; fCopy.assignedNumber = null;
-                var abkt = getItemBucket(fCopy, 'file', mergedFolder);
-                insertIntoBucketAt(fCopy, abkt, nextFreeNumberInBucket(abkt));
-                mergedFolder.attachments.push(fCopy);
-              }
-              for (var ni = 0; ni < state.notes.length; ni++) {
-                var sn = state.notes[ni];
-                if (sn.folderId === srcF.id && !sn.trashedAt) {
-                  movedNotesCount++;
-                  if (keepOrig) {
-                    var nClone = clone(sn); nClone.id = uid(); nClone.folderId = mergedFolder.id;
-                    nClone.isPrivate = !!mergedFolder.isPrivate; nClone.assignedNumber = null;
-                    var nb = getItemBucket(nClone, 'note');
-                    insertIntoBucketAt(nClone, nb, nextFreeNumberInBucket(nb));
-                    state.notes.unshift(nClone);
-                  } else {
-                    var oldNB = getItemBucket(sn, 'note'), oldNN = sn.assignedNumber;
-                    sn.folderId = mergedFolder.id; sn.isPrivate = !!mergedFolder.isPrivate; sn.updatedAt = ts;
-                    var newNB = getItemBucket(sn, 'note');
-                    if (oldNB !== newNB) { shiftBucketAfterRemove(oldNB, oldNN); insertIntoBucketAt(sn, newNB, nextFreeNumberInBucket(newNB)); }
-                  }
-                }
-              }
-              if (!keepOrig) {
-                for (var cfi = 0; cfi < state.folders.length; cfi++) {
-                  if (state.folders[cfi].parentId === srcF.id) state.folders[cfi].parentId = mergedFolder.id;
-                }
-              }
-            }
-            mergedFolder.description = mergedDescParts.join(' · ').slice(0, 120);
-            if (!keepOrig) {
-              for (var rf = 0; rf < fSeq.length; rf++) trashItemCleanly(fSeq[rf], 'folder', false);
-            }
-            clearSelection(); closeDialog(); persist('Merged ' + fSeq.length + ' folders (' + movedNotesCount + ' notes, ' + mergedFolder.attachments.length + ' files).');
+          var cfg = readMergeCfg();
+          if (!cfg.title) { showToast('Enter a title for the merged item.'); return; }
+          try {
+            var res = executeCrossSpaceMerge(cfg.seq, cfg);
+            clearSelection(); closeDialog(); persist(res.summary);
+          } catch (err) {
+            showToast((err && err.message) || 'Merge failed.');
           }
         } }
       ]
@@ -7963,10 +8313,8 @@
     }
     var toPrivate = !isPrivateActive();
     var hasTrashedOrHidden = activeFilterKey() === 'trash' || activeFilterKey() === 'archived' || activeFilterKey() === 'hidden' || activeFilterKey() === 'drafts';
-    var canMerge = (sel.notes.length >= 2 || sel.folders.length >= 2);
     var btns = [
       (hasTrashedOrHidden ? ['restore', SVG_RESTORE, 'Restore (' + total + ')', 'full-span'] : null),
-      (canMerge ? ['merge', SVG_REORDER, 'Merge (' + (sel.notes.length >= 2 ? (sel.notes.length + ' Notes') : (sel.folders.length + ' Folders')) + ')', 'full-span'] : null),
       ['editbulk', SVG_EDIT_SM, 'Bulk Edit', ''],
       ['priv', SVG_SPACE, toPrivate ? 'To Private' : 'To Standard', ''],
       ['pin', SVG_PIN, 'Pin Section', ''], ['unpin', SVG_PIN, 'Unpin', ''],
@@ -7989,7 +8337,6 @@
     for (var b = 0; b < els.length; b++) els[b].onclick = function () {
       var act = this.getAttribute('data-ba');
       if (act === 'editbulk') { openBulkEditSelectedDialog(); return; }
-      if (act === 'merge') { openMergeDialog(sel); return; }
       if (act === 'remindbulk') { openBulkReminderDialog(sel); return; }
       if (act === 'exptxt') { openExportTxtDialog(true); return; }
       if (act === 'expzip') { openExportArchiveDialog(true); return; }
@@ -8483,6 +8830,24 @@
   }
 
   function queueSelectionTask(op) {
+    if (task.op === 'merge' && task.mergeSeq && task.mergeCfg) {
+      var liveSeq = [];
+      for (var mi = 0; mi < task.mergeSeq.length; mi++) {
+        var ms = task.mergeSeq[mi], r0 = resolveKeyObject(ms.key);
+        if (r0) liveSeq.push({ key: ms.key, kind: r0.kind, item: r0.item, folder: r0.folder });
+        else if (ms.snap) liveSeq.push({ key: ms.key, kind: 'fm', item: ms.snap, folder: null });
+      }
+      if (liveSeq.length < 2) { showToast('Merged source items are no longer available.'); return; }
+      try {
+        var mRes = executeCrossSpaceMerge(liveSeq, task.mergeCfg);
+        removeClipboardTask(task.id);
+        persist(mRes.summary);
+        if (doneCb) doneCb(liveSeq.length);
+      } catch (mErr) {
+        showToast((mErr && mErr.message) || 'Merge failed.');
+      }
+      return;
+    }
     var loc = captureCurrentLocationContext();
     if (view === 'filemanager') {
       var fp = fmSelectedPaths();
@@ -8798,6 +9163,24 @@
 
   function pasteTaskAtCurrentLocation(task, doneCb) {
     if (!task) return;
+    if (task.op === 'merge' && task.mergeSeq && task.mergeCfg) {
+      var liveSeq = [];
+      for (var mi = 0; mi < task.mergeSeq.length; mi++) {
+        var ms = task.mergeSeq[mi], r0 = resolveKeyObject(ms.key);
+        if (r0) liveSeq.push({ key: ms.key, kind: r0.kind, item: r0.item, folder: r0.folder });
+        else if (ms.snap) liveSeq.push({ key: ms.key, kind: 'fm', item: ms.snap, folder: null });
+      }
+      if (liveSeq.length < 2) { showToast('Merged source items are no longer available.'); return; }
+      try {
+        var mRes = executeCrossSpaceMerge(liveSeq, task.mergeCfg);
+        removeClipboardTask(task.id);
+        persist(mRes.summary);
+        if (doneCb) doneCb(liveSeq.length);
+      } catch (mErr) {
+        showToast((mErr && mErr.message) || 'Merge failed.');
+      }
+      return;
+    }
     var loc = captureCurrentLocationContext();
     if (task.op === 'unarchive') {
       extractArchivesAt(gatherArchivesFromTask(task), loc, '', function (cnt) {
@@ -9065,8 +9448,8 @@
     var rows = '';
     for (var i = 0; i < clipboardTasks.length; i++) {
       var tk = clipboardTasks[i];
-      var opTag = tk.op === 'move' ? 'MOVE' : (tk.op === 'unarchive' ? 'UNARCHIVE' : 'COPY');
-      var btnLbl = tk.op === 'unarchive' ? 'Unarchive Here' : 'Paste Here';
+      var opTag = tk.op === 'move' ? 'MOVE' : (tk.op === 'unarchive' ? 'UNARCHIVE' : (tk.op === 'merge' ? 'MERGE' : 'COPY'));
+      var btnLbl = tk.op === 'unarchive' ? 'Unarchive Here' : (tk.op === 'merge' ? 'Merge Now' : 'Paste Here');
       rows +=
         '<div class="swap-row" style="gap:6px">' +
           '<div class="swap-row-main" style="min-width:0;flex:1">' +
@@ -9130,6 +9513,9 @@
       }
       html += '<button type="button" class="float-op-btn" id="floatCopyBtn">' + SVG_COPY + '<span>Copy</span></button>';
       html += '<button type="button" class="float-op-btn" id="floatMoveBtn">' + SVG_MOVE + '<span>Move</span></button>';
+      if (sc >= 2) {
+        html += '<button type="button" class="float-op-btn" id="floatMergeBtn">' + SVG_REORDER + '<span>Merge</span></button>';
+      }
     }
     if (hasTasks) {
       var qArcs = gatherClipboardArchives();
@@ -9146,6 +9532,7 @@
     host.classList.toggle('hidden', !html);
     if ($('#floatCopyBtn')) $('#floatCopyBtn').onclick = function () { queueSelectionTask('copy'); };
     if ($('#floatMoveBtn')) $('#floatMoveBtn').onclick = function () { queueSelectionTask('move'); };
+    if ($('#floatMergeBtn')) $('#floatMergeBtn').onclick = function () { openMergeDialog(gatherSelectedItems()); };
     if ($('#floatExtractHereBtn')) $('#floatExtractHereBtn').onclick = function () { extractArchivesAt(gatherSelectedArchives(), captureCurrentLocationContext(), ''); };
     if ($('#floatExtractToBtn')) $('#floatExtractToBtn').onclick = function () { queueSelectionTask('unarchive'); };
     if ($('#floatClipboardBtn')) $('#floatClipboardBtn').onclick = openClipboardTasksDialog;
@@ -9653,6 +10040,24 @@
         var esk = editorNote.kind === 'article' ? 'articles' : 'notes';
         return { view: esk, folderId: null, isPrivate: !!editorNote.isPrivate, sectionKey: esk, subSectionId: editorNote.subSectionId || null, fmCurrentPath: '', label: (editorNote.isPrivate ? 'Private ' : 'Standard ') + sectionOriginName(esk), shortLabel: sectionOriginName(esk).slice(0, 18) };
       }
+    }
+    if (task.op === 'merge' && task.mergeSeq && task.mergeCfg) {
+      var liveSeq = [];
+      for (var mi = 0; mi < task.mergeSeq.length; mi++) {
+        var ms = task.mergeSeq[mi], r0 = resolveKeyObject(ms.key);
+        if (r0) liveSeq.push({ key: ms.key, kind: r0.kind, item: r0.item, folder: r0.folder });
+        else if (ms.snap) liveSeq.push({ key: ms.key, kind: 'fm', item: ms.snap, folder: null });
+      }
+      if (liveSeq.length < 2) { showToast('Merged source items are no longer available.'); return; }
+      try {
+        var mRes = executeCrossSpaceMerge(liveSeq, task.mergeCfg);
+        removeClipboardTask(task.id);
+        persist(mRes.summary);
+        if (doneCb) doneCb(liveSeq.length);
+      } catch (mErr) {
+        showToast((mErr && mErr.message) || 'Merge failed.');
+      }
+      return;
     }
     var loc = captureCurrentLocationContext();
     if (loc.view === 'more') {
@@ -10273,10 +10678,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '3.0.8',
+      appVersion: '3.0.9',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v3.0.8 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, movable floating trackball, desktop cursor, radial menu, Files + mode, Mini Theatre in Notepad (with Dedicated Lock), Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.9 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, movable floating trackball, desktop cursor, radial menu, Files + mode, Mini Theatre in Notepad (with Dedicated Lock), Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, elementAnimations, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -10328,7 +10733,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 3.0.8 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.9 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -10368,8 +10773,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '3.0.8';
-    vis._documentation.guide = 'Unique Select Notes v3.0.8 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.9';
+    vis._documentation.guide = 'Unique Select Notes v3.0.9 Combined Theme + UI Audio + Background Media Map. Combines complete Visual Design tokens/animations/media + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -10511,7 +10916,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '3.0.8', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.9', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -10536,7 +10941,7 @@
           media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
           tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
           sounds: extractedSnd, soundPackId: syncedSnd ? syncedSnd.id : '',
-          appVersion: obj.appVersion || '3.0.8', assignedNumber: null, createdAt: now(), updatedAt: now()
+          appVersion: obj.appVersion || '3.0.9', assignedNumber: null, createdAt: now(), updatedAt: now()
         };
         state.themes = state.themes || [];
         ensureThemeNumbers();
@@ -10567,7 +10972,7 @@
         animation: obj.animation || { preset: 'none', speedSec: 4, customCss: '' },
         media: obj.media || { kind: 'none', path: '', dataUri: '', name: '', opacity: 45 },
         tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, cssRules: obj.cssRules || '',
-        appVersion: obj.appVersion || '3.0.8', assignedNumber: null, createdAt: now(), updatedAt: now()
+        appVersion: obj.appVersion || '3.0.9', assignedNumber: null, createdAt: now(), updatedAt: now()
       };
       state.themes = state.themes || [];
       ensureThemeNumbers();
@@ -10710,10 +11115,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '3.0.8',
+      appVersion: '3.0.9',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.8. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.9. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -11031,7 +11436,7 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.8', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.9', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
@@ -11159,9 +11564,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.8-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.9-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.8-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.9-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -11315,7 +11720,7 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.8', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.9', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -11404,9 +11809,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.8-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.9-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.8-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.9-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -11448,7 +11853,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '3.0.8', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.9', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -11646,7 +12051,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.8', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.9', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -11743,9 +12148,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.8-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.9-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.8-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.9-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -11791,7 +12196,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '3.0.8', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.9', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -12237,13 +12642,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v3.0.8)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v3.0.8 Maps.'],
-      ['8. Trackball, Files +, Notepad Slide Panel & Mini Theatre (v3.0.8)', 'Open the minimal ice-frost arrow handle in Notepad for 10 uniform tool buttons (including direct Fullscreen Mini Theatre launch), Pick Folder/File in Mini Theatre Set Content, or pull up the Bottom Slide Panel for + Note..+ Import above Search. Security & Locks default to Biometric.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + 3 Maps (v3.0.9)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio. Search Categories & Tags independently, assign any of ' + UI_SOUND_EVENTS.length + ' per-element UI sounds, schedule packs by Date & Time, bundle .usntheme packages, or download the dedicated v3.0.9 Maps.'],
+      ['8. Trackball, Files +, Notepad Slide Panel & Mini Theatre (v3.0.9)', 'Open the minimal ice-frost arrow handle in Notepad for 10 uniform tool buttons (including direct Fullscreen Mini Theatre launch), Dual-Space Pickers & Archive/Folder/Media playback in Mini Theatre, cross-space Merge in Task Queue, or pull up the Bottom Slide Panel for + Note..+ Import.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.8', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.9', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -12259,7 +12664,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.8</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.9</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -13003,46 +13408,329 @@
 
   var activeMtItemId = '';
   var mtTopOpen = false;
+  var mtArcEntryView = null;
   function findMtItem(id) {
     var list = mtEnsureItems();
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
 
+  function resolveMtMediaUrl(mc) {
+    if (!mc || !mc.path) return '';
+    if (mc.path.indexOf('http') === 0 || mc.path.indexOf('data:') === 0) return mc.path;
+    if (mc.sourceType === 'device') return deviceFileUrl(mc.path, mc.mimeType || inferMimeFromName(mc.title || mc.path));
+    return attachmentUrl({ path: mc.path, mimeType: mc.mimeType || inferMimeFromName(mc.title || mc.path) });
+  }
+
+  function upsertMtRecord(rec, sourceRef) {
+    if (!rec) return null;
+    var list = mtEnsureItems(), ts = now(), hit = null;
+    if (sourceRef) {
+      for (var i = 0; i < list.length; i++) if (list[i].sourceRef === sourceRef) { hit = list[i]; break; }
+    }
+    var secKey = mtActiveSecKey(), subId = activeRealSubId(secKey), flt = getSecTaxFilter(secKey);
+    if (hit) {
+      hit.kind = rec.kind || hit.kind;
+      hit.title = rec.title || hit.title;
+      hit.name = rec.title || hit.name;
+      hit.content = rec.text !== undefined ? rec.text : hit.content;
+      hit.path = rec.path !== undefined ? rec.path : hit.path;
+      hit.mimeType = rec.mimeType !== undefined ? rec.mimeType : hit.mimeType;
+      hit.sourceType = rec.sourceType !== undefined ? rec.sourceType : hit.sourceType;
+      hit.folderId = rec.folderId !== undefined ? rec.folderId : hit.folderId;
+      hit.fmPath = rec.fmPath !== undefined ? rec.fmPath : hit.fmPath;
+      hit.fmRoot = rec.fmRoot !== undefined ? rec.fmRoot : hit.fmRoot;
+      hit.updatedAt = ts;
+      activeMtItemId = hit.id;
+    } else {
+      var obj = {
+        id: 'mt_' + uid(),
+        kind: rec.kind || 'quote',
+        title: rec.title || 'Untitled',
+        name: rec.title || 'Untitled',
+        content: rec.text || '',
+        description: rec.description || '',
+        path: rec.path || '',
+        sourceType: rec.sourceType || 'attachment',
+        folderId: rec.folderId || null,
+        fmPath: rec.fmPath || '',
+        fmRoot: rec.fmRoot || '',
+        mimeType: rec.mimeType || '',
+        sourceRef: sourceRef || ('mt:' + uid()),
+        category: rec.category || flt.cat || '',
+        tags: rec.tags || flt.tag || '',
+        subSectionId: subId || null,
+        pinned: false,
+        pinnedSub: false,
+        assignedNumber: mtNextNum(),
+        createdAt: ts,
+        updatedAt: ts
+      };
+      list.unshift(obj);
+      activeMtItemId = obj.id;
+      hit = obj;
+    }
+    mtArcEntryView = null;
+    writeWorkspace();
+    return hit;
+  }
+
+  function applyMtItemToStage(o) {
+    if (!o) return;
+    activeMtItemId = o.id;
+    mtArcEntryView = null;
+    var knd = o.kind || 'quote';
+    if (knd === 'file' && o.path && fileTypeGroup({ name: o.title || o.name, mimeType: o.mimeType }) === 'archives') knd = 'archive';
+    miniTheatreContent = {
+      kind: knd, title: o.title || o.name || '', text: o.content || o.description || '',
+      path: o.path || '', sourceType: o.sourceType || 'attachment',
+      folderId: o.folderId || null, folderStack: o.folderId ? [o.folderId] : [],
+      fmPath: o.fmPath || '', fmRoot: o.fmRoot || '',
+      mimeType: o.mimeType || ''
+    };
+    miniTheatreOpen = true;
+    miniTheatreMinimized = false;
+    syncMiniTheatreUi();
+  }
+
   function renderMiniTheatreStage() {
     var stg = $('#miniTheatreStage'); if (!stg) return;
     var mc = miniTheatreContent || { kind: 'none', title: '', text: '', path: '', mimeType: '' };
-    var fsHtml = '';
+    var allList = mtFilteredItems(), fsHtml = '';
     if (miniTheatreFullscreen) {
-      var list = mtFilteredItems();
-      fsHtml += '<div class="sec-tax-box" style="margin-bottom:6px"><div class="sec-tax-head"><span class="sec-tax-title">Mini Theatre Items <span class="sec-tax-cnt">(' + list.length + ')</span></span><div style="display:flex;gap:5px;align-items:center"><button type="button" class="mini-pill" id="mtSaveStageBtn">&#10003; Save to List</button>' + (activeMtItemId ? '<button type="button" class="mini-pill" id="mtPinStageBtn">&#9733; Pin</button><button type="button" class="mini-pill danger" id="mtDelStageBtn">' + SVG_DEL + '<span>Delete</span></button>' : '') + '</div></div>';
-      if (list.length) {
+      fsHtml += '<div class="sec-tax-box" style="margin-bottom:6px"><div class="sec-tax-head"><span class="sec-tax-title">Mini Theatre Records <span class="sec-tax-cnt">(' + allList.length + ')</span></span><div style="display:flex;gap:5px;align-items:center"><button type="button" class="mini-pill" id="mtOpenRecordsBtn">Records (' + mtEnsureItems().length + ')</button><button type="button" class="mini-pill" id="mtSaveStageBtn">&#10003; Save</button>' + (activeMtItemId ? '<button type="button" class="mini-pill" id="mtPinStageBtn">&#9733; Pin</button><button type="button" class="mini-pill danger" id="mtDelStageBtn">' + SVG_DEL + '<span>Delete</span></button>' : '') + '</div></div>';
+      if (allList.length) {
         fsHtml += '<div class="sec-tax-pills">';
-        for (var i = 0; i < list.length; i++) {
-          var it = list[i], lbl = '#' + (it.assignedNumber || (i + 1)) + ' ' + (it.title || it.name || 'Untitled');
-          fsHtml += '<button type="button" class="subsec-chip' + (activeMtItemId === it.id ? ' active' : '') + '" data-mt-item="' + esc(it.id) + '">' + esc(lbl) + '</button>';
+        for (var i = 0; i < allList.length; i++) {
+          var it = allList[i], lbl = '#' + (it.assignedNumber || (i + 1)) + ' ' + (it.title || it.name || 'Untitled');
+          fsHtml += '<button type="button" class="subsec-chip' + (activeMtItemId === it.id ? ' active' : '') + '" data-mt-item="' + esc(it.id) + '">' + renderSafeTitleHtml(lbl, 30) + '</button>';
         }
         fsHtml += '</div>';
       } else {
-        fsHtml += '<p class="dialog-copy" style="margin:2px 0">Empty — tap + Note / + Article / + Folder / + File / + Import below or type straight inside the box.</p>';
+        fsHtml += '<p class="dialog-copy" style="margin:2px 0">No saved records matching filter. Tap Set Content or + Note..+ Import below.</p>';
+      }
+      fsHtml += '</div>';
+    } else if (mtEnsureItems().length) {
+      var recList = mtEnsureItems().slice(0, 12);
+      fsHtml += '<div class="mt-records-strip"><button type="button" class="subsec-chip" id="mtOpenRecordsBtn">Records (' + mtEnsureItems().length + ')</button>';
+      for (var ri = 0; ri < recList.length; ri++) {
+        var rIt = recList[ri];
+        fsHtml += '<button type="button" class="subsec-chip' + (activeMtItemId === rIt.id ? ' active' : '') + '" data-mt-item="' + esc(rIt.id) + '">#' + (rIt.assignedNumber || (ri + 1)) + ' ' + esc((rIt.title || rIt.name || 'Untitled').slice(0, 18)) + '</button>';
       }
       fsHtml += '</div>';
     }
 
-    if (mc.kind === 'image' && mc.path) {
-      var iSrc = mc.path.indexOf('http') === 0 ? mc.path : attachmentUrl({ path: mc.path, mimeType: mc.mimeType || 'image/*' });
-      stg.innerHTML = fsHtml + '<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><img src="' + esc(iSrc) + '" alt="">';
+    if (mtArcEntryView) {
+      var ae = mtArcEntryView, aeUrl = attachmentUrl({ path: ae.path, mimeType: ae.mimeType || 'application/octet-stream' });
+      var aeBody = '<div class="mt-player-controls" style="margin-bottom:4px">' +
+        '<button type="button" class="mini-pill" id="mtArcEntryBack">&lsaquo; Back to Archive</button>' +
+        '<span class="dialog-copy" style="margin:0">' + esc((ae.name || '') + ' · ' + fmFormatBytes(ae.size || 0)) + '</span>' +
+        '<button type="button" class="mini-pill" id="mtArcEntryExt">Open App</button></div>';
+      if (ae.isText) aeBody += '<textarea class="mt-inline-body" readonly>' + esc(ae.text || '') + '</textarea>';
+      else if ((ae.mimeType || '').indexOf('image/') === 0) aeBody += '<img src="' + esc(aeUrl) + '" alt="">';
+      else if ((ae.mimeType || '').indexOf('video/') === 0) aeBody += '<video id="mtMediaEl" controls playsinline preload="metadata" src="' + esc(aeUrl) + '" style="width:100%;max-height:100%"></video>';
+      else if ((ae.mimeType || '').indexOf('audio/') === 0) aeBody += '<audio id="mtMediaEl" controls preload="metadata" src="' + esc(aeUrl) + '" style="width:100%"></audio>';
+      else aeBody += '<p class="dialog-copy">Preview extracted. Tap Open App to launch externally.</p>';
+      stg.innerHTML = fsHtml + aeBody;
+      if ($('#mtArcEntryBack')) $('#mtArcEntryBack').onclick = function () { mtArcEntryView = null; renderMiniTheatreStage(); };
+      if ($('#mtArcEntryExt')) $('#mtArcEntryExt').onclick = function () { openExternalWithExactName({ path: ae.path, name: ae.name, mimeType: ae.mimeType }); };
+    } else if (mc.kind === 'folder') {
+      var fViewHtml = '';
+      if (mc.sourceType === 'device' && mc.fmPath) {
+        var fmListRes = {};
+        if (hasNative() && window.NativeNotes.listDeviceDir) {
+          try { fmListRes = JSON.parse(window.NativeNotes.listDeviceDir(mc.fmPath) || '{}'); } catch (ef) { }
+        }
+        var dEntries = Array.isArray(fmListRes.entries) ? fmListRes.entries : [];
+        var canUpD = mc.fmRoot && mc.fmPath !== mc.fmRoot && mc.fmPath.length > mc.fmRoot.length;
+        fViewHtml += '<div class="mt-player-controls" style="margin-bottom:4px">' +
+          (canUpD ? '<button type="button" class="mini-pill" id="mtFldUpBtn">&lsaquo; Up</button>' : '') +
+          '<span class="dialog-copy" style="margin:0">' + esc((mc.title || 'Folder') + ' (' + dEntries.length + ')') + '</span></div>' +
+          '<div class="mt-stage-list">';
+        for (var de = 0; de < dEntries.length; de++) {
+          var den = dEntries[de];
+          fViewHtml += '<div class="swap-row" data-mt-dfm="' + de + '" style="cursor:pointer"><div class="swap-row-main"><span class="swap-rank">' + (den.isDir ? 'DIR' : esc((den.ext || 'FILE').toUpperCase())) + '</span><span class="swap-title">' + renderSafeTitleHtml(den.name, 42) + '</span></div><span class="dialog-copy" style="margin:0">' + (den.isDir ? 'Open' : fmFormatBytes(den.size || 0)) + '</span></div>';
+        }
+        if (!dEntries.length) fViewHtml += '<p class="dialog-copy">Empty directory.</p>';
+        fViewHtml += '</div>';
+        stg.innerHTML = fsHtml + fViewHtml;
+        if ($('#mtFldUpBtn')) $('#mtFldUpBtn').onclick = function () {
+          var ix = mc.fmPath.lastIndexOf('/');
+          if (ix > 0) mc.fmPath = mc.fmPath.slice(0, ix);
+          mc.title = mc.fmPath.split('/').pop() || 'Folder';
+          renderMiniTheatreStage();
+        };
+        var dfRows = $$('[data-mt-dfm]', stg);
+        for (var dfr = 0; dfr < dfRows.length; dfr++) dfRows[dfr].onclick = function () {
+          var en = dEntries[parseInt(this.getAttribute('data-mt-dfm'), 10)];
+          if (!en) return;
+          if (en.isDir) { mc.fmPath = en.path; mc.title = en.name; renderMiniTheatreStage(); return; }
+          var grp = fileTypeGroup(en);
+          if (grp === 'archives') {
+            miniTheatreContent = { kind: 'archive', title: en.name, text: '', path: en.path, sourceType: 'device', mimeType: en.mimeType || 'application/zip', backToFolder: clone(mc) };
+          } else {
+            var k2 = grp === 'images' ? 'image' : (grp === 'videos' ? 'video' : (grp === 'audio' ? 'audio' : 'file'));
+            var txt2 = '';
+            if (k2 === 'file' && isTextBasedFile(en) && hasNative() && window.NativeNotes.readDeviceTextFile) {
+              try { var rt = JSON.parse(window.NativeNotes.readDeviceTextFile(en.path) || '{}'); if (rt.ok) txt2 = rt.text || ''; } catch (et) { }
+            }
+            miniTheatreContent = { kind: k2, title: en.name, text: txt2, path: en.path, sourceType: 'device', mimeType: en.mimeType || inferMimeFromName(en.name), backToFolder: clone(mc) };
+          }
+          renderMiniTheatreStage();
+        };
+      } else {
+        var curFld = mc.folderId ? currentFolder(mc.folderId) : null;
+        var stk = mc.folderStack || (curFld ? [curFld.id] : []);
+        var canUpW = stk.length > 1;
+        fViewHtml += '<div class="mt-player-controls" style="margin-bottom:4px">' +
+          (canUpW ? '<button type="button" class="mini-pill" id="mtFldUpBtn">&lsaquo; Back</button>' : '') +
+          '<span class="dialog-copy" style="margin:0">' + esc(curFld ? folderPathName(curFld.id) : (mc.title || 'Folder')) + '</span></div>';
+        if (!curFld) {
+          fViewHtml += '<p class="dialog-copy">Folder unavailable.</p>';
+          stg.innerHTML = fsHtml + fViewHtml;
+        } else {
+          fViewHtml += '<div class="mt-stage-list">';
+          var subFlds = state.folders.filter(function (f) { return !f.trashedAt && f.parentId === curFld.id; });
+          var fldNotes = state.notes.filter(function (n) { return !n.trashedAt && n.folderId === curFld.id; });
+          var fldAtts = curFld.attachments || [];
+          var fldSfiles = (state.files || []).filter(function (sf) { return !sf.trashedAt && sf.folderId === curFld.id; });
+          for (var sf0 = 0; sf0 < subFlds.length; sf0++) fViewHtml += '<div class="swap-row" data-mt-wsub="' + esc(subFlds[sf0].id) + '" style="cursor:pointer"><div class="swap-row-main"><span class="swap-rank">DIR</span><span class="swap-title">' + renderSafeTitleHtml(subFlds[sf0].name, 42) + '</span></div></div>';
+          for (var fn0 = 0; fn0 < fldNotes.length; fn0++) fViewHtml += '<div class="swap-row" data-mt-wnote="' + esc(fldNotes[fn0].id) + '" style="cursor:pointer"><div class="swap-row-main"><span class="swap-rank">' + (fldNotes[fn0].kind === 'article' ? 'ART' : 'NOTE') + '</span><span class="swap-title">' + renderSafeTitleHtml(fldNotes[fn0].title || 'Untitled', 42) + '</span></div></div>';
+          for (var fa0 = 0; fa0 < fldAtts.length; fa0++) fViewHtml += '<div class="swap-row" data-mt-watt="' + esc(fldAtts[fa0].id) + '" style="cursor:pointer"><div class="swap-row-main"><span class="swap-rank">FILE</span><span class="swap-title">' + renderSafeTitleHtml(fldAtts[fa0].name || 'File', 42) + '</span></div></div>';
+          for (var fs0 = 0; fs0 < fldSfiles.length; fs0++) fViewHtml += '<div class="swap-row" data-mt-wsf="' + esc(fldSfiles[fs0].id) + '" style="cursor:pointer"><div class="swap-row-main"><span class="swap-rank">FILE</span><span class="swap-title">' + renderSafeTitleHtml(fldSfiles[fs0].name || 'File', 42) + '</span></div></div>';
+          if (!subFlds.length && !fldNotes.length && !fldAtts.length && !fldSfiles.length) fViewHtml += '<p class="dialog-copy">Folder is empty.</p>';
+          fViewHtml += '</div>';
+          stg.innerHTML = fsHtml + fViewHtml;
+          if ($('#mtFldUpBtn')) $('#mtFldUpBtn').onclick = function () { stk.pop(); mc.folderId = stk[stk.length - 1]; renderMiniTheatreStage(); };
+          var wsEls = $$('[data-mt-wsub]', stg);
+          for (var wi = 0; wi < wsEls.length; wi++) wsEls[wi].onclick = function () { var nid = this.getAttribute('data-mt-wsub'); stk.push(nid); mc.folderId = nid; mc.folderStack = stk; renderMiniTheatreStage(); };
+          var wnEls = $$('[data-mt-wnote]', stg);
+          for (var wni = 0; wni < wnEls.length; wni++) wnEls[wni].onclick = function () {
+            var id = this.getAttribute('data-mt-wnote');
+            for (var x = 0; x < state.notes.length; x++) if (state.notes[x].id === id) {
+              miniTheatreContent = { kind: state.notes[x].kind === 'article' ? 'article' : 'note', title: state.notes[x].title || '', text: plainText(state.notes[x].content || ''), path: '', mimeType: '', backToFolder: clone(mc) };
+              renderMiniTheatreStage(); return;
+            }
+          };
+          function openMtWsFile(fo) {
+            var grp = fileTypeGroup(fo), k = grp === 'archives' ? 'archive' : (grp === 'images' ? 'image' : (grp === 'videos' ? 'video' : (grp === 'audio' ? 'audio' : 'file')));
+            var txt = fo.description || '';
+            if (k === 'file' && fo.path && isTextBasedFile(fo) && hasNative() && window.NativeNotes.readAttachmentText) {
+              try { var r = JSON.parse(window.NativeNotes.readAttachmentText(fo.path) || '{}'); if (r.ok) txt = r.text || ''; } catch (e) { }
+            }
+            miniTheatreContent = { kind: k, title: fo.name || 'File', text: txt, path: fo.path || '', sourceType: 'attachment', mimeType: fo.mimeType || inferMimeFromName(fo.name || ''), backToFolder: clone(mc) };
+            renderMiniTheatreStage();
+          }
+          var waEls = $$('[data-mt-watt]', stg);
+          for (var wai = 0; wai < waEls.length; wai++) waEls[wai].onclick = function () {
+            var aid = this.getAttribute('data-mt-watt');
+            for (var y = 0; y < fldAtts.length; y++) if (fldAtts[y].id === aid) { openMtWsFile(fldAtts[y]); return; }
+          };
+          var wsfEls = $$('[data-mt-wsf]', stg);
+          for (var wsfi = 0; wsfi < wsfEls.length; wsfi++) wsfEls[wsfi].onclick = function () {
+            var sid = this.getAttribute('data-mt-wsf');
+            for (var z = 0; z < fldSfiles.length; z++) if (fldSfiles[z].id === sid) { openMtWsFile(fldSfiles[z]); return; }
+          };
+        }
+      }
+    } else if (mc.kind === 'archive' && mc.path) {
+      var aRes = {};
+      if (hasNative() && window.NativeNotes.listArchiveEntries) {
+        try { aRes = JSON.parse(window.NativeNotes.listArchiveEntries(mc.sourceType || 'attachment', mc.path, mc.title || 'Archive', mc.password || '') || '{}'); } catch (ea) { aRes = { ok: false, error: 'Archive read failed.' }; }
+      } else {
+        aRes = { ok: false, error: 'Archive viewer requires native bridge.' };
+      }
+      var backBar = mc.backToFolder ? '<button type="button" class="mini-pill" id="mtBackFldBtn">&lsaquo; Back to Folder</button>' : '';
+      if (!aRes.ok) {
+        var errH = '<div class="mt-player-controls">' + backBar + '<span class="dialog-copy" style="margin:0">' + esc(aRes.error || 'Cannot inspect archive') + '</span>' +
+          (aRes.needPassword ? '<button type="button" class="mini-pill" id="mtArcUnlockBtn">Enter Password</button>' : '') + '</div>';
+        stg.innerHTML = fsHtml + errH;
+        if ($('#mtArcUnlockBtn')) $('#mtArcUnlockBtn').onclick = function () {
+          showDialog({
+            icon: '&#128274;', eyebrow: 'ENCRYPTED ARCHIVE', title: mc.title || 'Archive',
+            body: '<input class="dialog-input" id="mtArcPw" type="password" placeholder="Password">',
+            actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Unlock', primary: true, onClick: function () { mc.password = $('#mtArcPw').value || ''; closeDialog(); renderMiniTheatreStage(); } }]
+          });
+        };
+      } else {
+        var aEntries = Array.isArray(aRes.entries) ? aRes.entries : [], aq = mc._arcQ || '';
+        var aListHtml = '<div class="mt-player-controls" style="margin-bottom:4px">' + backBar +
+          '<input class="dialog-input" id="mtArcSearchInp" style="flex:1;min-width:120px;margin:0;height:28px" placeholder="Search archive (' + aEntries.length + ')..." value="' + esc(aq) + '"></div>' +
+          '<div class="mt-stage-list" id="mtArcList">';
+        function buildMtArcRows(q) {
+          var ql = String(q || '').trim().toLowerCase(), h = '';
+          for (var ai = 0; ai < aEntries.length; ai++) {
+            var ae0 = aEntries[ai], rPath = ae0.relPath || ae0.name || '';
+            if (ql && rPath.toLowerCase().indexOf(ql) < 0) continue;
+            h += '<div class="swap-row" data-mt-arce="' + ai + '" style="cursor:pointer"><div class="swap-row-main"><span class="swap-rank">' + (ai + 1) + '</span><span class="swap-title">' + renderSafeTitleHtml(rPath, 42) + '</span></div><span class="dialog-copy" style="margin:0">' + fmFormatBytes(ae0.size || 0) + '</span></div>';
+          }
+          return h || '<p class="dialog-copy">No matching entries.</p>';
+        }
+        aListHtml += buildMtArcRows(aq) + '</div>';
+        stg.innerHTML = fsHtml + aListHtml;
+        function bindMtArcRows() {
+          var rows = $$('[data-mt-arce]', stg);
+          for (var r = 0; r < rows.length; r++) rows[r].onclick = function () {
+            var ent = aEntries[parseInt(this.getAttribute('data-mt-arce'), 10)];
+            if (!ent || !window.NativeNotes.extractArchiveEntryForView) return;
+            var xr = JSON.parse(window.NativeNotes.extractArchiveEntryForView(mc.sourceType || 'attachment', mc.path, mc.title || 'Archive', ent.relPath || ent.name, mc.password || '') || '{}');
+            if (!xr.ok || !xr.path) { showToast(xr.error || 'Could not open archive entry.'); return; }
+            mtArcEntryView = { name: xr.name || ent.name, path: xr.path, mimeType: xr.mimeType || inferMimeFromName(xr.name || ent.name), size: xr.size || ent.size, isText: !!xr.isText, text: xr.text || '' };
+            renderMiniTheatreStage();
+          };
+        }
+        bindMtArcRows();
+        if ($('#mtArcSearchInp')) $('#mtArcSearchInp').oninput = function () {
+          mc._arcQ = this.value || '';
+          if ($('#mtArcList')) { $('#mtArcList').innerHTML = buildMtArcRows(mc._arcQ); bindMtArcRows(); }
+        };
+      }
+    } else if (mc.kind === 'image' && mc.path) {
+      var iSrc = resolveMtMediaUrl(mc);
+      stg.innerHTML = fsHtml + (mc.backToFolder ? '<button type="button" class="mini-pill" id="mtBackFldBtn" style="margin-bottom:4px">&lsaquo; Back to Folder</button>' : '') +
+        '<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><img src="' + esc(iSrc) + '" alt="">';
     } else if (mc.kind === 'video' && mc.path) {
-      var vSrc = mc.path.indexOf('http') === 0 ? mc.path : attachmentUrl({ path: mc.path, mimeType: mc.mimeType || 'video/*' });
-      stg.innerHTML = fsHtml + '<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><video controls playsinline src="' + esc(vSrc) + '" style="max-height:100%"></video>';
+      var vSrc = resolveMtMediaUrl(mc);
+      stg.innerHTML = fsHtml + '<div class="mt-media-box">' +
+        '<div class="mt-player-controls">' + (mc.backToFolder ? '<button type="button" class="mini-pill" id="mtBackFldBtn">&lsaquo; Folder</button>' : '') +
+        '<button type="button" class="mini-pill" id="mtSeekBackBtn">&#9664; 10s</button>' +
+        '<button type="button" class="mini-pill" id="mtPlayPauseBtn">&#9654; Play / Pause</button>' +
+        '<button type="button" class="mini-pill" id="mtSeekFwdBtn">10s &#9654;</button>' +
+        '<button type="button" class="mini-pill" id="mtExtPlayBtn">Native Player</button></div>' +
+        '<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '">' +
+        '<video id="mtMediaEl" controls playsinline preload="metadata" src="' + esc(vSrc) + '" style="width:100%;max-height:100%;border-radius:8px"></video></div>';
     } else if (mc.kind === 'audio' && mc.path) {
-      var aSrc = mc.path.indexOf('http') === 0 ? mc.path : attachmentUrl({ path: mc.path, mimeType: mc.mimeType || 'audio/*' });
-      stg.innerHTML = fsHtml + '<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><audio controls src="' + esc(aSrc) + '"></audio>';
-    } else if (mc.kind === 'file' && mc.path) {
-      stg.innerHTML = fsHtml + '<div class="mt-inline-wrap"><input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><textarea class="mt-inline-body" id="mtStageBodyInp" placeholder="">' + esc(mc.text || '') + '</textarea></div>';
+      var aSrc = resolveMtMediaUrl(mc);
+      stg.innerHTML = fsHtml + '<div class="mt-media-box">' +
+        '<div class="mt-player-controls">' + (mc.backToFolder ? '<button type="button" class="mini-pill" id="mtBackFldBtn">&lsaquo; Folder</button>' : '') +
+        '<button type="button" class="mini-pill" id="mtSeekBackBtn">&#9664; 10s</button>' +
+        '<button type="button" class="mini-pill" id="mtPlayPauseBtn">&#9654; Play / Pause</button>' +
+        '<button type="button" class="mini-pill" id="mtSeekFwdBtn">10s &#9654;</button>' +
+        '<button type="button" class="mini-pill" id="mtExtPlayBtn">Native Player</button></div>' +
+        '<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '">' +
+        '<audio id="mtMediaEl" controls preload="metadata" src="' + esc(aSrc) + '" style="width:100%"></audio></div>';
     } else {
-      stg.innerHTML = fsHtml + '<div class="mt-inline-wrap"><input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><textarea class="mt-inline-body" id="mtStageBodyInp" placeholder="">' + esc(mc.text || '') + '</textarea></div>';
+      stg.innerHTML = fsHtml + (mc.backToFolder ? '<button type="button" class="mini-pill" id="mtBackFldBtn" style="margin-bottom:4px">&lsaquo; Back to Folder</button>' : '') +
+        '<div class="mt-inline-wrap"><input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><textarea class="mt-inline-body" id="mtStageBodyInp" placeholder="">' + esc(mc.text || '') + '</textarea></div>';
     }
+
+    if ($('#mtBackFldBtn')) $('#mtBackFldBtn').onclick = function () {
+      if (mc.backToFolder) { miniTheatreContent = mc.backToFolder; mtArcEntryView = null; renderMiniTheatreStage(); }
+    };
+    if ($('#mtMediaEl')) {
+      var mEl = $('#mtMediaEl');
+      if ($('#mtSeekBackBtn')) $('#mtSeekBackBtn').onclick = function () { try { mEl.currentTime = Math.max(0, (mEl.currentTime || 0) - 10); } catch (e) { } };
+      if ($('#mtSeekFwdBtn')) $('#mtSeekFwdBtn').onclick = function () { try { mEl.currentTime = (mEl.currentTime || 0) + 10; } catch (e) { } };
+      if ($('#mtPlayPauseBtn')) $('#mtPlayPauseBtn').onclick = function () { try { if (mEl.paused) mEl.play(); else mEl.pause(); } catch (e) { } };
+      if ($('#mtExtPlayBtn')) $('#mtExtPlayBtn').onclick = function () {
+        if (mc.sourceType === 'device' && hasNative() && window.NativeNotes.openDeviceFileExternal) {
+          window.NativeNotes.openDeviceFileExternal(mc.path, mc.mimeType || '');
+        } else {
+          openExternalWithExactName({ path: mc.path, name: mc.title || 'Media', mimeType: mc.mimeType || '' });
+        }
+      };
+    }
+    if ($('#mtOpenRecordsBtn')) $('#mtOpenRecordsBtn').onclick = function () { openMtRecordsModal(); };
 
     if ($('#mtStageTitleInp')) $('#mtStageTitleInp').oninput = function () {
       if (!miniTheatreContent || miniTheatreContent.kind === 'none') miniTheatreContent = { kind: 'quote', title: '', text: '', path: '', mimeType: '' };
@@ -13076,15 +13764,47 @@
     };
     var itemBtns = $$('[data-mt-item]', stg);
     for (var bi = 0; bi < itemBtns.length; bi++) itemBtns[bi].onclick = function () {
-      var mid = this.getAttribute('data-mt-item'), items = mtEnsureItems();
-      for (var j = 0; j < items.length; j++) if (items[j].id === mid) {
-        var o = items[j], knd = o.kind === 'file' && o.path ? ((o.mimeType || '').indexOf('image/') === 0 ? 'image' : ((o.mimeType || '').indexOf('video/') === 0 ? 'video' : ((o.mimeType || '').indexOf('audio/') === 0 ? 'audio' : 'file'))) : 'quote';
-        activeMtItemId = o.id;
-        miniTheatreContent = { kind: knd, title: o.title || o.name || '', text: o.content || o.description || '', path: o.path || '', mimeType: o.mimeType || '' };
-        renderMiniTheatreStage();
+      var mid = this.getAttribute('data-mt-item'), o = findMtItem(mid);
+      if (o) {
+        applyMtItemToStage(o);
         showToast('Loaded into Mini Theatre.');
-        return;
       }
+    };
+  }
+
+  function openMtRecordsModal() {
+    var items = mtEnsureItems(), qVal = '';
+    function renderRows(q) {
+      var ql = String(q || '').trim().toLowerCase(), h = '';
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i], nm = it.title || it.name || 'Untitled';
+        if (ql && (nm + ' ' + (it.kind || '') + ' ' + (it.category || '') + ' ' + (it.tags || '')).toLowerCase().indexOf(ql) < 0) continue;
+        h += '<div class="swap-row' + (activeMtItemId === it.id ? ' swap-picked' : '') + '" data-mtrec-id="' + esc(it.id) + '" style="cursor:pointer">' +
+          '<div class="swap-row-main"><span class="swap-rank">#' + (it.assignedNumber || (i + 1)) + '</span>' +
+          '<div><div class="swap-title">' + renderSafeTitleHtml(nm, 46) + '</div>' +
+          '<div class="dialog-copy" style="margin:0">' + esc(String(it.kind || 'item').toUpperCase() + (it.category ? (' · ' + it.category) : '')) + '</div></div></div>' +
+          '<button type="button" class="tax-act-btn">Open</button></div>';
+      }
+      return h || '<p class="dialog-copy">No Mini Theatre records saved yet.</p>';
+    }
+    showDialog({
+      dialogId: 'mt-records', icon: '&#9654;', eyebrow: 'MINI THEATRE LIBRARY', title: 'Saved Records (' + items.length + ')', wide: true,
+      body: '<input class="dialog-input" id="mtRecSearchInp" placeholder="Search saved Mini Theatre records..." autocomplete="off">' +
+            '<div class="trash-folder-list" id="mtRecList" style="max-height:46vh">' + renderRows('') + '</div>',
+      actions: [{ label: 'Close', onClick: closeDialog }]
+    });
+    function bindRows() {
+      var rs = $$('[data-mtrec-id]', $('#mtRecList'));
+      for (var i = 0; i < rs.length; i++) rs[i].onclick = function (ev) {
+        if (ev && ev.target && ev.target.closest && ev.target.closest('[data-copy-title]')) return;
+        var o = findMtItem(this.getAttribute('data-mtrec-id'));
+        if (o) { closeDialog(); applyMtItemToStage(o); }
+      };
+    }
+    bindRows();
+    if ($('#mtRecSearchInp')) $('#mtRecSearchInp').oninput = function () {
+      qVal = this.value || '';
+      if ($('#mtRecList')) { $('#mtRecList').innerHTML = renderRows(qVal); bindRows(); }
     };
   }
 
@@ -13094,7 +13814,7 @@
     snapshotHScroll(topRep, mtTopScrollMem);
     var secKey = mtActiveSecKey(), allMt = mtEnsureItems(), filtered = mtFilteredItems();
     var subs = getSubsectionsFor(secKey, false), actSub = getActiveSubFilter(secKey), qSub = String(activeSubSecSearch || '').trim().toLowerCase();
-    var subBarHtml = '<div class="subsec-quick-row">' +
+    var subBarHtml = '<div class="top-search-section" data-top-sec="mtsub"><div class="subsec-quick-row">' +
       '<input class="dialog-input" id="mtSubQInp" placeholder="Quick search subsection..." value="' + esc(activeSubSecSearch || '') + '" autocomplete="off">' +
       '<select class="tax-select" id="mtSubQSel">' + buildSubsecQuickOptionsHtml(secKey, false, actSub, qSub) + '</select>' +
     '</div><div class="subsec-bar-wrap">' +
@@ -13112,7 +13832,7 @@
     subBarHtml += '</div><div class="subsec-fixed-btns">' +
       '<button type="button" class="subsec-chip add-chip" id="mtAddSubBtn" title="Add Subsection">+</button>' +
       '<button type="button" class="subsec-chip reorder-chip" id="mtReoSubBtn" title="Reorder Subsections">&#8645;</button>' +
-    '</div></div>';
+    '</div></div></div>';
 
     var flt = getSecTaxFilter(secKey);
     var catCounts = collectSecTaxCounts(secKey, allMt, 'categories', false);
@@ -13174,6 +13894,7 @@
     if ($('#mtCatReoBtn')) $('#mtCatReoBtn').onclick = function () { openReorderSecTaxDialog(secKey, 'categories', false, allMt, function () { syncMiniTheatreUi(); }); };
     if ($('#mtTagReoBtn')) $('#mtTagReoBtn').onclick = function () { openReorderSecTaxDialog(secKey, 'tags', false, allMt, function () { syncMiniTheatreUi(); }); };
     restoreHScroll(topRep, mtTopScrollMem);
+    wireTopPanelSearchFocus(topRep);
   }
 
   function syncMiniTheatreUi() {
@@ -13227,15 +13948,136 @@
     if (miniTheatreFullscreen) renderMiniTheatreFullscreenChrome();
   }
 
+  function openMtWorkspaceDualPicker(kind) {
+    var titleLbl = kind === 'article' ? 'Pick Article' : (kind === 'folder' ? 'Pick Folder' : (kind === 'file' ? 'Pick Workspace File' : 'Pick Note'));
+    var stdList = [], privList = [];
+    function collectFor(privFlag, targetArr) {
+      if (kind === 'note' || kind === 'article') {
+        var wantArt = (kind === 'article');
+        for (var n = 0; n < state.notes.length; n++) {
+          var nt = state.notes[n];
+          if (nt.trashedAt || !!nt.isPrivate !== privFlag) continue;
+          if (wantArt ? (nt.kind !== 'article') : (nt.kind === 'article')) continue;
+          targetArr.push({ id: nt.id, num: nt.assignedNumber, title: nt.title || 'Untitled', meta: nt.category || '', tags: nt.tags || '', locked: !!nt.locked, raw: nt });
+        }
+      } else if (kind === 'folder') {
+        for (var f = 0; f < state.folders.length; f++) {
+          var fd = state.folders[f];
+          if (fd.trashedAt || !!fd.isPrivate !== privFlag) continue;
+          targetArr.push({ id: fd.id, num: fd.assignedNumber, title: folderPathName(fd.id), meta: fd.category || '', tags: fd.tags || '', locked: !!fd.locked, raw: fd });
+        }
+      } else if (kind === 'file') {
+        var pool = computeFilesItemsForSpace(privFlag, 'all');
+        for (var p = 0; p < pool.length; p++) {
+          var it = pool[p], fo = it.sfile || it.file || it.asset;
+          if (!fo || !fo.path) continue;
+          targetArr.push({ id: it.key || ('p' + p), num: fo.assignedNumber, title: fo.name || 'File', meta: it.originLabel || '', tags: fo.tags || '', locked: false, raw: it });
+        }
+      }
+    }
+    collectFor(false, stdList);
+    collectFor(true, privList);
+
+    function buildSpaceRows(arr, side, q) {
+      var ql = String(q || '').trim().toLowerCase(), h = '';
+      for (var i = 0; i < arr.length; i++) {
+        var o = arr[i], hay = ((o.num || '') + ' ' + o.title + ' ' + o.meta + ' ' + o.tags).toLowerCase();
+        if (ql && hay.indexOf(ql) < 0) continue;
+        h += '<div class="swap-row" data-mtdual-side="' + side + '" data-mtdual-idx="' + i + '" style="cursor:pointer">' +
+          '<div class="swap-row-main"><span class="swap-rank">#' + (o.num || '-') + '</span>' +
+          '<div><div class="swap-title">' + renderSafeTitleHtml(o.title, 44) + '</div>' +
+          (o.meta ? '<div class="dialog-copy" style="margin:0">' + esc(o.meta) + '</div>' : '') + '</div></div>' +
+          (o.locked ? '<span class="badge locked-badge">Lock</span>' : '') + '</div>';
+      }
+      return h || '<p class="dialog-copy">No matching items.</p>';
+    }
+
+    var body =
+      '<div class="sec-tax-box mt-dual-block">' +
+        '<div class="sec-tax-head"><span class="sec-tax-title">Standard Space <span class="sec-tax-cnt">(' + stdList.length + ')</span></span></div>' +
+        '<input class="dialog-input" id="mtDualStdQ" placeholder="Search Standard ' + kind + 's..." autocomplete="off">' +
+        '<div class="trash-folder-list" id="mtDualStdList" style="max-height:24vh">' + buildSpaceRows(stdList, 'std', '') + '</div>' +
+      '</div>' +
+      '<div class="sec-tax-box mt-dual-block" style="margin-bottom:0">' +
+        '<div class="sec-tax-head"><span class="sec-tax-title">Private Space <span class="sec-tax-cnt">(' + privList.length + ')</span></span></div>' +
+        '<input class="dialog-input" id="mtDualPrivQ" placeholder="Search Private ' + kind + 's..." autocomplete="off">' +
+        '<div class="trash-folder-list" id="mtDualPrivList" style="max-height:24vh">' + buildSpaceRows(privList, 'priv', '') + '</div>' +
+      '</div>';
+
+    showDialog({
+      dialogId: 'mt-dual:' + kind, icon: '&#9654;', eyebrow: 'STANDARD & PRIVATE SPACE', title: titleLbl, wide: true, body: body,
+      actions: [{ label: 'Cancel', onClick: closeDialog }]
+    });
+
+    function loadPickedEntry(entry) {
+      function proceed() {
+        var rec;
+        if (kind === 'note' || kind === 'article') {
+          var nt = entry.raw;
+          rec = { kind: nt.kind === 'article' ? 'article' : 'note', title: nt.title || 'Untitled', text: plainText(nt.content || ''), path: '', sourceType: 'attachment', mimeType: '', category: nt.category || '', tags: nt.tags || '' };
+          upsertMtRecord(rec, 'note:' + nt.id);
+        } else if (kind === 'folder') {
+          var fl = entry.raw;
+          rec = { kind: 'folder', title: fl.name || 'Folder', text: fl.description || '', folderId: fl.id, folderStack: [fl.id], path: '', sourceType: 'workspace', mimeType: '', category: fl.category || '', tags: fl.tags || '' };
+          upsertMtRecord(rec, 'folder:' + fl.id);
+        } else {
+          var fi = entry.raw, fo = fi.sfile || fi.file || fi.asset || {}, grp = fileTypeGroup(fo);
+          var mk = grp === 'archives' ? 'archive' : (grp === 'images' ? 'image' : (grp === 'videos' ? 'video' : (grp === 'audio' ? 'audio' : 'file')));
+          var fTxt = fo.description || '';
+          if (mk === 'file' && fo.path && hasNative() && window.NativeNotes.readAttachmentText && isTextBasedFile(fo)) {
+            try { var rr = JSON.parse(window.NativeNotes.readAttachmentText(fo.path) || '{}'); if (rr.ok && typeof rr.text === 'string') fTxt = rr.text; } catch (e) { }
+          }
+          rec = { kind: mk, title: fo.name || 'File', text: fTxt, path: fo.path || '', sourceType: 'attachment', mimeType: fo.mimeType || inferMimeFromName(fo.name || ''), category: fo.category || '', tags: fo.tags || '' };
+          upsertMtRecord(rec, fi.key || ('path:' + fo.path));
+        }
+        miniTheatreContent = rec;
+        miniTheatreMinimized = false;
+        closeDialog();
+        syncMiniTheatreUi();
+        showToast('Loaded "' + rec.title + '" into Mini Theatre.');
+      }
+      if (entry.locked) {
+        var scope = (kind === 'folder' ? 'folder_' : 'note_') + entry.id;
+        if (!sessionUnlocked[scope]) {
+          promptUnlock(scope, 'Item Locked', 'Verify PIN, Password, or Biometric to open "' + entry.title + '".', true, function () {
+            sessionUnlocked[scope] = true; proceed();
+          });
+          return;
+        }
+      }
+      proceed();
+    }
+
+    function bindDualRows(rootEl) {
+      var rows = $$('[data-mtdual-idx]', rootEl);
+      for (var i = 0; i < rows.length; i++) rows[i].onclick = function (ev) {
+        if (ev && ev.target && ev.target.closest && ev.target.closest('[data-copy-title]')) return;
+        var sd = this.getAttribute('data-mtdual-side'), idx = parseInt(this.getAttribute('data-mtdual-idx'), 10);
+        var arr = sd === 'priv' ? privList : stdList;
+        if (arr[idx]) loadPickedEntry(arr[idx]);
+      };
+    }
+    bindDualRows($('#dialogBody'));
+    if ($('#mtDualStdQ')) $('#mtDualStdQ').oninput = function () {
+      if ($('#mtDualStdList')) { $('#mtDualStdList').innerHTML = buildSpaceRows(stdList, 'std', this.value); bindDualRows($('#mtDualStdList')); }
+    };
+    if ($('#mtDualPrivQ')) $('#mtDualPrivQ').oninput = function () {
+      if ($('#mtDualPrivList')) { $('#mtDualPrivList').innerHTML = buildSpaceRows(privList, 'priv', this.value); bindDualRows($('#mtDualPrivList')); }
+    };
+  }
+
   function openMiniTheatreContentPicker() {
+    var recCnt = mtEnsureItems().length;
     var html = '<div class="action-hub-grid">' +
       '<button type="button" class="action-hub-btn" data-mtp="quote">' + SVG_EDIT_SM + '<span>Blank / Text Card</span></button>' +
-      '<button type="button" class="action-hub-btn" data-mtp="picknote">' + SVG_NOTE + '<span>Pick App Note</span></button>' +
+      '<button type="button" class="action-hub-btn" data-mtp="picknote">' + SVG_NOTE + '<span>Pick Note</span></button>' +
+      '<button type="button" class="action-hub-btn" data-mtp="pickarticle">' + SVG_ART + '<span>Pick Article</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="pickfolder">' + SVG_FOLDER + '<span>Pick Folder</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="pickfile">' + SVG_FILE + '<span>Pick File</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="img">' + SVG_COVER + '<span>Pick Image / GIF</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="vid">' + SVG_PLAY + '<span>Pick Video</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="aud">' + SVG_ART + '<span>Pick Audio</span></button>' +
+      '<button type="button" class="action-hub-btn" data-mtp="records">' + SVG_CAT + '<span>Saved Records (' + recCnt + ')</span></button>' +
       '<button type="button" class="action-hub-btn danger" data-mtp="clear">' + SVG_DEL + '<span>Clear Theatre</span></button>' +
     '</div>';
     showDialog({
@@ -13246,106 +14088,42 @@
     for (var i = 0; i < bs.length; i++) bs[i].onclick = function () {
       var k = this.getAttribute('data-mtp');
       if (k === 'clear') {
+        activeMtItemId = ''; mtArcEntryView = null;
         miniTheatreContent = { kind: 'none', title: '', text: '', path: '', mimeType: '' };
         closeDialog(); syncMiniTheatreUi(); return;
       }
+      if (k === 'records') { openMtRecordsModal(); return; }
       if (k === 'quote') {
         showDialog({
           icon: '&#9998;', eyebrow: 'MINI THEATRE', title: 'Title & Content',
           body: '<input class="dialog-input" id="mtQtTitle" value="' + esc(miniTheatreContent.title || '') + '" placeholder="">' +
                 '<textarea class="dialog-input" id="mtQtBody" rows="4" style="height:auto;min-height:84px;padding:8px" placeholder="">' + esc(miniTheatreContent.text || '') + '</textarea>',
           actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Show in Theatre', primary: true, onClick: function () {
-            miniTheatreContent = { kind: 'quote', title: ($('#mtQtTitle').value || '').trim(), text: $('#mtQtBody').value || '', path: '', mimeType: '' };
-            miniTheatreMinimized = false; closeDialog(); syncMiniTheatreUi();
+            var qObj = { kind: 'quote', title: ($('#mtQtTitle').value || '').trim(), text: $('#mtQtBody').value || '', path: '', mimeType: '' };
+            upsertMtRecord(qObj, qObj.title ? ('quote:' + qObj.title) : '');
+            miniTheatreContent = qObj; miniTheatreMinimized = false; closeDialog(); syncMiniTheatreUi();
           } }]
         });
         return;
       }
-      if (k === 'picknote') {
-        var priv = isPrivateActive(), rows = '';
-        for (var n = 0; n < state.notes.length; n++) {
-          var nt = state.notes[n];
-          if (nt.trashedAt || !!nt.isPrivate !== priv) continue;
-          rows += '<div class="swap-row" data-mt-npick="' + esc(nt.id) + '"><div class="swap-row-main"><span class="swap-rank">#' + (nt.assignedNumber || '-') + '</span><span class="swap-title">' + esc(nt.title || 'Untitled') + '</span></div></div>';
-        }
-        showDialog({
-          icon: '&#128221;', eyebrow: 'PICK NOTE', title: 'Load Into Mini Theatre',
-          body: '<div class="trash-folder-list" style="max-height:42vh">' + (rows || '<p class="dialog-copy">No notes in active space.</p>') + '</div>',
-          actions: [{ label: 'Cancel', onClick: closeDialog }]
-        });
-        var nps = $$('[data-mt-npick]'); for (var j = 0; j < nps.length; j++) nps[j].onclick = function () {
-          var nid = this.getAttribute('data-mt-npick');
-          for (var z = 0; z < state.notes.length; z++) if (state.notes[z].id === nid) {
-            miniTheatreContent = { kind: 'note', title: state.notes[z].title || '', text: plainText(state.notes[z].content || ''), path: '', mimeType: '' };
-            miniTheatreMinimized = false; closeDialog(); syncMiniTheatreUi(); return;
-          }
-        };
-        return;
-      }
-      if (k === 'pickfolder') {
-        var privF = isPrivateActive(), fRows = '';
-        for (var fi = 0; fi < state.folders.length; fi++) {
-          var fd = state.folders[fi];
-          if (fd.trashedAt || !!fd.isPrivate !== privF) continue;
-          fRows += '<div class="swap-row" data-mt-fpick="' + esc(fd.id) + '"><div class="swap-row-main"><span class="swap-rank">#' + (fd.assignedNumber || '-') + '</span><span class="swap-title">' + esc(fd.name || 'Folder') + '</span></div></div>';
-        }
-        showDialog({
-          icon: '&#128193;', eyebrow: 'PICK FOLDER', title: 'Load Folder Into Mini Theatre',
-          body: '<div class="trash-folder-list" style="max-height:42vh">' + (fRows || '<p class="dialog-copy">No folders in active space.</p>') + '</div>',
-          actions: [{ label: 'Cancel', onClick: closeDialog }]
-        });
-        function applyPickedFolder(fld) {
-          var lines = [];
-          if (fld.description) lines.push(fld.description);
-          if (fld.category || fld.tags) lines.push((fld.category ? ('Category: ' + fld.category) : '') + (fld.tags ? (' · Tags: ' + fld.tags) : ''));
-          var subCnt = 0, childNotes = [];
-          for (var si = 0; si < state.folders.length; si++) if (!state.folders[si].trashedAt && state.folders[si].parentId === fld.id) subCnt++;
-          for (var ni = 0; ni < state.notes.length; ni++) if (!state.notes[ni].trashedAt && state.notes[ni].folderId === fld.id) childNotes.push(state.notes[ni].title || 'Untitled');
-          var atts = fld.attachments || [];
-          lines.push('Contents: ' + childNotes.length + ' note(s), ' + subCnt + ' subfolder(s), ' + atts.length + ' file(s)');
-          if (childNotes.length) lines.push('\nNotes:\n- ' + childNotes.slice(0, 20).join('\n- '));
-          if (atts.length) lines.push('\nFiles:\n- ' + atts.slice(0, 20).map(function (a) { return a.name || 'file'; }).join('\n- '));
-          miniTheatreContent = { kind: 'quote', title: fld.name || 'Folder', text: lines.join('\n').trim(), path: '', mimeType: '' };
-          miniTheatreMinimized = false; closeDialog(); syncMiniTheatreUi();
-        }
-        var fps = $$('[data-mt-fpick]'); for (var fx = 0; fx < fps.length; fx++) fps[fx].onclick = function () {
-          var pfid = this.getAttribute('data-mt-fpick');
-          var pf = currentFolder(pfid);
-          if (!pf) return;
-          if (pf.locked && !sessionUnlocked['folder_' + pf.id]) {
-            promptUnlock('folder_' + pf.id, 'Folder Locked', 'Verify PIN, Password, or Biometric to load "' + (pf.name || 'Folder') + '".', true, function () {
-              sessionUnlocked['folder_' + pf.id] = true; applyPickedFolder(pf);
-            });
-          } else applyPickedFolder(pf);
-        };
-        return;
-      }
+      if (k === 'picknote') { openMtWorkspaceDualPicker('note'); return; }
+      if (k === 'pickarticle') { openMtWorkspaceDualPicker('article'); return; }
+      if (k === 'pickfolder') { openMtWorkspaceDualPicker('folder'); return; }
       if (k === 'pickfile') {
-        var privFl = isPrivateActive(), pool = computeFilesItemsForSpace(privFl, 'all'), flRows = '';
-        for (var pi = 0; pi < pool.length; pi++) {
-          var pItem = pool[pi], fObj = pItem.sfile || pItem.file || pItem.asset || {};
-          var numV = (fObj.assignedNumber || (pi + 1));
-          flRows += '<div class="swap-row" data-mt-flpick="' + pi + '"><div class="swap-row-main"><span class="swap-rank">#' + numV + '</span><span class="swap-title">' + esc(fObj.name || 'Untitled File') + '</span></div></div>';
-        }
+        var fChoice = '<div class="action-hub-grid">' +
+          '<button type="button" class="action-hub-btn" id="mtPickWsFileBtn">' + SVG_FOLDER + '<span>Workspace (Standard &amp; Private)</span></button>' +
+          '<button type="button" class="action-hub-btn" id="mtPickDevFileBtn">' + SVG_UPLOAD + '<span>Pick File from Storage</span></button>' +
+        '</div>';
         showDialog({
-          icon: '&#128196;', eyebrow: 'PICK FILE', title: 'Load File Into Mini Theatre',
-          body: '<div class="trash-folder-list" style="max-height:42vh">' + (flRows || '<p class="dialog-copy">No files in active space.</p>') + '</div>',
+          dialogId: 'mt-pickfile-src', icon: '&#128196;', eyebrow: 'PICK FILE', title: 'Choose File Source', body: fChoice,
           actions: [{ label: 'Cancel', onClick: closeDialog }]
         });
-        var flPs = $$('[data-mt-flpick]'); for (var flx = 0; flx < flPs.length; flx++) flPs[flx].onclick = function () {
-          var idx = parseInt(this.getAttribute('data-mt-flpick'), 10), picked = pool[idx];
-          if (!picked) return;
-          var fo = picked.sfile || picked.file || picked.asset || {}, fg = fileTypeGroup(fo);
-          var mtK = (fg === 'images') ? 'image' : ((fg === 'videos') ? 'video' : ((fg === 'audio') ? 'audio' : 'file'));
-          var fTxt = fo.description || '';
-          if (mtK === 'file' && fo.path && hasNative() && window.NativeNotes.readAttachmentText && isTextBasedFile(fo)) {
-            try {
-              var rr = JSON.parse(window.NativeNotes.readAttachmentText(fo.path) || '{}');
-              if (rr.ok && typeof rr.text === 'string') fTxt = rr.text;
-            } catch (e) { }
-          }
-          miniTheatreContent = { kind: mtK, title: fo.name || 'File', text: fTxt, path: fo.path || '', mimeType: fo.mimeType || inferMimeFromName(fo.name || '') };
-          miniTheatreMinimized = false; closeDialog(); syncMiniTheatreUi();
+        if ($('#mtPickWsFileBtn')) $('#mtPickWsFileBtn').onclick = function () { openMtWorkspaceDualPicker('file'); };
+        if ($('#mtPickDevFileBtn')) $('#mtPickDevFileBtn').onclick = function () {
+          closeDialog();
+          pendingAttachmentKind = 'mt-anyfile';
+          if (hasNative()) window.NativeNotes.chooseAttachment('standalone-file');
+          else showToast('Native file picker unavailable.');
         };
         return;
       }
@@ -14309,6 +15087,7 @@
     var isTxtF = isTextBasedFile(file);
     var opts = [
       (isTxtF ? ['opennp', SVG_NOTE, 'In Notepad', ''] : null),
+      (fileTypeGroup(file) === 'archives' ? ['view_arc', SVG_ARCHIVE, 'View Archive', ''] : null),
       ['open', SVG_FILE, isTxtF ? 'Other App' : 'Open File', ''],
       ['save', SVG_EXP, 'Save Device', ''],
       ['assign', SVG_EDIT_SM, 'Assign # (' + (file.assignedNumber || '-') + ')', ''],
@@ -14333,6 +15112,7 @@
     for (var b = 0; b < btns.length; b++) btns[b].onclick = function () {
       var act = this.getAttribute('data-fia');
       if (act === 'opennp') { closeDialog(); openFileInNotepad({ kind: 'file', item: file, folder: folder }); return; }
+      if (act === 'view_arc') { closeDialog(); openArchiveViewerDialog({ sourceType: 'attachment', path: file.path, name: file.name || 'Archive', mimeType: file.mimeType }); return; }
       if (act === 'props') {
         openItemPropertiesDialog({
           id: file.id, name: file.name || 'File', type: 'Folder File', assignedNumber: file.assignedNumber,
@@ -14387,6 +15167,7 @@
     var isTxtSf = isTextBasedFile(sf);
     var opts = [
       (isTxtSf ? ['opennp', SVG_NOTE, 'In Notepad', ''] : null),
+      (fileTypeGroup(sf) === 'archives' ? ['view_arc', SVG_ARCHIVE, 'View Archive', ''] : null),
       ['open', SVG_FILE, isTxtSf ? 'Other App' : 'Open File', ''],
       ['save', SVG_EXP, 'Save Device', ''],
       ['assign', SVG_EDIT_SM, 'Assign # (' + (sf.assignedNumber || '-') + ')', ''],
@@ -14416,6 +15197,7 @@
     for (var b = 0; b < btns.length; b++) btns[b].onclick = function () {
       var act = this.getAttribute('data-sfa');
       if (act === 'opennp') { closeDialog(); openFileInNotepad({ kind: 'sfile', item: sf, folder: null }); return; }
+      if (act === 'view_arc') { closeDialog(); openArchiveViewerDialog({ sourceType: 'attachment', path: sf.path, name: sf.name || 'Archive', mimeType: sf.mimeType }); return; }
       if (act === 'props') {
         openItemPropertiesDialog({
           id: sf.id, name: sf.name || 'File', type: 'File', assignedNumber: sf.assignedNumber,
@@ -14489,6 +15271,7 @@
     if (!asset && nt.featureImage) asset = nt.featureImage;
     if (!asset || !asset.path) return;
     var opts = [
+      (fileTypeGroup(asset) === 'archives' ? ['view_arc', SVG_ARCHIVE, 'View Archive', ''] : null),
       ['open', SVG_FILE, 'Open File', ''],
       ['opennote', SVG_NOTE, 'Origin ' + (nt.kind === 'article' ? 'Article' : 'Note'), ''],
       ['save', SVG_EXP, 'Save Device', ''],
@@ -14496,7 +15279,7 @@
       ['share', SVG_SHARE, 'Share', '']
     ];
     var html = '<p class="dialog-copy">Origin: <b>' + esc(noteOriginLabel(nt)) + '</b></p><div class="action-hub-grid">';
-    for (var j = 0; j < opts.length; j++) html += '<button class="action-hub-btn ' + opts[j][3] + '" data-naa="' + opts[j][0] + '">' + opts[j][1] + '<span>' + opts[j][2] + '</span></button>';
+    for (var j = 0; j < opts.length; j++) if (opts[j]) html += '<button class="action-hub-btn ' + opts[j][3] + '" data-naa="' + opts[j][0] + '">' + opts[j][1] + '<span>' + opts[j][2] + '</span></button>';
     html += '</div>';
     showDialog({
       dialogId: 'nasset-actions:' + noteId + ':' + assetId,
@@ -14507,6 +15290,7 @@
     var btns = $$('[data-naa]');
     for (var b = 0; b < btns.length; b++) btns[b].onclick = function () {
       var act = this.getAttribute('data-naa');
+      if (act === 'view_arc') { closeDialog(); openArchiveViewerDialog({ sourceType: 'attachment', path: asset.path, name: asset.name || 'Archive', mimeType: asset.mimeType }); return; }
       if (act === 'open') { closeDialog(); openExternalWithExactName(asset); return; }
       if (act === 'opennote') { closeDialog(); openEditor(nt); return; }
       if (act === 'props') {
@@ -14831,12 +15615,22 @@
         }
         return;
       }
-      if ((pendingAttachmentKind === 'mt-image' || pendingAttachmentKind === 'mt-video' || pendingAttachmentKind === 'mt-audio') && items[0]) {
-        var mtKind = pendingAttachmentKind === 'mt-image' ? 'image' : (pendingAttachmentKind === 'mt-video' ? 'video' : 'audio');
-        miniTheatreContent = { kind: mtKind, title: items[0].name || mtKind.toUpperCase(), text: '', path: items[0].path, mimeType: items[0].mimeType || (mtKind + '/*') };
+      if ((pendingAttachmentKind === 'mt-image' || pendingAttachmentKind === 'mt-video' || pendingAttachmentKind === 'mt-audio' || pendingAttachmentKind === 'mt-anyfile') && items[0]) {
+        var pk = items[0], grpP = fileTypeGroup(pk);
+        var mtKind = pendingAttachmentKind === 'mt-image' ? 'image'
+          : (pendingAttachmentKind === 'mt-video' ? 'video'
+          : (pendingAttachmentKind === 'mt-audio' ? 'audio'
+          : (grpP === 'archives' ? 'archive' : (grpP === 'images' ? 'image' : (grpP === 'videos' ? 'video' : (grpP === 'audio' ? 'audio' : 'file'))))));
+        var pkTxt = '';
+        if (mtKind === 'file' && pk.path && hasNative() && window.NativeNotes.readAttachmentText && isTextBasedFile(pk)) {
+          try { var prd = JSON.parse(window.NativeNotes.readAttachmentText(pk.path) || '{}'); if (prd.ok && typeof prd.text === 'string') pkTxt = prd.text; } catch (ep) { }
+        }
+        var recM = { kind: mtKind, title: pk.name || mtKind.toUpperCase(), text: pkTxt, path: pk.path, sourceType: 'attachment', mimeType: pk.mimeType || inferMimeFromName(pk.name || '') };
+        upsertMtRecord(recM, 'path:' + pk.path);
+        miniTheatreContent = recM;
         miniTheatreOpen = true; miniTheatreMinimized = false;
         syncMiniTheatreUi();
-        showToast('Loaded "' + miniTheatreContent.title + '" into Mini Theatre.');
+        showToast('Loaded "' + recM.title + '" into Mini Theatre.');
         return;
       }
       if (pendingAttachmentKind === 'mt-library-file') {

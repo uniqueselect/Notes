@@ -5810,3 +5810,73 @@ body[data-theme="bw"] .prop-tile {
 .editor-panel .editor-scroll {
   min-height: 52px;
 }
+
+/* Top Slide Panel Focused Search Mode (Hide Clutter While Typing) */
+.top-edge-body.top-focus-searching > :not(.top-search-host) {
+  display: none !important;
+}
+.top-edge-body.top-focus-searching .sec-tax-stack.has-active-search > .sec-tax-box:not(.top-search-active) {
+  display: none !important;
+}
+.top-search-section {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 5px;
+}
+.top-search-done-pill {
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(56, 189, 248, 0.72);
+  background: rgba(56, 189, 248, 0.22);
+  color: #e0f2fe;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.top-edge-body:not(.top-focus-searching) .top-search-done-pill {
+  display: none !important;
+}
+
+/* Mini Theatre Dual Space Picker, Native Codec Player, Folder & Archive Stage */
+.mt-dual-block {
+  margin-bottom: 8px;
+}
+.mt-media-box {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 5px;
+}
+.mt-player-controls {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.mt-stage-list {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  max-height: 52vh;
+}
+.mt-records-strip {
+  display: -webkit-flex;
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 2px 0 4px;
+  margin-bottom: 4px;
+  scrollbar-width: none;
+}
+.mt-records-strip::-webkit-scrollbar { display: none; }
