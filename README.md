@@ -10,17 +10,17 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.9`** *(Latest)*: `v3.0.9` (`versionCode 65`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.9)
-> * **Prior Versions**: `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.10`** *(Latest)*: `v3.10` (`versionCode 66`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.10)
+> * **Prior Versions**: `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Mini Theatre Dual-Space Picker, Players & Browsers**: Separate searchable **Standard** and **Private** blocks for Notes, Articles, Folders & Workspace Files; **Pick File** from Workspace or Device Storage; persistent Saved Records with Top Slide Panel; HTTP 206 seekable `<audio>`/`<video>` playback; inline Folder Browser and Archive Viewer.
-* **Cross-Section Archive Viewing**: Inspect entries, search, unlock password-protected `.zip`/`.7z`/`.tar`/`.gz` archives, preview files inline or in Mini Theatre, and extract across `Files +`, Folder Files, Standalone Files, and Note Attachments.
-* **Top Panel Search Focus & Cross-Space Merge**: Focusing any Top Slide Panel search hides sibling chrome cleanly until selection or `Done`. Cross-space Multi-Select adds `Merge` beside Copy/Move to combine Standard, Private & `Files +` items at the first item's destination with Keep/Delete and Clipboard Queue support.
-* **Security, Studios & Quick Capture**: Local IndexedDB + scoped device storage, Keystore biometric/PIN/password locks, KitKat Calculator Disguise, 97-element Theme/Sounds/Combined Studios, Notification Tile & Home Widget.
+* **Mini Theatre Zero-Copy Reference Viewer**: Stream any size video/audio (`content://` or device paths via HTTP `206` range requests without internal storage import), view PDF/HTML/documents/images/archives/folders, live-search added/referred theatre files (`#mtStageSearchInp`), and pick across **Standard** & **Private** spaces.
+* **Top Panel Search Focus & Unified Category/Tag Management**: Fixes search collapse across Notes, Categories/Tags & Mini Theatre Fullscreen, renders all numbered Category/Tag pills (`1–45+`) without trailing truncation, and provides unified **Reorder / Manage** controls (`Top`, `▲`, `▼`, Rename, Delete, `+ Add`).
+* **Divider-Free Cross-Space Merge & Archive Viewing**: Combine Standard, Private & `Files +` items cleanly without dividers (anchored on `#1` selection, Keep/Delete policy & Task Queue), and open/view `.zip`/`.7z`/`.tar`/`.gz` archives directly on tap or from `#rightFloatOps` & action menus.
+* **Offline Security, Studios & Quick Capture**: Local IndexedDB + scoped device storage, Keystore biometric/PIN/password locks, KitKat Calculator Disguise, 97-element Theme/Sounds/Combined Studios, Notification Tile & Home Widget.
 
 ---
 
@@ -29,18 +29,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.9` (`versionCode 65`) |
+| **Current Release** | `v3.10` (`versionCode 66`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB + App-Private & Scoped Device Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v3.0.9.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.9) |
+| **Download APK** | [`Unique-Select-Notes-v3.10.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.10) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.9`)
+## Build From Source (`3.10`)
 
 ```bash
-git clone -b 3.0.9 https://github.com/uniqueselect/Notes.git
+git clone -b 3.10 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
