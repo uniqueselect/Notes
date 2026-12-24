@@ -177,7 +177,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.9")
+                    .put("versionName", "3.10")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -898,6 +898,25 @@ public final class NotesBridge {
     @JavascriptInterface
     public String openAttachmentNamed(String path, String mimeType, String exactName) {
         try {
+            if (path != null && path.startsWith("content://")) {
+                Uri contentUri = Uri.parse(path);
+                String finalMime = blank(mimeType, blank(activity.getContentResolver().getType(contentUri), guessMimeFromName(blank(exactName, "file"))));
+                final Intent view = new Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(contentUri, finalMime)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (exactName != null && !exactName.trim().isEmpty()) {
+                    try { view.putExtra(Intent.EXTRA_TITLE, exactName); } catch (Exception ignored) { }
+                }
+                activity.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        try { activity.startActivity(Intent.createChooser(view, "Open file")); } catch (Exception ignored) { }
+                    }
+                });
+                return okJson();
+            }
+            if (path != null && path.startsWith("/storage/")) {
+                return openDeviceFileExternal(path, mimeType);
+            }
             String safePath = safeAttachmentPath(path);
             NativeFileProvider.syncAllWritableChanges(activity);
             String resolvedName = blank(exactName, new File(safePath).getName());
@@ -923,11 +942,20 @@ public final class NotesBridge {
     @JavascriptInterface
     public String readAttachmentText(String path) {
         try {
+            if (path != null && path.startsWith("content://")) {
+                return readTextPreviewFromUri(Uri.parse(path));
+            }
             String safePath = safeAttachmentPath(path);
             NativeFileProvider.syncAllWritableChanges(activity);
+            File sf = new File(safePath);
+            if (sf.length() > 512 * 1024) {
+                try (InputStream in = WebAttachmentStorage.openPlainStream(activity, safePath)) {
+                    return readTextPreviewFromStream(in, sf.length());
+                }
+            }
             byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safePath);
             String text = new String(raw, StandardCharsets.UTF_8);
-            return new JSONObject().put("ok", true).put("text", text).toString();
+            return new JSONObject().put("ok", true).put("text", text).put("size", raw.length).put("truncated", false).toString();
         } catch (Exception error) { return errorJson(error); }
     }
 
@@ -1023,7 +1051,15 @@ public final class NotesBridge {
 
     @JavascriptInterface
     public String attachmentUrl(String path, String mimeType) {
-        return "https://appassets.androidplatform.net/local-attachment?path=" + Uri.encode(path) + "&mime=" + Uri.encode(mimeType);
+        if (path != null && path.startsWith("content://")) {
+            return "https://appassets.androidplatform.net/content-uri?uri=" + Uri.encode(path) + "&mime=" + Uri.encode(mimeType == null ? "" : mimeType);
+        }
+        try {
+            safeAttachmentPath(path);
+            return "https://appassets.androidplatform.net/local-attachment?path=" + Uri.encode(path) + "&mime=" + Uri.encode(mimeType == null ? "" : mimeType);
+        } catch (Exception ignored) {
+            return "https://appassets.androidplatform.net/device-file?path=" + Uri.encode(path == null ? "" : path) + "&mime=" + Uri.encode(mimeType == null ? "" : mimeType);
+        }
     }
 
     @JavascriptInterface
@@ -1070,6 +1106,90 @@ public final class NotesBridge {
         synchronized (backupLock) {
             if (backupToken != null && backupToken.equals(token)) { backupToken = null; backupPayload = null; }
         }
+    }
+
+    private String tryResolveLocalFilePath(Uri uri) {
+        if (uri == null) return null;
+        try {
+            if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
+                File f = new File(uri.getPath());
+                if (f.isFile() && f.canRead()) return f.getCanonicalPath();
+            }
+            if (Build.VERSION.SDK_INT >= 19 && "com.android.externalstorage.documents".equals(uri.getAuthority())) {
+                String docId = DocumentsContract.getDocumentId(uri);
+                int colon = docId.indexOf(':');
+                if (colon > 0) {
+                    String vol = docId.substring(0, colon);
+                    String rel = docId.substring(colon + 1);
+                    File cand = "primary".equalsIgnoreCase(vol)
+                            ? new File(Environment.getExternalStorageDirectory(), rel)
+                            : new File("/storage/" + vol, rel);
+                    if (cand.isFile() && cand.canRead()) return cand.getCanonicalPath();
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private String readTextPreviewFromStream(InputStream in, long totalSize) throws Exception {
+        final int MAX_PREVIEW = 262144;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[16 * 1024];
+        int remaining = MAX_PREVIEW, n;
+        boolean truncated = false;
+        while ((n = in.read(buf, 0, Math.min(buf.length, remaining))) > 0) {
+            baos.write(buf, 0, n);
+            remaining -= n;
+            if (remaining <= 0) {
+                if (in.read() >= 0) truncated = true;
+                break;
+            }
+        }
+        String text = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+        return new JSONObject().put("ok", true).put("text", text)
+                .put("truncated", truncated || (totalSize > MAX_PREVIEW))
+                .put("totalBytes", totalSize > 0 ? totalSize : baos.size())
+                .toString();
+    }
+
+    private String readTextPreviewFromUri(Uri uri) throws Exception {
+        long sz = -1L;
+        try (Cursor c = activity.getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) sz = c.getLong(0);
+        } catch (Exception ignored) { }
+        try (InputStream in = activity.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IllegalStateException("Cannot read selected file.");
+            return readTextPreviewFromStream(in, sz);
+        }
+    }
+
+    JSONObject resolvePickedReference(String kind, Uri uri) throws Exception {
+        String name = "Reference File";
+        long size = 0L;
+        try (Cursor cursor = activity.getContentResolver().query(
+                uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                if (!cursor.isNull(0) && cursor.getString(0) != null && !cursor.getString(0).trim().isEmpty()) {
+                    name = cursor.getString(0).trim();
+                }
+                if (!cursor.isNull(1)) size = Math.max(0L, cursor.getLong(1));
+            }
+        } catch (Exception ignored) { }
+        String mime = blank(activity.getContentResolver().getType(uri), guessMimeFromName(name));
+        String directPath = tryResolveLocalFilePath(uri);
+        if (directPath != null) {
+            File df = new File(directPath);
+            if (size <= 0L) size = df.length();
+        }
+        return new JSONObject().put("ok", true)
+                .put("kind", kind)
+                .put("isReference", true)
+                .put("sourceType", directPath != null ? "device" : "content")
+                .put("path", directPath != null ? directPath : uri.toString())
+                .put("uri", uri.toString())
+                .put("name", name)
+                .put("mimeType", mime)
+                .put("size", size);
     }
 
     JSONObject savePickedAttachment(String kind, Uri uri) throws Exception {
@@ -2273,11 +2393,13 @@ public final class NotesBridge {
     @JavascriptInterface
     public String readDeviceTextFile(final String path) {
         try {
+            if (path != null && path.startsWith("content://")) {
+                return readTextPreviewFromUri(Uri.parse(path));
+            }
             File f = safeDevicePath(path, true, true);
             if (!f.isFile()) throw new IllegalArgumentException("File not found.");
-            if (f.length() > 2 * 1024 * 1024) throw new IllegalArgumentException("File too large for in-app text editor (>2 MB).");
             try (FileInputStream fis = new FileInputStream(f)) {
-                return new JSONObject().put("ok", true).put("text", readUtf8(fis, 2 * 1024 * 1024)).toString();
+                return readTextPreviewFromStream(fis, f.length());
             }
         } catch (Exception e) {
             return errorJson(e);
@@ -2371,6 +2493,9 @@ public final class NotesBridge {
     @JavascriptInterface
     public String openDeviceFileExternal(final String path, final String mimeType) {
         try {
+            if (path != null && path.startsWith("content://")) {
+                return openAttachmentNamed(path, mimeType, "");
+            }
             File f = safeDevicePath(path, true, true);
             if (!f.isFile()) throw new IllegalArgumentException("File not found.");
             Uri uri = NativeFileProvider.exposeDeviceFile(activity, f, true);
@@ -2449,6 +2574,20 @@ public final class NotesBridge {
     }
 
     private File resolveSourceArchiveToTemp(String sourceType, String sourcePath, StringBuilder nameOut) throws Exception {
+        if ("content".equals(sourceType) || (sourcePath != null && sourcePath.startsWith("content://"))) {
+            Uri u = Uri.parse(sourcePath);
+            String nm = blank(queryDisplayName(u), "archive.zip");
+            nameOut.append(nm);
+            File tmp = File.createTempFile("usn-unarch-", "-" + nm.replaceAll("[^a-zA-Z0-9._-]", "_"), activity.getCacheDir());
+            try (InputStream in = activity.getContentResolver().openInputStream(u);
+                 FileOutputStream fos = new FileOutputStream(tmp)) {
+                if (in == null) throw new IllegalArgumentException("Cannot open content archive.");
+                byte[] buf = new byte[32 * 1024];
+                int n;
+                while ((n = in.read(buf)) >= 0) if (n > 0) fos.write(buf, 0, n);
+            }
+            return tmp;
+        }
         if ("device".equals(sourceType)) {
             File dev = safeDevicePath(sourcePath, true, true);
             if (!dev.isFile()) throw new IllegalArgumentException("Archive file not found.");

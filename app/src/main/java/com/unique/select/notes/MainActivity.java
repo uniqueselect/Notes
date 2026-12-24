@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.biometrics.BiometricManager;
@@ -373,16 +374,18 @@ public class MainActivity extends Activity {
 
     void chooseAttachment(String kind) {
         pickerKind = kind == null ? "image" : kind;
+        boolean isMtRef = pickerKind.startsWith("mt-");
         boolean isGif = "bg-gif".equals(pickerKind);
-        boolean isImage = "image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind) || "custom-app-icon".equals(pickerKind) || "trackball-img".equals(pickerKind) || "cursor-img".equals(pickerKind);
-        boolean isVideo = "video".equals(pickerKind) || "bg-video".equals(pickerKind);
-        boolean isAudio = "audio".equals(pickerKind) || "bg-audio".equals(pickerKind) || "theme-audio".equals(pickerKind);
+        boolean isImage = "image".equals(pickerKind) || "mt-image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind) || "custom-app-icon".equals(pickerKind) || "trackball-img".equals(pickerKind) || "cursor-img".equals(pickerKind);
+        boolean isVideo = "video".equals(pickerKind) || "mt-video".equals(pickerKind) || "bg-video".equals(pickerKind);
+        boolean isAudio = "audio".equals(pickerKind) || "mt-audio".equals(pickerKind) || "bg-audio".equals(pickerKind) || "theme-audio".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
         picker.setType(isGif ? "image/gif" : (isImage ? "image/*" : (isVideo ? "video/*" : (isAudio ? "audio/*" : "*/*"))));
-        if ("folder-file".equals(pickerKind) || "standalone-file".equals(pickerKind) || "file".equals(pickerKind) || "video".equals(pickerKind)) {
+        if (!isMtRef && ("folder-file".equals(pickerKind) || "standalone-file".equals(pickerKind) || "file".equals(pickerKind) || "video".equals(pickerKind))) {
             picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         }
         picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (Build.VERSION.SDK_INT >= 19) picker.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         internalActivityPending = true;
         startActivityForResult(picker, REQUEST_ATTACHMENT);
     }
@@ -730,6 +733,13 @@ public class MainActivity extends Activity {
                         String token = bridge.stageBackupPayload(output);
                         evalJs("window.beginBackupImport&&window.beginBackupImport("
                                 + JSONObject.quote(token) + "," + output.length() + ")");
+                    } else if (kind != null && kind.startsWith("mt-")) {
+                        Uri refUri = uris.get(0);
+                        if (Build.VERSION.SDK_INT >= 19) {
+                            try { getContentResolver().takePersistableUriPermission(refUri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) { }
+                        }
+                        String output = bridge.resolvePickedReference(kind, refUri).toString();
+                        evalJs("window.onNativeAttachment&&window.onNativeAttachment(" + JSONObject.quote(output) + ")");
                     } else if (uris.size() == 1) {
                         String output = bridge.savePickedAttachment(kind, uris.get(0)).toString();
                         evalJs("window.onNativeAttachment&&window.onNativeAttachment(" + JSONObject.quote(output) + ")");
@@ -935,52 +945,140 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static final class BoundedStream extends InputStream {
+        private final InputStream in;
+        private final java.io.Closeable extraCloseable;
+        private long remaining;
+
+        BoundedStream(InputStream in, long length, java.io.Closeable extraCloseable) {
+            this.in = in;
+            this.remaining = length;
+            this.extraCloseable = extraCloseable;
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0) return -1;
+            int v = in.read();
+            if (v >= 0) remaining--;
+            return v;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (remaining <= 0) return -1;
+            int toRead = (int) Math.min(len, remaining);
+            int n = in.read(b, off, toRead);
+            if (n > 0) remaining -= n;
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            try { in.close(); } finally {
+                if (extraCloseable != null) {
+                    try { extraCloseable.close(); } catch (Exception ignored) { }
+                }
+            }
+        }
+    }
+
+    private static long[] parseByteRange(Map<String, String> reqHeaders, long total) {
+        if (total <= 0 || reqHeaders == null) return new long[]{0L, total - 1L, 0L};
+        String rangeHdr = null;
+        for (Map.Entry<String, String> e : reqHeaders.entrySet()) {
+            if ("range".equalsIgnoreCase(e.getKey())) { rangeHdr = e.getValue(); break; }
+        }
+        if (rangeHdr == null || !rangeHdr.trim().toLowerCase().startsWith("bytes=")) {
+            return new long[]{0L, total - 1L, 0L};
+        }
+        String spec = rangeHdr.trim().substring(6).split(",")[0].trim();
+        String[] parts = spec.split("-", -1);
+        long start = 0, end = total - 1;
+        try {
+            if (parts[0].isEmpty() && parts.length > 1 && !parts[1].isEmpty()) {
+                start = Math.max(0, total - Long.parseLong(parts[1]));
+            } else {
+                if (!parts[0].isEmpty()) start = Long.parseLong(parts[0]);
+                if (parts.length > 1 && !parts[1].isEmpty()) end = Math.min(total - 1, Long.parseLong(parts[1]));
+            }
+        } catch (NumberFormatException ignored) { start = 0; end = total - 1; }
+        if (start >= total || end < start) return null;
+        return new long[]{start, end, 1L};
+    }
+
+    private static WebResourceResponse buildRangeResponse(String finalMime, String enc, long total, long[] range, InputStream stream) {
+        if (Build.VERSION.SDK_INT < 21) return new WebResourceResponse(finalMime, enc, stream);
+        if (range == null) {
+            Map<String, String> hdr416 = new HashMap<>();
+            hdr416.put("Content-Range", "bytes */" + total);
+            return new WebResourceResponse("text/plain", "UTF-8", 416, "Range Not Satisfiable", hdr416, new ByteArrayInputStream(new byte[0]));
+        }
+        Map<String, String> hdrs = new HashMap<>();
+        if (total > 0) hdrs.put("Accept-Ranges", "bytes");
+        if (range[2] == 1L) {
+            long contentLen = (range[1] - range[0]) + 1;
+            hdrs.put("Content-Range", "bytes " + range[0] + "-" + range[1] + "/" + total);
+            hdrs.put("Content-Length", String.valueOf(contentLen));
+            return new WebResourceResponse(finalMime, enc, 206, "Partial Content", hdrs, stream);
+        }
+        if (total > 0) hdrs.put("Content-Length", String.valueOf(total));
+        return new WebResourceResponse(finalMime, enc, 200, "OK", hdrs, stream);
+    }
+
     private static WebResourceResponse serveSeekableFile(File target, String finalMime, Map<String, String> reqHeaders) throws IOException {
         String enc = finalMime.startsWith("text/") || "application/json".equals(finalMime) ? "UTF-8" : null;
-        if (Build.VERSION.SDK_INT < 21) {
-            return new WebResourceResponse(finalMime, enc, new FileInputStream(target));
-        }
         long total = target.length();
-        String rangeHdr = null;
-        if (reqHeaders != null) {
-            for (Map.Entry<String, String> e : reqHeaders.entrySet()) {
-                if ("range".equalsIgnoreCase(e.getKey())) { rangeHdr = e.getValue(); break; }
-            }
-        }
-        if (rangeHdr != null && rangeHdr.trim().toLowerCase().startsWith("bytes=") && total > 0) {
-            String spec = rangeHdr.trim().substring(6).split(",")[0].trim();
-            String[] parts = spec.split("-", -1);
-            long start = 0, end = total - 1;
-            try {
-                if (parts[0].isEmpty() && parts.length > 1 && !parts[1].isEmpty()) {
-                    long suffix = Long.parseLong(parts[1]);
-                    start = Math.max(0, total - suffix);
-                } else {
-                    if (!parts[0].isEmpty()) start = Long.parseLong(parts[0]);
-                    if (parts.length > 1 && !parts[1].isEmpty()) end = Math.min(total - 1, Long.parseLong(parts[1]));
-                }
-            } catch (NumberFormatException ignored) { start = 0; end = total - 1; }
-            if (start >= total || end < start) {
-                Map<String, String> hdr416 = new HashMap<>();
-                hdr416.put("Content-Range", "bytes */" + total);
-                return new WebResourceResponse("text/plain", "UTF-8", 416, "Range Not Satisfiable", hdr416, new ByteArrayInputStream(new byte[0]));
-            }
-            long contentLen = (end - start) + 1;
-            Map<String, String> hdrs = new HashMap<>();
-            hdrs.put("Accept-Ranges", "bytes");
-            hdrs.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
-            hdrs.put("Content-Length", String.valueOf(contentLen));
+        long[] range = parseByteRange(reqHeaders, total);
+        if (range == null) return buildRangeResponse(finalMime, enc, total, null, new ByteArrayInputStream(new byte[0]));
+        if (Build.VERSION.SDK_INT >= 21 && range[2] == 1L) {
             RandomAccessFile raf = new RandomAccessFile(target, "r");
-            return new WebResourceResponse(finalMime, enc, 206, "Partial Content", hdrs, new BoundedRafInputStream(raf, start, contentLen));
+            return buildRangeResponse(finalMime, enc, total, range, new BoundedRafInputStream(raf, range[0], (range[1] - range[0]) + 1));
         }
-        Map<String, String> okHdrs = new HashMap<>();
-        okHdrs.put("Accept-Ranges", "bytes");
-        okHdrs.put("Content-Length", String.valueOf(total));
-        return new WebResourceResponse(finalMime, enc, 200, "OK", okHdrs, new FileInputStream(target));
+        return buildRangeResponse(finalMime, enc, total, range, new FileInputStream(target));
+    }
+
+    private WebResourceResponse serveContentUri(Uri contentUri, String finalMime, Map<String, String> reqHeaders) throws IOException {
+        String enc = finalMime.startsWith("text/") || "application/json".equals(finalMime) ? "UTF-8" : null;
+        AssetFileDescriptor afd = getContentResolver().openAssetFileDescriptor(contentUri, "r");
+        if (afd == null) throw new IOException("Unable to open content URI.");
+        long total = afd.getLength();
+        long[] range = parseByteRange(reqHeaders, total);
+        if (range == null) {
+            try { afd.close(); } catch (Exception ignored) { }
+            return buildRangeResponse(finalMime, enc, total, null, new ByteArrayInputStream(new byte[0]));
+        }
+        if (Build.VERSION.SDK_INT >= 21 && range[2] == 1L && total > 0) {
+            try {
+                FileInputStream fis = afd.createInputStream();
+                long baseOffset = afd.getStartOffset();
+                fis.getChannel().position(baseOffset + range[0]);
+                return buildRangeResponse(finalMime, enc, total, range, new BoundedStream(fis, (range[1] - range[0]) + 1, afd));
+            } catch (IOException seekErr) {
+                // Provider returned non-seekable pipe; fall back cleanly to 200 OK full stream
+                try { afd.close(); } catch (Exception ignored) { }
+                InputStream fallback = getContentResolver().openInputStream(contentUri);
+                if (fallback == null) throw seekErr;
+                return new WebResourceResponse(finalMime, enc, fallback);
+            }
+        }
+        InputStream in = afd.createInputStream();
+        return buildRangeResponse(finalMime, enc, total, new long[]{0L, total - 1L, 0L}, new BoundedStream(in, total > 0 ? total : Long.MAX_VALUE, afd));
     }
 
     private WebResourceResponse intercept(Uri uri, Map<String, String> reqHeaders) {
         if (uri == null || !"https".equals(uri.getScheme()) || !ASSET_HOST.equals(uri.getHost())) return null;
+        if ("/content-uri".equals(uri.getPath())) {
+            try {
+                String rawUri = uri.getQueryParameter("uri");
+                if (rawUri == null || rawUri.trim().isEmpty()) return notFound();
+                String mime = uri.getQueryParameter("mime");
+                String finalMime = (mime == null || mime.isEmpty()) ? "application/octet-stream" : mime;
+                return serveContentUri(Uri.parse(rawUri), finalMime, reqHeaders);
+            } catch (Exception error) {
+                return notFound();
+            }
+        }
         if ("/local-attachment".equals(uri.getPath())) {
             try {
                 String path = uri.getQueryParameter("path");
