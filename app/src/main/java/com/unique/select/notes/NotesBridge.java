@@ -177,7 +177,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.10")
+                    .put("versionName", "3.0.11")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1877,6 +1877,7 @@ public final class NotesBridge {
         File cacheDir = new File(activity.getCacheDir(), "ui_sound_cache");
         if (!cacheDir.exists()) cacheDir.mkdirs();
         File target = null;
+        Uri contentAudioUri = null;
         try {
             if (customDataUri != null && customDataUri.startsWith("data:")) {
                 int comma = customDataUri.indexOf(',');
@@ -1892,17 +1893,26 @@ public final class NotesBridge {
                     }
                 }
             } else if (customPath != null && !customPath.isEmpty()) {
-                String safePath = safeAttachmentPath(customPath);
-                byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safePath);
-                if (raw.length > 0) {
-                    String key = Integer.toHexString(safePath.hashCode());
-                    target = new File(cacheDir, "snd_" + key + ".bin");
-                    if (!target.exists() || target.length() != raw.length) {
-                        try (FileOutputStream fos = new FileOutputStream(target)) { fos.write(raw); }
+                if (customPath.startsWith("content://")) {
+                    contentAudioUri = Uri.parse(customPath);
+                } else {
+                    File devFile = resolveReadableDeviceFile(customPath);
+                    if (devFile != null && devFile.isFile()) {
+                        target = devFile;
+                    } else {
+                        String safePath = safeAttachmentPath(customPath);
+                        byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safePath);
+                        if (raw.length > 0) {
+                            String key = Integer.toHexString(safePath.hashCode());
+                            target = new File(cacheDir, "snd_" + key + ".bin");
+                            if (!target.exists() || target.length() != raw.length) {
+                                try (FileOutputStream fos = new FileOutputStream(target)) { fos.write(raw); }
+                            }
+                        }
                     }
                 }
             }
-            if (target == null || !target.exists() || target.length() == 0) return false;
+            if (contentAudioUri == null && (target == null || !target.exists() || target.length() == 0)) return false;
             releaseActiveUiAudio();
             final MediaPlayer mp = new MediaPlayer();
             if (Build.VERSION.SDK_INT >= 21) {
@@ -1913,7 +1923,11 @@ public final class NotesBridge {
             } else {
                 mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
             }
-            mp.setDataSource(target.getAbsolutePath());
+            if (contentAudioUri != null) {
+                mp.setDataSource(activity, contentAudioUri);
+            } else {
+                mp.setDataSource(target.getAbsolutePath());
+            }
             mp.setVolume(volume, volume);
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override public void onCompletion(MediaPlayer p) {

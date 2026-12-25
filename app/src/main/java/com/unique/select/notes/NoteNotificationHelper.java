@@ -581,6 +581,32 @@ final class NoteNotificationHelper {
         return "Saved " + kindLabel + ": " + savedTitle;
     }
 
+    /** Saves current tile capture into Drafts and resets capture stages back to Title. */
+    static String saveDraftAndResetToStart(Context context) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!hasAnyDraftContent(p)) {
+            clearStagedFieldsOnly(p);
+            refreshAllCaptureSurfaces(context);
+            return null;
+        }
+        String sid = p.getString(KEY_DRAFT_SESSION_ID, "");
+        long ts = p.getLong(KEY_DRAFT_SESSION_TS, 0L);
+        if (sid.isEmpty()) {
+            long nowMs = System.currentTimeMillis();
+            sid = "tile_draft_" + nowMs;
+            ts = nowMs;
+        }
+        try {
+            JSONObject obj = buildResolvedPayload(p, "upsert_draft", sid, ts);
+            upsertPendingQueue(p, sid, obj);
+        } catch (Exception ignored) { }
+
+        clearStagedFieldsOnly(p);
+        refreshAllCaptureSurfaces(context);
+        MainActivity.notifyLiveUpdate("window.syncFromNativeQueue&&window.syncFromNativeQueue()&&window.render&&window.render()");
+        return "Saved to Drafts & reset tile.";
+    }
+
     static void refreshAllCaptureSurfaces(Context context) {
         showQuickCapture(context);
         NotesWidgetStorage.updateAllWidgets(context);
@@ -975,10 +1001,10 @@ final class NoteNotificationHelper {
             }
             if ("reset".equalsIgnoreCase(val)) {
                 resetAllCaptureInputs(context);
-                safeToast(context, "Notification tile cleared and reset.");
+                safeToast(context, "Draft discarded and notification tile reset.");
             } else {
-                refreshAllCaptureSurfaces(context);
-                safeToast(context, "Type \"reset\" and send to clear the tile.");
+                String dMsg = saveDraftAndResetToStart(context);
+                safeToast(context, dMsg != null ? dMsg : "Notification tile reset.");
             }
             return;
         }

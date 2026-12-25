@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#081322">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src 'self' data: blob:; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src * data: blob: 'self'; object-src 'none'">
   <title>Notes</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -28,7 +28,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.10</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.11</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -69,6 +69,9 @@
         <span class="edge-grip"></span>
       </button>
     </div>
+
+    <!-- Home Screen Mini Theatre Slide Panel Host -->
+    <div class="home-mt-slot" id="homeMtSlot"></div>
 
     <!-- Separate In-App Transfer Progress Tile (Copy / Move / Archive / Unarchive) -->
     <div class="transfer-tile hidden" id="transferTile" role="status" aria-live="polite"></div>
@@ -291,8 +294,8 @@
 
       <!-- Mini Theatre Slide Panel Right Above Write-Here Area -->
       <div class="top-drawer mini-theatre-drawer" id="miniTheatreDrawer">
-        <button class="edge-handle" id="miniTheatreHandleBtn" type="button" aria-expanded="false" aria-label="Slide or tap to toggle Mini Theatre">
-          <span class="edge-grip"></span>
+        <button class="edge-handle mt-theatre-handle" id="miniTheatreHandleBtn" type="button" aria-expanded="false" aria-label="Slide or tap to toggle Mini Theatre">
+          <svg class="mt-handle-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l2 3H8l2-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm5.5 3.5v6l5.5-3-5.5-3z"/></svg>
         </button>
         <div class="mini-theatre-panel hidden" id="miniTheatrePanel">
           <div class="top-drawer mt-fs-top-drawer hidden" id="mtTopDrawer">

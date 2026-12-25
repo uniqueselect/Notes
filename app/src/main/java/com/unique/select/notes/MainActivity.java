@@ -83,6 +83,9 @@ public class MainActivity extends Activity {
     private File pendingSaveFile;
     private String pendingAttachmentPath;
     private File cameraCaptureFile;
+    private View customVideoView;
+    private WebChromeClient.CustomViewCallback customVideoCallback;
+    private FrameLayout rootContainer;
 
     static void notifyLiveUpdate(String script) {
         MainActivity act = liveRef.get();
@@ -127,7 +130,45 @@ public class MainActivity extends Activity {
 
         bridge = new NotesBridge(this);
         webView.addJavascriptInterface(bridge, "NativeNotes");
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public Bitmap getDefaultVideoPoster() {
+                Bitmap poster = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+                poster.eraseColor(Color.rgb(8, 16, 30));
+                return poster;
+            }
+
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (customVideoView != null) {
+                    onHideCustomView();
+                    return;
+                }
+                if (rootContainer == null || view == null) {
+                    if (callback != null) callback.onCustomViewHidden();
+                    return;
+                }
+                customVideoView = view;
+                customVideoCallback = callback;
+                customVideoView.setBackgroundColor(Color.BLACK);
+                rootContainer.addView(customVideoView, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT));
+                webView.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                if (customVideoView == null) return;
+                if (rootContainer != null) rootContainer.removeView(customVideoView);
+                customVideoView = null;
+                webView.setVisibility(View.VISIBLE);
+                if (customVideoCallback != null) {
+                    try { customVideoCallback.onCustomViewHidden(); } catch (Exception ignored) { }
+                    customVideoCallback = null;
+                }
+            }
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -166,6 +207,7 @@ public class MainActivity extends Activity {
         });
 
         final FrameLayout root = new FrameLayout(this);
+        rootContainer = root;
         root.setBackgroundColor(Color.rgb(12, 15, 20));
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1039,10 +1081,26 @@ public class MainActivity extends Activity {
     }
 
     private WebResourceResponse serveContentUri(Uri contentUri, String finalMime, Map<String, String> reqHeaders) throws IOException {
+        if (finalMime == null || finalMime.trim().isEmpty() || "application/octet-stream".equalsIgnoreCase(finalMime)) {
+            String resolved = getContentResolver().getType(contentUri);
+            if (resolved != null && !resolved.trim().isEmpty()) finalMime = resolved;
+        }
         String enc = finalMime.startsWith("text/") || "application/json".equals(finalMime) ? "UTF-8" : null;
         AssetFileDescriptor afd = getContentResolver().openAssetFileDescriptor(contentUri, "r");
         if (afd == null) throw new IOException("Unable to open content URI.");
         long total = afd.getLength();
+        if (total <= 0) {
+            try { total = afd.getParcelFileDescriptor().getStatSize(); } catch (Exception ignored) { }
+        }
+        if (total <= 0) {
+            try (android.database.Cursor cur = getContentResolver().query(contentUri,
+                    new String[]{android.provider.OpenableColumns.SIZE}, null, null, null)) {
+                if (cur != null && cur.moveToFirst()) {
+                    int idx = cur.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                    if (idx >= 0 && !cur.isNull(idx)) total = cur.getLong(idx);
+                }
+            } catch (Exception ignored) { }
+        }
         long[] range = parseByteRange(reqHeaders, total);
         if (range == null) {
             try { afd.close(); } catch (Exception ignored) { }
@@ -1054,16 +1112,15 @@ public class MainActivity extends Activity {
                 long baseOffset = afd.getStartOffset();
                 fis.getChannel().position(baseOffset + range[0]);
                 return buildRangeResponse(finalMime, enc, total, range, new BoundedStream(fis, (range[1] - range[0]) + 1, afd));
-            } catch (IOException seekErr) {
-                // Provider returned non-seekable pipe; fall back cleanly to 200 OK full stream
+            } catch (Exception seekErr) {
                 try { afd.close(); } catch (Exception ignored) { }
                 InputStream fallback = getContentResolver().openInputStream(contentUri);
-                if (fallback == null) throw seekErr;
+                if (fallback == null) throw new IOException("Unable to stream content URI.");
                 return new WebResourceResponse(finalMime, enc, fallback);
             }
         }
         InputStream in = afd.createInputStream();
-        return buildRangeResponse(finalMime, enc, total, new long[]{0L, total - 1L, 0L}, new BoundedStream(in, total > 0 ? total : Long.MAX_VALUE, afd));
+        return buildRangeResponse(finalMime, enc, total, new long[]{0L, Math.max(0L, total - 1L), 0L}, new BoundedStream(in, total > 0 ? total : Long.MAX_VALUE, afd));
     }
 
     private WebResourceResponse intercept(Uri uri, Map<String, String> reqHeaders) {
@@ -1083,7 +1140,8 @@ public class MainActivity extends Activity {
             try {
                 String path = uri.getQueryParameter("path");
                 String mime = uri.getQueryParameter("mime");
-                String finalMime = (mime == null || mime.isEmpty()) ? mimeType(path == null ? "" : path) : mime;
+                String finalMime = (mime == null || mime.isEmpty() || "application/octet-stream".equalsIgnoreCase(mime))
+                        ? mimeType(path == null ? "" : path) : mime;
                 if (Build.VERSION.SDK_INT >= 21 && (finalMime.startsWith("video/") || finalMime.startsWith("audio/"))) {
                     File seekable = bridge.resolveAttachmentToSeekableTemp(path);
                     if (seekable != null && seekable.isFile()) return serveSeekableFile(seekable, finalMime, reqHeaders);
