@@ -9,10 +9,11 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Background Ambience Layer (Mutually Exclusive Image OR Video + Optional Song) -->
+  <!-- Background Ambience Layer (Image / GIF / Live Video / Live Effect + Song) -->
   <div class="bg-media-layer hidden" id="bgMediaLayer" aria-hidden="true">
     <img id="bgImageEl" class="bg-media-el hidden" alt="">
     <video id="bgVideoEl" class="bg-media-el hidden" autoplay loop muted playsinline></video>
+    <div id="bgLiveEffect" class="bg-live-canvas hidden"></div>
     <div id="bgMediaScrim" class="bg-media-scrim"></div>
   </div>
   <audio id="bgAudioEl" loop></audio>
@@ -28,7 +29,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.11</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.12</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -295,7 +296,9 @@
       <!-- Mini Theatre Slide Panel Right Above Write-Here Area -->
       <div class="top-drawer mini-theatre-drawer" id="miniTheatreDrawer">
         <button class="edge-handle mt-theatre-handle" id="miniTheatreHandleBtn" type="button" aria-expanded="false" aria-label="Slide or tap to toggle Mini Theatre">
+          <span class="ed-ice-line"></span>
           <svg class="mt-handle-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l2 3H8l2-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm5.5 3.5v6l5.5-3-5.5-3z"/></svg>
+          <span class="ed-ice-line"></span>
         </button>
         <div class="mini-theatre-panel hidden" id="miniTheatrePanel">
           <div class="top-drawer mt-fs-top-drawer hidden" id="mtTopDrawer">
@@ -305,7 +308,10 @@
             <div class="top-edge-body hidden" id="miniTheatreTopReplica"></div>
           </div>
           <div class="mini-theatre-bar" id="miniTheatreBar">
-            <span class="mt-title" id="mtTitleLbl">Mini Theatre</span>
+            <div style="display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;gap:6px;min-width:0">
+              <button type="button" class="mt-pill-btn" id="mtBackBarBtn" title="Back" aria-label="Back">&lsaquo; Back</button>
+              <span class="mt-title" id="mtTitleLbl">Mini Theatre</span>
+            </div>
             <div class="mt-bar-btns">
               <button type="button" class="mt-pill-btn" id="mtSetBtn">Set Content</button>
               <button type="button" class="mt-icon-btn" id="mtLockBtn" title="Mini Theatre Lock (PIN / Password / Biometric)" aria-label="Mini Theatre Lock">&#128274;</button>

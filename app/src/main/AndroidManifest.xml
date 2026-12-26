@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.unique.select.notes"
-    android:versionCode="67"
-    android:versionName="3.0.11">
+    android:versionCode="68"
+    android:versionName="3.0.12">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="37" />
 
@@ -149,7 +149,13 @@
             </intent-filter>
         </receiver>
 
-        <!-- Single Resizable Home Screen Widget (auto-disabled when disguised or hidden) -->
+        <!-- Resizable Home Screen Widget -->
+        <activity
+            android:name=".NativeVideoPlayerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <receiver
             android:name=".NotesSessionWidgetProvider"
             android:label="Notes"

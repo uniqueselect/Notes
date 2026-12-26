@@ -52,7 +52,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 /** JavaScript-to-Android bridge for AES-256 Private Gate, per-section locks, notifications, PDF/MD & ZIP/7z export. */
@@ -177,7 +176,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.11")
+                    .put("versionName", "3.0.12")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1665,6 +1664,9 @@ public final class NotesBridge {
                         "dialog_back", "dialog_close", "dialog_confirm", "dialog_cancel", "scroll_jump",
                         "trackball_tap", "trackball_longpress", "radial_item", "plugin_open", "plugin_fullscreen"
                     };
+                    java.util.Arrays.sort(knownEvs, new java.util.Comparator<String>() {
+                        @Override public int compare(String a, String b) { return b.length() - a.length(); }
+                    });
                     for (Map.Entry<String, byte[]> en : entries.entrySet()) {
                         String k = en.getKey();
                         if (consumedEntries.contains(k) || !isAudioFileName(k)) continue;
@@ -1672,12 +1674,17 @@ public final class NotesBridge {
                         if (extraBytes == null || extraBytes.length == 0) continue;
                         String storedExtra = WebAttachmentStorage.saveBytes(activity, extraBytes, "theme-audio");
                         String bName = baseEntryName(k);
-                        String low = bName.toLowerCase();
+                        String lowNoExt = bName.toLowerCase().replaceAll("\\.[a-z0-9]{1,5}$", "");
                         String evKey = "";
                         for (String evCand : knownEvs) {
-                            if (low.startsWith(evCand) || low.contains("_" + evCand) || low.contains("-" + evCand)) {
-                                evKey = evCand;
-                                break;
+                            if (lowNoExt.equals(evCand)) { evKey = evCand; break; }
+                        }
+                        if (evKey.isEmpty()) {
+                            for (String evCand : knownEvs) {
+                                if (lowNoExt.matches("^(?:.*[^a-z0-9])?" + java.util.regex.Pattern.quote(evCand) + "(?:[^a-z0-9].*)?$")) {
+                                    evKey = evCand;
+                                    break;
+                                }
                             }
                         }
                         JSONObject audioMeta = new JSONObject()
@@ -1688,9 +1695,6 @@ public final class NotesBridge {
                             sndMap.put(evKey, audioMeta);
                         } else if (!snds.has("defaultAudio")) {
                             snds.put("defaultAudio", audioMeta);
-                        }
-                        if (!sndMap.has("tap")) {
-                            sndMap.put("tap", audioMeta);
                         }
                     }
                     return new JSONObject().put("ok", true).put("text", obj.toString()).toString();
@@ -1970,70 +1974,60 @@ public final class NotesBridge {
 
     private void playSynthesizedUiTone(String preset, String eventKey, float volume) {
         if ("none".equals(preset)) return;
+        String ev = blank(eventKey, "tap").toLowerCase();
+        int evHash = Math.abs(ev.hashCode());
+        int durMs = 75 + (evHash % 7) * 10; // 75ms - 135ms distinct envelope
         int sampleRate = 22050;
-        int durMs = 95;
-        if ("save".equals(eventKey) || "unlock".equals(eventKey) || "notify".equals(eventKey)) durMs = 120;
-        else if ("delete".equals(eventKey) || "error".equals(eventKey)) durMs = 130;
+        if ("save".equals(ev) || "unlock".equals(ev) || "notify".equals(ev) || "ed_save".equals(ev)) durMs = 128;
+        else if ("delete".equals(ev) || "error".equals(ev) || "lock".equals(ev)) durMs = 135;
+
         int numSamples = (sampleRate * durMs) / 1000;
         short[] samples = new short[numSamples];
-        double baseFreq = 640.0;
-        if ("open".equals(eventKey)) baseFreq = 780.0;
-        else if ("save".equals(eventKey)) baseFreq = 880.0;
-        else if ("delete".equals(eventKey)) baseFreq = 240.0;
-        else if ("lock".equals(eventKey)) baseFreq = 330.0;
-        else if ("unlock".equals(eventKey)) baseFreq = 960.0;
-        else if ("reorder".equals(eventKey)) baseFreq = 520.0;
-        else if ("error".equals(eventKey)) baseFreq = 190.0;
-        else if ("notify".equals(eventKey)) baseFreq = 1040.0;
-        else if ("nav_tab".equals(eventKey) || "cat_section".equals(eventKey) || "tag_section".equals(eventKey)) baseFreq = 680.0;
-        else if ("drawer_toggle".equals(eventKey) || "top_drawer_toggle".equals(eventKey)) baseFreq = 580.0;
-        else if ("space_switch".equals(eventKey) || "space_pill".equals(eventKey) || "space_exit".equals(eventKey)) baseFreq = 440.0;
-        else if ("fullscreen_toggle".equals(eventKey) || "ed_fullscreen".equals(eventKey) || "plugin_fullscreen".equals(eventKey)) baseFreq = 740.0;
-        else if ("add_note".equals(eventKey)) baseFreq = 720.0;
-        else if ("add_article".equals(eventKey)) baseFreq = 760.0;
-        else if ("add_folder".equals(eventKey) || "subsec_add".equals(eventKey) || "sec_cat_add".equals(eventKey) || "sec_tag_add".equals(eventKey)) baseFreq = 690.0;
-        else if ("add_file".equals(eventKey)) baseFreq = 710.0;
-        else if ("add_import".equals(eventKey)) baseFreq = 820.0;
-        else if ("select_toggle".equals(eventKey) || "card_select_chk".equals(eventKey) || "sel_all".equals(eventKey) || "sel_done".equals(eventKey)) baseFreq = 610.0;
-        else if ("filter".equals(eventKey) || "sort_filter".equals(eventKey) || "subsec_chip".equals(eventKey) || "sec_cat_chip".equals(eventKey) || "sec_tag_chip".equals(eventKey)) baseFreq = 660.0;
-        else if ("search".equals(eventKey) || "search_global".equals(eventKey) || "search_scope".equals(eventKey) || "subsec_search".equals(eventKey)) baseFreq = 750.0;
-        else if ("menu".equals(eventKey) || "card_menu".equals(eventKey) || "quick_actions".equals(eventKey) || "sel_actions".equals(eventKey) || "ed_more".equals(eventKey)) baseFreq = 630.0;
-        else if ("move".equals(eventKey) || "sel_move".equals(eventKey) || "section_reorder".equals(eventKey) || "subsec_reorder".equals(eventKey) || "sec_cat_reorder".equals(eventKey) || "sec_tag_reorder".equals(eventKey)) baseFreq = 560.0;
-        else if ("export".equals(eventKey) || "sel_export".equals(eventKey) || "ed_export".equals(eventKey)) baseFreq = 860.0;
-        else if ("share".equals(eventKey) || "ed_share".equals(eventKey)) baseFreq = 900.0;
-        else if ("editor_format".equals(eventKey) || "ed_link".equals(eventKey) || "ed_paste_mode".equals(eventKey)) baseFreq = 700.0;
-        else if ("editor_html".equals(eventKey)) baseFreq = 540.0;
-        else if ("card_assign_num".equals(eventKey) || "badge_pin".equals(eventKey) || "badge_notif".equals(eventKey) || "badge_type".equals(eventKey) || "badge_draft".equals(eventKey)) baseFreq = 810.0;
-        else if ("trackball_tap".equals(eventKey) || "radial_item".equals(eventKey)) baseFreq = 790.0;
-        else if ("trackball_longpress".equals(eventKey) || "plugin_open".equals(eventKey)) baseFreq = 920.0;
-        else if ("scroll_jump".equals(eventKey) || "refresh".equals(eventKey) || "ed_refresh".equals(eventKey)) baseFreq = 620.0;
-        else if ("ed_save".equals(eventKey) || "dialog_confirm".equals(eventKey)) baseFreq = 890.0;
-        else if ("dialog_back".equals(eventKey) || "dialog_cancel".equals(eventKey) || "dialog_close".equals(eventKey) || "ed_back".equals(eventKey) || "folder_back".equals(eventKey)) baseFreq = 500.0;
+        double[] scaleHz = {
+            261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88,
+            523.25, 587.33, 659.25, 698.46, 783.99, 880.00, 987.77,
+            1046.50, 1174.66, 1318.51, 1396.91, 1567.98
+        };
+        double baseFreq = scaleHz[evHash % scaleHz.length];
+        if ("delete".equals(ev) || "sel_delete".equals(ev)) baseFreq = 220.0;
+        else if ("error".equals(ev)) baseFreq = 185.0;
+        else if ("lock".equals(ev) || "ed_lock".equals(ev) || "badge_lock".equals(ev)) baseFreq = 311.13;
+        else if ("unlock".equals(ev) || "notify".equals(ev)) baseFreq = 987.77;
+        else if ("tap".equals(ev)) baseFreq = 587.33;
 
-        double mult = "mechanical".equals(preset) ? 0.72 : ("soft".equals(preset) ? 0.85 : ("sci-fi".equals(preset) ? 1.35 : ("retro".equals(preset) ? 1.1 : 1.0)));
+        int sweepMode = (evHash / 19) % 4; // 0: up fifth, 1: down fourth, 2: double-blip octave, 3: shimmer third
+        int harmonicMode = (evHash / 7) % 3;
+        double mult = "mechanical".equals(preset) ? 0.78 : ("soft".equals(preset) ? 0.90 : ("sci-fi".equals(preset) ? 1.28 : ("retro".equals(preset) ? 1.12 : 1.0)));
         double startF = baseFreq * mult;
         double endF = startF;
-        if ("save".equals(eventKey) || "unlock".equals(eventKey) || "notify".equals(eventKey)) endF = startF * 1.35;
-        else if ("delete".equals(eventKey) || "error".equals(eventKey)) endF = Math.max(110.0, startF * 0.65);
+        if ("save".equals(ev) || "unlock".equals(ev) || "notify".equals(ev) || "ed_save".equals(ev) || sweepMode == 0) endF = startF * 1.498;
+        else if ("delete".equals(ev) || "error".equals(ev) || sweepMode == 1) endF = Math.max(115.0, startF * 0.71);
+        else if (sweepMode == 3) endF = startF * 1.25;
 
         double phase = 0.0;
+        double phase2 = 0.0;
         for (int i = 0; i < numSamples; i++) {
             double p = (double) i / numSamples;
             double freq = startF + (endF - startF) * p;
+            if (sweepMode == 2 && p >= 0.45) freq = startF * 1.50;
             phase += 2.0 * Math.PI * freq / sampleRate;
+            phase2 += 2.0 * Math.PI * (freq * (harmonicMode == 2 ? 2.5 : 2.0)) / sampleRate;
             double wave;
             if ("retro".equals(preset)) {
-                wave = Math.sin(phase) >= 0 ? 0.65 : -0.65;
+                wave = (Math.sin(phase) >= 0 ? 0.58 : -0.58) + 0.16 * Math.sin(phase2);
             } else if ("mechanical".equals(preset)) {
-                wave = 2.0 * Math.abs(2.0 * ((phase / (2.0 * Math.PI)) % 1.0) - 1.0) - 1.0;
+                double tri = 2.0 * Math.abs(2.0 * ((phase / (2.0 * Math.PI)) % 1.0) - 1.0) - 1.0;
+                wave = tri * 0.75 + 0.25 * Math.sin(phase2);
             } else if ("sci-fi".equals(preset)) {
-                wave = 2.0 * ((phase / (2.0 * Math.PI)) % 1.0) - 1.0;
+                double saw = 2.0 * ((phase / (2.0 * Math.PI)) % 1.0) - 1.0;
+                wave = saw * 0.55 + 0.35 * Math.sin(phase2);
             } else {
-                wave = Math.sin(phase);
+                wave = Math.sin(phase) * 0.78 + Math.sin(phase2) * (harmonicMode == 0 ? 0.22 : 0.14);
             }
-            double attack = Math.min(1.0, i / 110.0);
-            double decay = Math.pow(1.0 - p, 1.55);
-            double amp = wave * attack * decay * volume * 0.34;
+            double attack = Math.min(1.0, i / 90.0);
+            double env = Math.pow(1.0 - p, 1.45);
+            if (sweepMode == 2 && p > 0.36 && p < 0.45) env *= 0.22;
+            double amp = wave * attack * env * volume * 0.34;
             samples[i] = (short) Math.max(-32767, Math.min(32767, Math.round(amp * 32767.0)));
         }
 
@@ -2061,6 +2055,37 @@ public final class NotesBridge {
         track.write(samples, 0, samples.length);
         activeUiTrack = track;
         track.play();
+    }
+
+    @JavascriptInterface
+    public String openInAppVideoPlayer(final String sourceType, final String rawPath, final String mimeType, final String title) {
+        try {
+            final Intent it = new Intent(activity, NativeVideoPlayerActivity.class);
+            it.putExtra(NativeVideoPlayerActivity.EXTRA_MIME, blank(mimeType, "video/*"));
+            it.putExtra(NativeVideoPlayerActivity.EXTRA_TITLE, blank(title, "Video"));
+            if ("content".equals(sourceType) || (rawPath != null && rawPath.startsWith("content://"))) {
+                it.putExtra(NativeVideoPlayerActivity.EXTRA_URI, rawPath);
+            } else if ("device".equals(sourceType)) {
+                File f = resolveReadableDeviceFile(rawPath);
+                if (f == null || !f.isFile()) throw new IllegalArgumentException("Video file not found.");
+                it.putExtra(NativeVideoPlayerActivity.EXTRA_PATH, f.getAbsolutePath());
+            } else {
+                File seekable = resolveAttachmentToSeekableTemp(rawPath);
+                if (seekable != null && seekable.isFile()) {
+                    it.putExtra(NativeVideoPlayerActivity.EXTRA_PATH, seekable.getAbsolutePath());
+                } else {
+                    File dev = resolveReadableDeviceFile(rawPath);
+                    if (dev == null || !dev.isFile()) throw new IllegalArgumentException("Video source missing.");
+                    it.putExtra(NativeVideoPlayerActivity.EXTRA_PATH, dev.getAbsolutePath());
+                }
+            }
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { activity.startActivity(it); }
+            });
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
     }
 
     @JavascriptInterface
@@ -2235,6 +2260,14 @@ public final class NotesBridge {
 
     File resolveReadableDeviceFile(String rawPath) {
         try {
+            if (rawPath == null || rawPath.trim().isEmpty()) return null;
+            File cand = new File(rawPath).getCanonicalFile();
+            String cacheCanon = activity.getCacheDir().getCanonicalPath();
+            String filesCanon = activity.getFilesDir().getCanonicalPath();
+            String cp = cand.getPath();
+            if (cp.startsWith(cacheCanon + File.separator) || cp.startsWith(filesCanon + File.separator)) {
+                return cand.isFile() ? cand : null;
+            }
             return safeDevicePath(rawPath, true, true);
         } catch (Exception e) {
             return null;
@@ -2609,11 +2642,15 @@ public final class NotesBridge {
             return dev;
         }
         String safeAtt = safeAttachmentPath(sourcePath);
-        byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safeAtt);
         String nm = new File(safeAtt).getName();
         nameOut.append(nm);
         File tmp = File.createTempFile("usn-unarch-", "-" + nm.replaceAll("[^a-zA-Z0-9._-]", "_"), activity.getCacheDir());
-        try (FileOutputStream fos = new FileOutputStream(tmp)) { fos.write(raw); }
+        try (InputStream in = WebAttachmentStorage.openPlainStream(activity, safeAtt);
+             FileOutputStream fos = new FileOutputStream(tmp)) {
+            byte[] buf = new byte[32 * 1024];
+            int n;
+            while ((n = in.read(buf)) >= 0) if (n > 0) fos.write(buf, 0, n);
+        }
         return tmp;
     }
 
@@ -2920,38 +2957,95 @@ public final class NotesBridge {
                 if (stripped.isEmpty()) stripped = "extracted.bin";
                 arr.put(new JSONObject().put("relPath", stripped).put("name", stripped)
                         .put("size", srcFile.length()).put("isDir", false).put("mimeType", guessMimeFromName(stripped)));
-            } else if (pw == null) {
-                try (ZipFile zf = new ZipFile(srcFile)) {
-                    Enumeration<? extends ZipEntry> en = zf.entries();
+            } else {
+                boolean hasEncryptedEntry = false;
+                String firstEncRel = "";
+                try (org.apache.commons.compress.archivers.zip.ZipFile zf = new org.apache.commons.compress.archivers.zip.ZipFile(srcFile)) {
+                    Enumeration<org.apache.commons.compress.archivers.zip.ZipArchiveEntry> en = zf.getEntries();
                     while (en.hasMoreElements()) {
-                        ZipEntry ze = en.nextElement();
+                        org.apache.commons.compress.archivers.zip.ZipArchiveEntry ze = en.nextElement();
                         if (ze.isDirectory()) continue;
                         String rel = normalizeArchiveRelPath(ze.getName());
                         if (rel.isEmpty()) continue;
+                        if (ze.getGeneralPurposeBit().usesEncryption()) {
+                            hasEncryptedEntry = true;
+                            if (firstEncRel.isEmpty()) firstEncRel = ze.getName().replace('\\', '/').replaceAll("^/+", "");
+                        }
                         String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
                         arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
-                                .put("size", Math.max(0L, ze.getSize())).put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                                .put("size", Math.max(0L, ze.getSize()))
+                                .put("encrypted", ze.getGeneralPurposeBit().usesEncryption())
+                                .put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
                     }
                 }
-            } else {
-                Map<String, byte[]> entries = ArchiveExporter.extractZipEntries(srcFile, pw);
-                for (Map.Entry<String, byte[]> e : entries.entrySet()) {
-                    String rel = normalizeArchiveRelPath(e.getKey());
-                    if (rel.isEmpty()) continue;
-                    String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
-                    arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
-                            .put("size", e.getValue().length).put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                if (hasEncryptedEntry) {
+                    if (pw == null || pw.length == 0) {
+                        return new JSONObject().put("ok", false).put("needPassword", true)
+                                .put("error", "This archive is password-protected. Enter password to inspect.").toString();
+                    }
+                    if (!firstEncRel.isEmpty()) {
+                        ArchiveExporter.extractSingleZipEntry(srcFile, firstEncRel, pw);
+                    }
                 }
             }
             return new JSONObject().put("ok", true).put("archiveName", useName).put("count", arr.length()).put("entries", arr).toString();
         } catch (Exception e) {
             String msg = e.getMessage() == null ? "Could not read archive." : e.getMessage();
-            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted");
+            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted")
+                    || e.getClass().getSimpleName().contains("PasswordRequired");
             try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
             catch (Exception ignored) { return errorJson(e); }
         } finally {
             if (tmpRef != null) tmpRef.delete();
         }
+    }
+
+    private static byte[] extractSingleArchiveEntry(File archiveFile, String displayName, String targetRel, char[] password) throws Exception {
+        String lower = blank(displayName, archiveFile.getName()).toLowerCase();
+        if (lower.endsWith(".7z")) {
+            try (SevenZFile archive = (password == null || password.length == 0)
+                    ? new SevenZFile(archiveFile) : new SevenZFile(archiveFile, password)) {
+                SevenZArchiveEntry entry;
+                while ((entry = archive.getNextEntry()) != null) {
+                    if (entry.isDirectory()) continue;
+                    if (!targetRel.equals(normalizeArchiveRelPath(entry.getName()))) continue;
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16 * 1024];
+                    int c;
+                    while ((c = archive.read(buf)) >= 0) if (c > 0) baos.write(buf, 0, c);
+                    return baos.toByteArray();
+                }
+            }
+            throw new IllegalArgumentException("Entry not found inside 7z archive.");
+        }
+        if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".tar")) {
+            boolean gz = lower.endsWith(".gz") || lower.endsWith(".tgz");
+            try (InputStream fis = new BufferedInputStream(new FileInputStream(archiveFile));
+                 InputStream uncomp = gz ? new GZIPInputStream(fis) : fis;
+                 TarArchiveInputStream tis = new TarArchiveInputStream(uncomp)) {
+                TarArchiveEntry entry;
+                while ((entry = tis.getNextTarEntry()) != null) {
+                    if (entry.isDirectory()) continue;
+                    if (!targetRel.equals(normalizeArchiveRelPath(entry.getName()))) continue;
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16 * 1024];
+                    int c;
+                    while ((c = tis.read(buf)) >= 0) if (c > 0) baos.write(buf, 0, c);
+                    return baos.toByteArray();
+                }
+            }
+            throw new IllegalArgumentException("Entry not found inside TAR archive.");
+        }
+        if (lower.endsWith(".gz")) {
+            try (GZIPInputStream gis = new GZIPInputStream(new FileInputStream(archiveFile))) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buf = new byte[16 * 1024];
+                int c;
+                while ((c = gis.read(buf)) >= 0) if (c > 0) baos.write(buf, 0, c);
+                return baos.toByteArray();
+            }
+        }
+        return ArchiveExporter.extractSingleZipEntry(archiveFile, targetRel, password);
     }
 
     @JavascriptInterface
@@ -2965,11 +3059,7 @@ public final class NotesBridge {
             if (!"device".equals(sourceType)) tmpRef = srcFile;
             String useName = blank(archiveName, nmBuf.toString());
             char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
-            Map<String, byte[]> map = readArchiveMap(srcFile, useName, pw);
-            byte[] hit = null;
-            for (Map.Entry<String, byte[]> e : map.entrySet()) {
-                if (targetRel.equals(normalizeArchiveRelPath(e.getKey()))) { hit = e.getValue(); break; }
-            }
+            byte[] hit = extractSingleArchiveEntry(srcFile, useName, targetRel, pw);
             if (hit == null) throw new IllegalArgumentException("Entry not found inside archive.");
             String baseName = targetRel.contains("/") ? targetRel.substring(targetRel.lastIndexOf('/') + 1) : targetRel;
             String mime = guessMimeFromName(baseName);
@@ -2983,7 +3073,8 @@ public final class NotesBridge {
                     .put("mimeType", mime).put("size", hit.length).put("isText", isText).put("text", textVal).toString();
         } catch (Exception e) {
             String msg = e.getMessage() == null ? "Could not open archive entry." : e.getMessage();
-            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted");
+            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted")
+                    || e.getClass().getSimpleName().contains("PasswordRequired");
             try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
             catch (Exception ignored) { return errorJson(e); }
         } finally {

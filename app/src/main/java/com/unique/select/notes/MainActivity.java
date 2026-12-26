@@ -1116,7 +1116,14 @@ public class MainActivity extends Activity {
                 try { afd.close(); } catch (Exception ignored) { }
                 InputStream fallback = getContentResolver().openInputStream(contentUri);
                 if (fallback == null) throw new IOException("Unable to stream content URI.");
-                return new WebResourceResponse(finalMime, enc, fallback);
+                long toSkip = range[0];
+                byte[] skipBuf = new byte[8192];
+                while (toSkip > 0) {
+                    int n = fallback.read(skipBuf, 0, (int) Math.min(skipBuf.length, toSkip));
+                    if (n < 0) break;
+                    toSkip -= n;
+                }
+                return buildRangeResponse(finalMime, enc, total, range, new BoundedStream(fallback, (range[1] - range[0]) + 1, null));
             }
         }
         InputStream in = afd.createInputStream();
