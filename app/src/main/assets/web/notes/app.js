@@ -512,7 +512,10 @@
     if (!audObj) return '';
     if (audObj.dataUri && String(audObj.dataUri).indexOf('data:') === 0) return audObj.dataUri;
     if (audObj.path && hasNative() && window.NativeNotes.attachmentUrl) {
-      return window.NativeNotes.attachmentUrl(audObj.path, audObj.mimeType || 'audio/*');
+      var infR = inferMimeFromName(audObj.name || audObj.path || '');
+      var m = audObj.mimeType || '';
+      if (!m || m === 'audio/*' || m === 'application/octet-stream') m = (infR && infR !== 'application/octet-stream') ? infR : 'audio/mpeg';
+      return window.NativeNotes.attachmentUrl(audObj.path, m);
     }
     return '';
   }
@@ -6308,6 +6311,7 @@
     syncEditorFeatureBar(); updateEditorTimer();
     $('#noteContent').innerHTML = rawTextToEditorHtml(readRes.text || '');
     updateEditorCount();
+    syncEditorLockIndicator();
     editorLockReadOnly = false; setNotepadLock(false, false);
     if ($('#textFloatBar')) $('#textFloatBar').classList.add('hidden');
     editorInitialSnap = JSON.stringify({ t: $('#noteTitle').value.trim(), d: ($('#editorDesc') ? $('#editorDesc').value.trim() : ''), raw: readRes.text || '', cat: $('#editorCategory').value.trim(), tags: $('#editorTags').value.trim(), num: $('#editorAssignNum').value, priv: priv });
@@ -6331,11 +6335,29 @@
     var isImg = mLow.indexOf('image/') === 0 || /\.(jpe?g|png|gif|webp|bmp|svg)$/.test(nLow);
     var isAud = mLow.indexOf('audio/') === 0 || /\.(mp3|wav|ogg|m4a|flac|aac)$/.test(nLow);
     var isVid = mLow.indexOf('video/') === 0 || /\.(mp4|webm|mkv|3gp|mov)$/.test(nLow);
+    if (isImg) {
+      var imgs = [], startIdx = 0;
+      for (var i = 0; i < (fmEntries || []).length; i++) {
+        var fe = fmEntries[i], fmL = (fe.mimeType || '').toLowerCase(), fnL = (fe.name || '').toLowerCase();
+        if (!fe.isDir && (fmL.indexOf('image/') === 0 || /\.(jpe?g|png|gif|webp|bmp|svg)$/.test(fnL))) {
+          if (fe.path === entry.path) startIdx = imgs.length;
+          imgs.push({ name: fe.name, path: fe.path, sourceType: 'device', mimeType: fe.mimeType || inferMimeFromName(fe.name), size: fe.size || 0, url: deviceFileUrl(fe.path, fe.mimeType) });
+        }
+      }
+      if (!imgs.length) imgs.push({ name: entry.name, path: entry.path, sourceType: 'device', mimeType: entry.mimeType, size: entry.size || 0, url: deviceFileUrl(entry.path, entry.mimeType) });
+      openFsMediaViewer(imgs, startIdx, { eyebrow: 'FILES + GALLERY', onActions: function () { openDeviceEntryActions(entry); } });
+      return;
+    }
+    if (isVid && hasNative() && window.NativeNotes.openInAppVideoPlayer) {
+      window.NativeNotes.openInAppVideoPlayer('device', entry.path, entry.mimeType || inferMimeFromName(entry.name) || 'video/mp4', entry.name || 'Video');
+      return;
+    }
+    if (isAud) {
+      openFsMediaViewer([{ name: entry.name, path: entry.path, sourceType: 'device', mimeType: entry.mimeType || inferMimeFromName(entry.name) || 'audio/mpeg', size: entry.size || 0, url: deviceFileUrl(entry.path, entry.mimeType) }], 0, { eyebrow: 'FILES + AUDIO', onActions: function () { openDeviceEntryActions(entry); } });
+      return;
+    }
     var u = deviceFileUrl(entry.path, entry.mimeType);
     var body = '<p class="dialog-copy">' + esc(entry.path) + ' · ' + esc(fmFormatBytes(entry.size)) + '</p>';
-    if (isImg) body += '<div style="text-align:center;margin:6px 0"><img src="' + esc(u) + '" style="max-width:100%;max-height:42vh;border-radius:10px"></div>';
-    else if (isVid) body += '<video controls playsinline src="' + esc(u) + '" style="width:100%;max-height:40vh;border-radius:10px"></video>';
-    else if (isAud) body += '<audio controls src="' + esc(u) + '" style="width:100%"></audio>';
     showDialog({
       dialogId: 'fm-preview:' + entry.path,
       icon: '&#128196;', eyebrow: 'DEVICE FILE PREVIEW', title: entry.name, wide: true, body: body,
@@ -6401,7 +6423,203 @@
     renderPicker();
   }
 
-  function openArchiveViewerDialog(arcSpec, optPassword) {
+  var fsMediaState = null, fsSlideTimer = null;
+  function closeFsMediaViewer() {
+    clearInterval(fsSlideTimer); fsSlideTimer = null;
+    var stg = $('#fsMediaStage');
+    if (stg) {
+      var av = stg.querySelector('video,audio');
+      if (av) { try { av.pause(); } catch (e) { } }
+      stg.innerHTML = '';
+    }
+    fsMediaState = null;
+    if ($('#fsMediaScrim')) $('#fsMediaScrim').classList.add('hidden');
+  }
+
+  function openFsMediaViewer(items, startIndex, ctxOpts) {
+    if (!items || !items.length || !$('#fsMediaScrim')) return;
+    closeFsMediaViewer();
+    fsMediaState = {
+      items: items.slice(),
+      idx: Math.max(0, Math.min(items.length - 1, startIndex || 0)),
+      zoom: 1, rotate: 0, slideOn: false, slideMs: 3000,
+      ctx: ctxOpts || {}
+    };
+    $('#fsMediaScrim').classList.remove('hidden');
+
+    function resolveItemMedia(item, cb) {
+      if (item.url) { cb(item); return; }
+      if (item.arcSpec && item.relPath && hasNative() && window.NativeNotes.extractArchiveEntryForView) {
+        var xr = JSON.parse(window.NativeNotes.extractArchiveEntryForView(item.arcSpec.sourceType, item.arcSpec.path, item.arcSpec.name, item.relPath, item.password || '') || '{}');
+        if (xr && xr.ok && xr.path) {
+          item.path = xr.path;
+          item.sourceType = 'attachment';
+          item.mimeType = xr.mimeType || inferMimeFromName(item.name || item.relPath);
+          item.size = xr.size || item.size || 0;
+          item.isText = !!xr.isText;
+          item.text = xr.text || '';
+          item.url = attachmentUrl({ path: xr.path, mimeType: item.mimeType });
+          cb(item); return;
+        }
+        showToast((xr && xr.error) || 'Could not load entry.');
+        return;
+      }
+      if (item.path) {
+        item.url = (item.sourceType === 'device') ? deviceFileUrl(item.path, item.mimeType) : attachmentUrl({ path: item.path, mimeType: item.mimeType });
+      }
+      cb(item);
+    }
+
+    function stopSlideshow() {
+      if (fsMediaState) fsMediaState.slideOn = false;
+      clearInterval(fsSlideTimer); fsSlideTimer = null;
+    }
+
+    function renderSlide() {
+      if (!fsMediaState) return;
+      var cur = fsMediaState.items[fsMediaState.idx];
+      if (!cur) return;
+      $('#fsMediaMeta').textContent = esc((fsMediaState.ctx.eyebrow || 'FULLSCREEN VIEWER') + (fsMediaState.items.length > 1 ? (' · ' + (fsMediaState.idx + 1) + ' / ' + fsMediaState.items.length) : ''));
+      $('#fsMediaTitle').textContent = cur.name || 'Preview';
+      resolveItemMedia(cur, function (it) {
+        if (!fsMediaState) return;
+        var mL = String(it.mimeType || inferMimeFromName(it.name || '')).toLowerCase();
+        var isImg = mL.indexOf('image/') === 0 || /\.(jpe?g|png|gif|webp|bmp|svg)$/.test((it.name || '').toLowerCase());
+        var isVid = mL.indexOf('video/') === 0 || /\.(mp4|webm|mkv|3gp|mov|avi)$/.test((it.name || '').toLowerCase());
+        var isAud = mL.indexOf('audio/') === 0 || /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/.test((it.name || '').toLowerCase());
+        var stg = $('#fsMediaStage'), hdrA = $('#fsMediaHdrActions'), ftr = $('#fsMediaFooter');
+        var navHtml = fsMediaState.items.length > 1 ? '<button type="button" class="fs-nav-arrow prev" id="fsPrevBtn">&lsaquo;</button><button type="button" class="fs-nav-arrow next" id="fsNextBtn">&rsaquo;</button>' : '';
+        hdrA.innerHTML = (fsMediaState.ctx.onActions ? '<button type="button" class="ed-hdr-icon" id="fsCtxActBtn" title="Actions">&#8942;</button>' : '') +
+          '<button type="button" class="ed-hdr-icon" id="fsCloseXBtn" title="Close">&times;</button>';
+
+        if (isImg) {
+          stg.innerHTML = navHtml + '<img id="fsMainImg" src="' + esc(it.url) + '" alt="' + esc(it.name || '') + '" style="transform:scale(' + fsMediaState.zoom + ') rotate(' + fsMediaState.rotate + 'deg)">';
+          ftr.innerHTML =
+            (fsMediaState.items.length > 1 ? '<button type="button" class="mini-pill' + (fsMediaState.slideOn ? ' active' : '') + '" id="fsSlideBtn">' + (fsMediaState.slideOn ? '&#10074;&#10074; Slideshow' : '&#9654; Slideshow') + '</button>' : '') +
+            '<button type="button" class="mini-pill" id="fsZoomBtn">Zoom ' + fsMediaState.zoom + 'x</button>' +
+            '<button type="button" class="mini-pill" id="fsRotBtn">&#8635; Rotate</button>' +
+            (it.arcSpec ? '<button type="button" class="mini-pill" id="fsCopyArcEntryBtn">&#128203; Copy</button>' : '') +
+            '<button type="button" class="mini-pill" id="fsToMtBtn">&#9654; Theatre</button>' +
+            '<button type="button" class="mini-pill" id="fsExtBtn">Open App</button>';
+        } else if (isVid) {
+          stg.innerHTML = navHtml + '<video id="fsMainVid" controls autoplay playsinline src="' + esc(it.url) + '" style="width:100%;max-height:100%;background:#000"></video>';
+          ftr.innerHTML =
+            '<button type="button" class="mini-pill active" id="fsCinemaBtn">&#9654; Cinema Player</button>' +
+            (it.arcSpec ? '<button type="button" class="mini-pill" id="fsCopyArcEntryBtn">&#128203; Copy</button>' : '') +
+            '<button type="button" class="mini-pill" id="fsToMtBtn">&#9654; Theatre</button>' +
+            '<button type="button" class="mini-pill" id="fsExtBtn">Open App</button>';
+        } else if (isAud) {
+          stg.innerHTML = navHtml + '<div class="mt-ref-card" style="width:min(520px,94%)"><div class="swap-title">' + esc(it.name || 'Audio') + '</div><div class="dialog-copy">' + esc(fmFormatBytes(it.size || 0)) + '</div><audio id="fsMainAud" controls autoplay src="' + esc(it.url) + '" style="width:100%"></audio></div>';
+          ftr.innerHTML =
+            (it.arcSpec ? '<button type="button" class="mini-pill" id="fsCopyArcEntryBtn">&#128203; Copy</button>' : '') +
+            '<button type="button" class="mini-pill" id="fsToMtBtn">&#9654; Theatre</button>' +
+            '<button type="button" class="mini-pill" id="fsExtBtn">Open App</button>';
+        } else if (it.isText) {
+          stg.innerHTML = '<pre class="prop-tile full" style="width:100%;height:100%;overflow:auto;white-space:pre-wrap;font-size:12px;margin:0;padding:12px;box-sizing:border-box">' + esc(it.text || '(Empty file)') + '</pre>';
+          ftr.innerHTML =
+            '<button type="button" class="mini-pill active" id="fsSaveAsNoteBtn">+ Save as Note</button>' +
+            (it.arcSpec ? '<button type="button" class="mini-pill" id="fsCopyArcEntryBtn">&#128203; Copy</button>' : '') +
+            '<button type="button" class="mini-pill" id="fsToMtBtn">&#9654; Theatre</button>' +
+            '<button type="button" class="mini-pill" id="fsExtBtn">Open App</button>';
+        } else {
+          stg.innerHTML = '<div class="mt-ref-card" style="width:min(480px,94%)"><div class="swap-title">' + esc(it.name || 'File') + '</div><div class="dialog-copy">' + esc(mL + ' · ' + fmFormatBytes(it.size || 0)) + '</div></div>';
+          ftr.innerHTML =
+            (it.arcSpec ? '<button type="button" class="mini-pill" id="fsCopyArcEntryBtn">&#128203; Copy</button>' : '') +
+            '<button type="button" class="mini-pill" id="fsToMtBtn">&#9654; Theatre</button>' +
+            '<button type="button" class="mini-pill" id="fsExtBtn">Open App</button>';
+        }
+
+        if ($('#fsCloseXBtn')) $('#fsCloseXBtn').onclick = closeFsMediaViewer;
+        if ($('#fsCtxActBtn') && fsMediaState.ctx.onActions) $('#fsCtxActBtn').onclick = function () { closeFsMediaViewer(); fsMediaState.ctx.onActions(it); };
+        if ($('#fsPrevBtn')) $('#fsPrevBtn').onclick = function () { stopSlideshow(); fsMediaState.zoom = 1; fsMediaState.rotate = 0; fsMediaState.idx = (fsMediaState.idx - 1 + fsMediaState.items.length) % fsMediaState.items.length; renderSlide(); };
+        if ($('#fsNextBtn')) $('#fsNextBtn').onclick = function () { stopSlideshow(); fsMediaState.zoom = 1; fsMediaState.rotate = 0; fsMediaState.idx = (fsMediaState.idx + 1) % fsMediaState.items.length; renderSlide(); };
+        if ($('#fsMainImg')) {
+          var sX = 0;
+          $('#fsMainImg').addEventListener('touchstart', function (ev) { if (ev.touches && ev.touches[0]) sX = ev.touches[0].clientX; }, { passive: true });
+          $('#fsMainImg').addEventListener('touchend', function (ev) {
+            if (!fsMediaState || fsMediaState.items.length < 2 || !ev.changedTouches || !ev.changedTouches[0]) return;
+            var dx = ev.changedTouches[0].clientX - sX;
+            if (Math.abs(dx) > 48 && fsMediaState.zoom === 1) {
+              stopSlideshow(); fsMediaState.rotate = 0;
+              fsMediaState.idx = (dx < 0) ? ((fsMediaState.idx + 1) % fsMediaState.items.length) : ((fsMediaState.idx - 1 + fsMediaState.items.length) % fsMediaState.items.length);
+              renderSlide();
+            }
+          });
+          $('#fsMainImg').ondblclick = function () { fsMediaState.zoom = fsMediaState.zoom > 1 ? 1 : 2.2; renderSlide(); };
+        }
+        if ($('#fsSlideBtn')) $('#fsSlideBtn').onclick = function () {
+          if (fsMediaState.slideOn) { stopSlideshow(); renderSlide(); }
+          else {
+            fsMediaState.slideOn = true;
+            clearInterval(fsSlideTimer);
+            fsSlideTimer = setInterval(function () {
+              if (!fsMediaState || !fsMediaState.slideOn) return;
+              fsMediaState.zoom = 1; fsMediaState.rotate = 0;
+              fsMediaState.idx = (fsMediaState.idx + 1) % fsMediaState.items.length;
+              renderSlide();
+            }, fsMediaState.slideMs);
+            renderSlide();
+          }
+        };
+        if ($('#fsZoomBtn')) $('#fsZoomBtn').onclick = function () { fsMediaState.zoom = fsMediaState.zoom >= 2.2 ? 1 : (fsMediaState.zoom === 1 ? 1.6 : 2.2); renderSlide(); };
+        if ($('#fsRotBtn')) $('#fsRotBtn').onclick = function () { fsMediaState.rotate = (fsMediaState.rotate + 90) % 360; renderSlide(); };
+        if ($('#fsCinemaBtn') && hasNative() && window.NativeNotes.openInAppVideoPlayer) $('#fsCinemaBtn').onclick = function () {
+          window.NativeNotes.openInAppVideoPlayer(it.sourceType || 'attachment', it.path, it.mimeType || 'video/mp4', it.name || 'Video');
+        };
+        if ($('#fsSaveAsNoteBtn')) $('#fsSaveAsNoteBtn').onclick = function () {
+          closeFsMediaViewer(); closeArchiveFsViewer();
+          openEditor(null, 'note');
+          $('#noteTitle').value = it.name || 'Archive Note';
+          $('#noteContent').innerHTML = rawTextToEditorHtml(it.text || '');
+          updateEditorCount();
+          showToast('Loaded text into new Note.');
+        };
+        if ($('#fsCopyArcEntryBtn') && it.arcSpec) $('#fsCopyArcEntryBtn').onclick = function () {
+          queueArchiveEntriesCopy(it.arcSpec, [it.relPath], it.password || '');
+        };
+        if ($('#fsToMtBtn')) $('#fsToMtBtn').onclick = function () {
+          closeFsMediaViewer(); closeArchiveFsViewer();
+          var mk = isImg ? 'image' : (isVid ? 'video' : (isAud ? 'audio' : 'file'));
+          launchMiniTheatreWithObj({ kind: mk, title: it.name || 'Media', text: it.text || '', path: it.path, sourceType: it.sourceType || 'attachment', size: it.size || 0, mimeType: mL }, 'fs:' + it.path);
+        };
+        if ($('#fsExtBtn')) $('#fsExtBtn').onclick = function () {
+          if (it.sourceType === 'device' && hasNative() && window.NativeNotes.openDeviceFileExternal) window.NativeNotes.openDeviceFileExternal(it.path, it.mimeType || '');
+          else openExternalWithExactName({ path: it.path, name: it.name, mimeType: it.mimeType });
+        };
+      });
+    }
+    if ($('#fsMediaBackBtn')) $('#fsMediaBackBtn').onclick = closeFsMediaViewer;
+    renderSlide();
+  }
+
+  function queueArchiveEntriesCopy(arcSpec, relPaths, password) {
+    if (!arcSpec || !relPaths || !relPaths.length) return;
+    var lbl = relPaths.length === 1 ? (relPaths[0].split('/').pop() || relPaths[0]) : (relPaths.length + ' items from ' + arcSpec.name);
+    clipboardTasks.push({
+      id: 'task_' + uid(),
+      op: 'unarchive_entries',
+      sourceKind: 'archive',
+      label: lbl,
+      archive: clone(arcSpec),
+      relPaths: relPaths.slice(),
+      password: password || '',
+      srcLabel: 'Archive: ' + (arcSpec.name || 'Archive'),
+      createdAt: now()
+    });
+    syncRightFloatOps();
+    showToast('Copied "' + lbl + '" to Clipboard. Go anywhere & tap Paste!');
+  }
+
+  var archiveStack = [];
+  function closeArchiveFsViewer() {
+    archiveStack = [];
+    if ($('#archiveViewerScrim')) $('#archiveViewerScrim').classList.add('hidden');
+    if ($('#arcFsBody')) $('#arcFsBody').innerHTML = '';
+    if ($('#arcFsFooter')) $('#arcFsFooter').innerHTML = '';
+    syncRightFloatOps();
+  }
+
+  function openArchiveViewerDialog(arcSpec, optPassword, pushHistory) {
     if (!arcSpec || !arcSpec.path) return;
     if (!hasNative() || !window.NativeNotes.listArchiveEntries) {
       showToast('Native archive viewer unavailable.');
@@ -6422,7 +6640,7 @@
             { label: 'Unlock & View', primary: true, onClick: function () {
               var p = ($('#arcViewPwInp') && $('#arcViewPwInp').value) || '';
               if (!p) { showToast('Enter password.'); return; }
-              closeDialog(); openArchiveViewerDialog(arcSpec, p);
+              closeDialog(); openArchiveViewerDialog(arcSpec, p, pushHistory);
             } }
           ]
         });
@@ -6431,8 +6649,9 @@
       showToast(res.error || 'Could not read archive.');
       return;
     }
-    var entries = Array.isArray(res.entries) ? res.entries : [];
-    var qVal = '', curDir = '', arcTab = 'all', totalArcBytes = 0;
+    if (pushHistory) archiveStack.push(pushHistory);
+    var entries = Array.isArray(res.entries) ? res.entries : [], writableZip = !!res.writableZip;
+    var qVal = '', curDir = '', arcTab = 'all', sortBy = 'name', selMap = {}, totalArcBytes = 0;
     for (var tb = 0; tb < entries.length; tb++) totalArcBytes += (entries[tb].size || 0);
 
     function listLevelItems() {
@@ -6463,11 +6682,126 @@
         }
       }
       var flds = Object.keys(foldersMap).sort().map(function (k) { return foldersMap[k]; });
-      filesList.sort(function (a, b) { return (a.disp || '').localeCompare(b.disp || ''); });
+      filesList.sort(function (a, b) {
+        if (sortBy === 'size') return (b.en.size || 0) - (a.en.size || 0);
+        if (sortBy === 'type') return (a.en.mimeType || '').localeCompare(b.en.mimeType || '') || (a.disp || '').localeCompare(b.disp || '');
+        return (a.disp || '').localeCompare(b.disp || '');
+      });
       return { folders: flds, files: filesList };
     }
 
-    function renderArcInspectorBody() {
+    function openEntryViewer(ent, lvlFiles) {
+      var m = ent.mimeType || inferMimeFromName(ent.name || '');
+      var grp = fileTypeGroup({ name: ent.name, mimeType: m });
+      if (grp === 'images') {
+        var imgItems = [], startI = 0;
+        var pool = lvlFiles || entries.map(function (e0) { return { en: e0 }; });
+        for (var p = 0; p < pool.length; p++) {
+          var pe = pool[p].en, pm = pe.mimeType || inferMimeFromName(pe.name || '');
+          if (fileTypeGroup({ name: pe.name, mimeType: pm }) === 'images') {
+            if (pe.relPath === ent.relPath) startI = imgItems.length;
+            imgItems.push({ name: pe.name || pe.relPath, relPath: pe.relPath, mimeType: pm, size: pe.size || 0, arcSpec: arcSpec, password: pw });
+          }
+        }
+        if (!imgItems.length) imgItems.push({ name: ent.name, relPath: ent.relPath, mimeType: m, size: ent.size || 0, arcSpec: arcSpec, password: pw });
+        openFsMediaViewer(imgItems, startI, { eyebrow: 'ARCHIVE GALLERY · ' + arcName });
+        return;
+      }
+      if (!window.NativeNotes.extractArchiveEntryForView) return;
+      var exRes = {};
+      try { exRes = JSON.parse(window.NativeNotes.extractArchiveEntryForView(srcType, srcPath, arcName, ent.relPath || ent.name, pw) || '{}'); } catch (e2) { exRes = { ok: false }; }
+      if (!exRes.ok || !exRes.path) {
+        if (exRes.needPassword) { openArchiveViewerDialog(arcSpec, '', pushHistory); return; }
+        showToast(exRes.error || 'Could not open entry.');
+        return;
+      }
+      var eMime = exRes.mimeType || m;
+      if (grp === 'archives') {
+        openArchiveViewerDialog({ sourceType: 'attachment', path: exRes.path, name: exRes.name || ent.name, mimeType: eMime }, '', { arcSpec: arcSpec, password: pw });
+        return;
+      }
+      if (eMime.indexOf('video/') === 0 && hasNative() && window.NativeNotes.openInAppVideoPlayer) {
+        window.NativeNotes.openInAppVideoPlayer('attachment', exRes.path, eMime, exRes.name || ent.name);
+        return;
+      }
+      openFsMediaViewer([{
+        name: exRes.name || ent.name, path: exRes.path, sourceType: 'attachment', mimeType: eMime,
+        size: exRes.size || ent.size || 0, isText: !!exRes.isText, text: exRes.text || '',
+        arcSpec: arcSpec, relPath: ent.relPath, password: pw
+      }], 0, { eyebrow: 'ARCHIVE · ' + arcName });
+    }
+
+    function openEntryMenu(isDir, pathKey, entObj, lvlFiles) {
+      var titleM = isDir ? pathKey.split('/').pop() : (entObj.name || pathKey);
+      var opts = [
+        (!isDir ? ['view', SVG_COVER, 'Open / View Fullscreen', ''] : ['open_dir', SVG_FOLDER, 'Open Folder', '']),
+        ['copy', SVG_COPY, 'Copy (Paste Anywhere)', ''],
+        ['extract_here', SVG_UNARCH, 'Extract To Target', ''],
+        (writableZip ? ['rename', SVG_EDIT_SM, 'Rename in ZIP', ''] : null),
+        (writableZip ? ['delete', SVG_DEL, 'Delete from ZIP', 'danger'] : null),
+        (!isDir ? ['props', SVG_INFO, 'Entry Properties', ''] : null)
+      ].filter(Boolean);
+      var h = '<p class="dialog-copy" style="word-break:break-all">' + esc(pathKey) + '</p><div class="action-hub-grid">';
+      for (var i = 0; i < opts.length; i++) h += '<button class="action-hub-btn ' + opts[i][3] + '" data-arcm="' + opts[i][0] + '">' + opts[i][1] + '<span>' + opts[i][2] + '</span></button>';
+      h += '</div>';
+      showDialog({ dialogId: 'arc-item-menu', icon: isDir ? '&#128193;' : '&#128196;', eyebrow: arcName, title: titleM, body: h, actions: [{ label: 'Cancel', onClick: closeDialog }] });
+      var bs = $$('[data-arcm]');
+      for (var j = 0; j < bs.length; j++) bs[j].onclick = function () {
+        var ac = this.getAttribute('data-arcm');
+        closeDialog();
+        if (ac === 'open_dir') { curDir = pathKey; selMap = {}; renderArcBody(); return; }
+        if (ac === 'view' && entObj) { openEntryViewer(entObj, lvlFiles); return; }
+        if (ac === 'copy') { queueArchiveEntriesCopy(arcSpec, [pathKey], pw); return; }
+        if (ac === 'extract_here') {
+          var ctx = captureCurrentLocationContext();
+          if (window.NativeNotes.extractArchiveBatch) {
+            var toDev = (ctx.view === 'filemanager' && !!ctx.fmCurrentPath);
+            var er = JSON.parse(window.NativeNotes.extractArchiveBatch(srcType, srcPath, arcName, JSON.stringify([pathKey]), toDev ? 'device' : 'app', toDev ? ctx.fmCurrentPath : '', pw) || '{}');
+            if (er && er.ok) {
+              if (!toDev) ingestExtractedEntriesIntoWorkspace(er.entries || [], arcName, ctx);
+              persist('Extracted ' + (er.count || 0) + ' item(s) into ' + ctx.shortLabel + '.');
+            } else showToast((er && er.error) || 'Extraction failed.');
+          }
+          return;
+        }
+        if (ac === 'rename' && writableZip && window.NativeNotes.modifyZipArchiveEntries) {
+          showDialog({
+            icon: '&#9998;', eyebrow: 'RENAME IN ZIP', title: 'Rename ' + titleM,
+            body: '<input class="dialog-input" id="arcRenInp" value="' + esc(pathKey) + '">',
+            actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Rename', primary: true, onClick: function () {
+              var nv = ($('#arcRenInp').value || '').trim(); if (!nv || nv === pathKey) { closeDialog(); return; }
+              var mr = JSON.parse(window.NativeNotes.modifyZipArchiveEntries(srcType, srcPath, arcName, JSON.stringify({ action: 'rename', oldRelPath: pathKey, newRelPath: nv }), pw) || '{}');
+              closeDialog();
+              if (mr && mr.ok) {
+                if (mr.path && srcType === 'attachment') arcSpec.path = srcPath = mr.path;
+                showToast('Renamed inside archive.'); openArchiveViewerDialog(arcSpec, pw);
+              } else showToast((mr && mr.error) || 'Rename failed.');
+            } }]
+          });
+          return;
+        }
+        if (ac === 'delete' && writableZip && window.NativeNotes.modifyZipArchiveEntries) {
+          var dr = JSON.parse(window.NativeNotes.modifyZipArchiveEntries(srcType, srcPath, arcName, JSON.stringify({ action: 'delete', relPaths: [pathKey] }), pw) || '{}');
+          if (dr && dr.ok) {
+            if (dr.path && srcType === 'attachment') arcSpec.path = srcPath = dr.path;
+            showToast('Deleted from archive.'); openArchiveViewerDialog(arcSpec, pw);
+          } else showToast((dr && dr.error) || 'Delete failed.');
+          return;
+        }
+        if (ac === 'props' && entObj) {
+          var ratio = entObj.size > 0 && entObj.compressedSize >= 0 ? (Math.round((1 - (entObj.compressedSize / entObj.size)) * 100) + '%') : 'N/A';
+          openItemPropertiesDialog({
+            id: pathKey, name: entObj.name || pathKey, type: 'Archive Entry',
+            space: 'Inside ' + arcName, location: pathKey,
+            size: entObj.size || 0, mimeType: entObj.mimeType || inferMimeFromName(entObj.name),
+            details: 'Compressed: ' + fmFormatBytes(Math.max(0, entObj.compressedSize || 0)) + ' (' + ratio + ') · Method: ' + (entObj.method || 'ZIP') + (entObj.crc ? (' · CRC32: ' + entObj.crc) : ''),
+            createdAt: entObj.modifiedAt || now(), updatedAt: entObj.modifiedAt || now(), path: arcName + '/' + pathKey
+          });
+        }
+      };
+    }
+
+    function renderArcBody() {
       var lvl = listLevelItems();
       var crumbs = '<button type="button" class="fm-vol-chip' + (!curDir ? ' active' : '') + '" data-arc-dir="">Root</button>';
       if (curDir) {
@@ -6480,111 +6814,151 @@
       var tabsHtml = '<div class="fm-crumb-bar" style="margin-bottom:5px">' +
         [['all', 'All'], ['dirs', 'Folders'], ['docs', 'Docs'], ['media', 'Media'], ['archives', 'Archives']].map(function (tb) {
           return '<button type="button" class="fm-vol-chip' + (arcTab === tb[0] ? ' active' : '') + '" data-arc-tab="' + tb[0] + '">' + tb[1] + '</button>';
-        }).join('') + '</div>';
-      var h = '';
-      var seqNum = 1;
+        }).join('') +
+        '<select class="tax-select" id="arcSortSel" style="margin-left:auto;width:auto;min-width:86px;height:28px"><option value="name">Sort: Name</option><option value="size">Sort: Size</option><option value="type">Sort: Type</option></select></div>';
+      var h = '', seqNum = 1;
       for (var d = 0; d < lvl.folders.length; d++) {
-        var fd = lvl.folders[d];
-        h += '<div class="arc-hybrid-card" data-arc-dir="' + esc(fd.path) + '">' +
-          '<div class="swap-row-main"><span class="swap-rank">#' + (seqNum++) + '</span>' +
+        var fd = lvl.folders[d], fdSel = !!selMap[fd.path];
+        h += '<div class="arc-hybrid-card' + (fdSel ? ' selected' : '') + '" data-arc-dir="' + esc(fd.path) + '">' +
+          '<div class="swap-row-main"><input type="checkbox" class="arc-chk" data-arc-sel="' + esc(fd.path) + '"' + (fdSel ? ' checked' : '') + '>' +
+          '<span class="swap-rank">#' + (seqNum++) + '</span>' +
           '<span class="badge type-badge" style="margin-right:6px">&#128193; DIR</span>' +
           '<div><div class="swap-title">' + renderSafeTitleHtml(fd.name, 44) + '</div>' +
           '<div class="dialog-copy" style="margin:0">' + fd.count + ' items · ' + esc(fmFormatBytes(fd.size)) + '</div></div></div>' +
-          '<span class="badge">Open &rsaquo;</span></div>';
+          '<div class="arc-entry-acts"><button type="button" class="tax-act-btn" data-arc-dmenu="' + esc(fd.path) + '">&#8942;</button></div></div>';
       }
       for (var f = 0; f < lvl.files.length; f++) {
-        var it = lvl.files[f], en = it.en;
+        var it = lvl.files[f], en = it.en, fSel = !!selMap[en.relPath];
         var ext = ((en.name || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
-        h += '<div class="arc-hybrid-card" data-arc-idx="' + it.idx + '">' +
-          '<div class="swap-row-main"><span class="swap-rank">#' + (seqNum++) + '</span>' +
+        var metaS = fmFormatBytes(en.size || 0) + (en.method ? (' · ' + en.method) : '') + (en.encrypted ? ' · Encrypted' : '');
+        h += '<div class="arc-hybrid-card' + (fSel ? ' selected' : '') + '" data-arc-idx="' + it.idx + '">' +
+          '<div class="swap-row-main"><input type="checkbox" class="arc-chk" data-arc-sel="' + esc(en.relPath) + '"' + (fSel ? ' checked' : '') + '>' +
+          '<span class="swap-rank">#' + (seqNum++) + '</span>' +
           '<span class="badge file" style="margin-right:6px">' + esc(ext) + '</span>' +
           '<div><div class="swap-title">' + renderSafeTitleHtml(it.disp || en.name, 44) + '</div>' +
-          '<div class="dialog-copy" style="margin:0">' + esc(fmFormatBytes(en.size || 0) + (en.encrypted ? ' · Encrypted' : '')) + '</div></div></div>' +
-          '<button type="button" class="tax-act-btn" data-arc-idx="' + it.idx + '">View</button></div>';
+          '<div class="dialog-copy" style="margin:0">' + esc(metaS) + '</div></div></div>' +
+          '<div class="arc-entry-acts"><button type="button" class="tax-act-btn" data-arc-fmenu="' + it.idx + '">&#8942;</button></div></div>';
       }
       if ($('#arcCrumbBar')) $('#arcCrumbBar').innerHTML = crumbs;
       if ($('#arcTabsBar')) $('#arcTabsBar').innerHTML = tabsHtml;
+      if ($('#arcSortSel')) { $('#arcSortSel').value = sortBy; $('#arcSortSel').onchange = function () { sortBy = this.value; renderArcBody(); }; }
       if ($('#arcViewerList')) $('#arcViewerList').innerHTML = h || '<p class="dialog-copy">Empty folder or no matching entries.</p>';
-      bindInspectorEvents();
-    }
 
-    var body =
-      '<div class="sec-tax-box" style="margin-bottom:6px">' +
-        '<div class="sec-tax-head"><span class="sec-tax-title">Hybrid Inspector <span class="sec-tax-cnt">(' + entries.length + ' · ' + esc(fmFormatBytes(totalArcBytes)) + ')</span></span>' +
-        '<div style="display:flex;gap:5px"><button type="button" class="tax-act-btn" id="arcToMtBtn">&#9654; Theatre</button><button type="button" class="tax-act-btn" id="arcExtAllBtn">Extract All</button></div></div>' +
-        '<div class="arc-crumb-bar" id="arcCrumbBar"></div><div id="arcTabsBar"></div>' +
-        '<input class="dialog-input" id="arcViewerSearch" style="margin-bottom:0" placeholder="Search files or folders inside archive..." autocomplete="off">' +
-      '</div>' +
-      '<div class="trash-folder-list" id="arcViewerList" style="max-height:44vh"></div>';
+      var selKeys = Object.keys(selMap).filter(function (k) { return !!selMap[k]; });
+      var copyableQueue = clipboardTasks.filter(function (t) { return t.op === 'copy' && t.sourceKind !== 'archive'; });
+      if ($('#arcFsFooter')) $('#arcFsFooter').innerHTML =
+        '<button type="button" class="mini-pill" id="arcSelAllBtn">' + (selKeys.length ? ('Clear (' + selKeys.length + ')') : 'Select All') + '</button>' +
+        (selKeys.length ? '<button type="button" class="mini-pill active" id="arcCopySelBtn">&#128203; Copy (' + selKeys.length + ')</button>' : '') +
+        (writableZip && copyableQueue.length ? '<button type="button" class="mini-pill active" id="arcPasteIntoBtn">&#128203; Paste Into ZIP</button>' : '') +
+        (writableZip && selKeys.length ? '<button type="button" class="mini-pill danger" id="arcDelSelBtn">Delete (' + selKeys.length + ')</button>' : '') +
+        '<button type="button" class="mini-pill" id="arcExtAllBtn">Extract All</button>';
 
-    showDialog({
-      dialogId: 'arc-view:' + srcPath,
-      reopen: function () { openArchiveViewerDialog(arcSpec, pw); },
-      icon: '&#128230;', eyebrow: 'HYBRID ARCHIVE EXPLORER', title: arcName, wide: true, body: body,
-      actions: [{ label: 'Back', isBack: true, onClick: function () { if (curDir) { var ix = curDir.lastIndexOf('/'); curDir = ix > 0 ? curDir.slice(0, ix) : ''; renderArcInspectorBody(); } else goDialogBack(); } }, { label: 'Close', onClick: closeDialog }]
-    });
-
-    function bindInspectorEvents() {
-      var dirs = $$('[data-arc-dir]', $('#dialogBody'));
-      for (var d = 0; d < dirs.length; d++) dirs[d].onclick = function () { curDir = this.getAttribute('data-arc-dir') || ''; renderArcInspectorBody(); };
-      var tabs = $$('[data-arc-tab]', $('#dialogBody'));
-      for (var t = 0; t < tabs.length; t++) tabs[t].onclick = function () { arcTab = this.getAttribute('data-arc-tab') || 'all'; renderArcInspectorBody(); };
+      // Bind interactions
+      var chks = $$('[data-arc-sel]', $('#arcFsBody'));
+      for (var ck = 0; ck < chks.length; ck++) chks[ck].onclick = function (ev) {
+        ev.stopPropagation();
+        var k = this.getAttribute('data-arc-sel');
+        if (selMap[k]) delete selMap[k]; else selMap[k] = true;
+        renderArcBody();
+      };
+      var dirs = $$('[data-arc-dir]', $('#arcFsBody'));
+      for (var di = 0; di < dirs.length; di++) dirs[di].onclick = function (ev) {
+        if (ev && ev.target && (ev.target.classList.contains('arc-chk') || ev.target.getAttribute('data-arc-dmenu'))) return;
+        curDir = this.getAttribute('data-arc-dir') || ''; renderArcBody();
+      };
+      var dMenus = $$('[data-arc-dmenu]', $('#arcFsBody'));
+      for (var dm = 0; dm < dMenus.length; dm++) dMenus[dm].onclick = function (ev) {
+        ev.stopPropagation();
+        openEntryMenu(true, this.getAttribute('data-arc-dmenu'), null, lvl.files);
+      };
+      var tabs = $$('[data-arc-tab]', $('#arcFsBody'));
+      for (var ti = 0; ti < tabs.length; ti++) tabs[ti].onclick = function () { arcTab = this.getAttribute('data-arc-tab') || 'all'; renderArcBody(); };
+      var fMenus = $$('[data-arc-fmenu]', $('#arcFsBody'));
+      for (var fm = 0; fm < fMenus.length; fm++) fMenus[fm].onclick = function (ev) {
+        ev.stopPropagation();
+        var eObj = entries[parseInt(this.getAttribute('data-arc-fmenu'), 10)];
+        if (eObj) openEntryMenu(false, eObj.relPath, eObj, lvl.files);
+      };
       var rows = $$('[data-arc-idx]', $('#arcViewerList'));
       for (var r = 0; r < rows.length; r++) rows[r].onclick = function (ev) {
-        if (ev && ev.target && ev.target.closest && ev.target.closest('[data-copy-title]')) return;
-        var idx = parseInt(this.getAttribute('data-arc-idx'), 10), ent = entries[idx];
-        if (!ent || !window.NativeNotes.extractArchiveEntryForView) return;
-        var exRes = {};
-        try { exRes = JSON.parse(window.NativeNotes.extractArchiveEntryForView(srcType, srcPath, arcName, ent.relPath || ent.name, pw) || '{}'); } catch (e2) { exRes = { ok: false }; }
-        if (!exRes.ok || !exRes.path) {
-          if (exRes.needPassword) {
-            closeDialog(); openArchiveViewerDialog(arcSpec, '');
-            return;
-          }
-          showToast(exRes.error || 'Could not open entry.');
-          return;
+        if (ev && ev.target && (ev.target.classList.contains('arc-chk') || ev.target.getAttribute('data-arc-fmenu') || (ev.target.closest && ev.target.closest('[data-copy-title]')))) return;
+        var ent = entries[parseInt(this.getAttribute('data-arc-idx'), 10)];
+        if (ent) openEntryViewer(ent, lvl.files);
+      };
+
+      if ($('#arcSelAllBtn')) $('#arcSelAllBtn').onclick = function () {
+        if (selKeys.length) selMap = {};
+        else {
+          for (var d0 = 0; d0 < lvl.folders.length; d0++) selMap[lvl.folders[d0].path] = true;
+          for (var f0 = 0; f0 < lvl.files.length; f0++) selMap[lvl.files[f0].en.relPath] = true;
         }
-        var eMime = exRes.mimeType || inferMimeFromName(exRes.name || ent.name || ''), u = attachmentUrl({ path: exRes.path, mimeType: eMime });
-        var pvBody = '<p class="dialog-copy">' + esc(ent.relPath + ' · ' + fmFormatBytes(exRes.size || ent.size || 0)) + '</p>';
-        if (exRes.isText) {
-          pvBody += '<pre class="prop-tile full" style="max-height:46vh;overflow:auto;white-space:pre-wrap;font-size:11px;margin:0">' + esc(exRes.text || '(Empty file)') + '</pre>';
-        } else if (eMime.indexOf('image/') === 0) {
-          pvBody += '<div style="text-align:center"><img src="' + esc(u) + '" style="max-width:100%;max-height:44vh;border-radius:10px"></div>';
-        } else if (eMime.indexOf('video/') === 0) {
-          pvBody += '<video controls playsinline src="' + esc(u) + '" style="width:100%;max-height:44vh;border-radius:10px"></video>';
-        } else if (eMime.indexOf('audio/') === 0) {
-          pvBody += '<audio controls src="' + esc(u) + '" style="width:100%"></audio>';
+        renderArcBody();
+      };
+      if ($('#arcCopySelBtn')) $('#arcCopySelBtn').onclick = function () { queueArchiveEntriesCopy(arcSpec, selKeys, pw); };
+      if ($('#arcPasteIntoBtn')) $('#arcPasteIntoBtn').onclick = function () {
+        var tk = copyableQueue[copyableQueue.length - 1];
+        if (!tk || !window.NativeNotes.modifyZipArchiveEntries) return;
+        var items = [];
+        if (tk.sourceKind === 'fm') {
+          for (var i = 0; i < (tk.fmPaths || []).length; i++) items.push({ kind: 'device', path: tk.fmPaths[i], name: String(tk.fmPaths[i]).split('/').pop() });
         } else {
-          pvBody += '<p class="dialog-copy">Extracted ready. Tap <b>Mini Theatre</b> or <b>Open App</b>.</p>';
+          var ws = resolveLiveTaskSel(tk);
+          for (var n = 0; n < ws.notes.length; n++) items.push({ kind: 'text', name: ((ws.notes[n].title || 'Note').replace(/[\\/:*?"<>|]+/g, '_') + '.txt'), text: plainText(ws.notes[n].content) || ws.notes[n].description || '' });
+          for (var a = 0; a < ws.files.length; a++) items.push({ kind: 'attachment', path: ws.files[a].file.path, name: ws.files[a].file.name || 'file' });
+          for (var s = 0; s < ws.sfiles.length; s++) items.push({ kind: 'attachment', path: ws.sfiles[s].path, name: ws.sfiles[s].name || 'file' });
         }
-        var entryActs = [
-          { label: 'Back', isBack: true, onClick: goDialogBack },
-          { label: 'Mini Theatre', onClick: function () {
-            var mk = eMime.indexOf('image/') === 0 ? 'image' : (eMime.indexOf('video/') === 0 ? 'video' : (eMime.indexOf('audio/') === 0 ? 'audio' : (fileTypeGroup({ name: exRes.name, mimeType: eMime }) === 'archives' ? 'archive' : 'file')));
-            launchMiniTheatreWithObj({ kind: mk, title: exRes.name || ent.name, text: exRes.text || '', path: exRes.path, sourceType: 'attachment', mimeType: eMime }, 'arc:' + arcName + ':' + ent.relPath);
-          } },
-          { label: 'Open App', primary: true, onClick: function () { openExternalWithExactName({ path: exRes.path, name: exRes.name || ent.name, mimeType: eMime }); } }
-        ];
-        if (eMime.indexOf('video/') === 0 && hasNative() && window.NativeNotes.openInAppVideoPlayer) {
-          entryActs.splice(1, 0, { label: 'MX Player', onClick: function () { window.NativeNotes.openInAppVideoPlayer('device', exRes.path, eMime, exRes.name || ent.name); } });
-        }
-        showDialog({
-          dialogId: 'arc-entry:' + ent.relPath,
-          icon: '&#128196;', eyebrow: esc(arcName), title: exRes.name || ent.name || 'Entry', wide: true, body: pvBody,
-          actions: entryActs
-        });
+        if (!items.length) { showToast('Nothing pasteable into ZIP.'); return; }
+        var pr = JSON.parse(window.NativeNotes.modifyZipArchiveEntries(srcType, srcPath, arcName, JSON.stringify({ action: 'add', destDir: curDir, items: items }), pw) || '{}');
+        if (pr && pr.ok) {
+          if (pr.path && srcType === 'attachment') arcSpec.path = srcPath = pr.path;
+          removeClipboardTask(tk.id);
+          showToast('Added ' + items.length + ' item(s) to ZIP.');
+          openArchiveViewerDialog(arcSpec, pw);
+        } else showToast((pr && pr.error) || 'Failed to add into ZIP.');
+      };
+      if ($('#arcDelSelBtn')) $('#arcDelSelBtn').onclick = function () {
+        if (!writableZip || !window.NativeNotes.modifyZipArchiveEntries) return;
+        var dr = JSON.parse(window.NativeNotes.modifyZipArchiveEntries(srcType, srcPath, arcName, JSON.stringify({ action: 'delete', relPaths: selKeys }), pw) || '{}');
+        if (dr && dr.ok) {
+          if (dr.path && srcType === 'attachment') arcSpec.path = srcPath = dr.path;
+          showToast('Deleted selected from ZIP.');
+          openArchiveViewerDialog(arcSpec, pw);
+        } else showToast((dr && dr.error) || 'Delete failed.');
+      };
+      if ($('#arcExtAllBtn')) $('#arcExtAllBtn').onclick = function () {
+        closeArchiveFsViewer();
+        extractArchivesAt([{ sourceType: srcType, path: srcPath, name: arcName }], captureCurrentLocationContext(), pw);
       };
     }
 
-    renderArcInspectorBody();
-    if ($('#arcViewerSearch')) $('#arcViewerSearch').oninput = function () { qVal = this.value || ''; renderArcInspectorBody(); };
-    if ($('#arcToMtBtn')) $('#arcToMtBtn').onclick = function () {
+    $('#arcFsMeta').textContent = 'ARCHIVE EXPLORER · ' + entries.length + ' ITEMS · ' + fmFormatBytes(totalArcBytes) + (writableZip ? ' · RW ZIP' : '');
+    $('#arcFsTitle').textContent = arcName;
+    $('#arcFsBody').innerHTML =
+      '<div class="sec-tax-box" style="margin-bottom:6px;flex:0 0 auto">' +
+        '<div class="arc-crumb-bar" id="arcCrumbBar"></div><div id="arcTabsBar"></div>' +
+        '<input class="dialog-input" id="arcViewerSearch" style="margin-bottom:0" placeholder="Search files or folders inside archive..." autocomplete="off">' +
+      '</div>' +
+      '<div class="arc-fs-list" id="arcViewerList"></div>';
+    $('#archiveViewerScrim').classList.remove('hidden');
+
+    renderArcBody();
+    if ($('#arcViewerSearch')) $('#arcViewerSearch').oninput = function () { qVal = this.value || ''; renderArcBody(); };
+    if ($('#arcFsBackBtn')) $('#arcFsBackBtn').onclick = function () {
+      if (curDir) { var ix = curDir.lastIndexOf('/'); curDir = ix > 0 ? curDir.slice(0, ix) : ''; renderArcBody(); }
+      else if (archiveStack.length) { var prevA = archiveStack.pop(); openArchiveViewerDialog(prevA.arcSpec, prevA.password); }
+      else closeArchiveFsViewer();
+    };
+    if ($('#arcFsCloseBtn')) $('#arcFsCloseBtn').onclick = closeArchiveFsViewer;
+    if ($('#arcFsToMtBtn')) $('#arcFsToMtBtn').onclick = function () {
+      closeArchiveFsViewer();
       launchMiniTheatreWithObj({ kind: 'archive', title: arcName, text: '', path: srcPath, sourceType: srcType, password: pw, mimeType: arcSpec.mimeType || 'application/zip' }, (srcType === 'device' ? 'fm:' : 'arc:') + srcPath);
       showToast('Archive loaded in Mini Theatre.');
     };
-    if ($('#arcExtAllBtn')) $('#arcExtAllBtn').onclick = function () {
-      closeDialog();
-      extractArchivesAt([{ sourceType: srcType, path: srcPath, name: arcName }], captureCurrentLocationContext(), pw);
+    if ($('#arcFsTestBtn')) $('#arcFsTestBtn').onclick = function () {
+      if (hasNative() && window.NativeNotes.testArchiveIntegrity) {
+        var tr = JSON.parse(window.NativeNotes.testArchiveIntegrity(srcType, srcPath, arcName, pw) || '{}');
+        showToast(tr && tr.ok ? ('Archive OK: ' + tr.verifiedCount + ' file(s) (' + fmFormatBytes(tr.totalBytes || 0) + ') verified!') : ((tr && tr.error) || 'Integrity test failed.'));
+      }
     };
   }
 
@@ -7158,7 +7532,7 @@
   function renderMore() {
     var area = $('#contentArea');
     var quickOn = hasNative() && window.NativeNotes.isQuickNotificationEnabled ? window.NativeNotes.isQuickNotificationEnabled() : false;
-    var lockText = lockConfig.appLock ? ('App Lock: ' + (lockConfig.useBiometric ? 'Bio+' : '') + lockConfig.lockMethod.toUpperCase()) : (hasAnySectionLock() ? 'Section locks on' : 'Unlocked');
+    var lockText = lockConfig.appLock ? ('App Lock: ' + (lockConfig.useBiometric && !authModeNeedsBio(lockConfig.lockMethod) ? 'Bio+' : '') + formatAuthModeShort(lockConfig.lockMethod)) : (hasAnySectionLock() ? 'Section locks on' : 'Unlocked');
     var langLabel = (state.prefs.lang || 'en').toUpperCase();
     var opLabel = (state.prefs.themeOpacity || 82) + '%';
     var stState = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default' };
@@ -7172,9 +7546,9 @@
       ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.12']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.13']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.12</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.13</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -7204,7 +7578,16 @@
     if (!asset) return '';
     if (asset.dataUri) return asset.dataUri;
     if (!asset.path || !hasNative() || !window.NativeNotes.attachmentUrl) return '';
-    return window.NativeNotes.attachmentUrl(asset.path, asset.mimeType || 'application/octet-stream');
+    var m = String(asset.mimeType || '').trim();
+    if (!m || m === 'application/octet-stream' || m.slice(-2) === '/*') {
+      var inf = inferMimeFromName(asset.name || asset.path || '');
+      if (inf && inf !== 'application/octet-stream') m = inf;
+      else if (m === 'video/*' || asset.kind === 'video') m = 'video/mp4';
+      else if (m === 'audio/*' || asset.kind === 'audio') m = 'audio/mpeg';
+      else if (m === 'image/*' || asset.kind === 'image') m = 'image/jpeg';
+      else m = 'application/octet-stream';
+    }
+    return window.NativeNotes.attachmentUrl(asset.path, m);
   }
 
   // ---- Security & Single-Prompt Biometrics (with Key Reset on EVERY Scope) ----
@@ -7226,7 +7609,36 @@
     return !!(sc.hasPin || sc.hasPass || lockConfig.hasPin || lockConfig.hasPassword);
   }
 
-  var mtUnlockState = null;
+  function authModeNeedsBio(m) { return !!m && (m === 'biometric' || m.indexOf('bio') >= 0); }
+  function authModeNeedsPin(m) { return !!m && (m === 'pin' || m.indexOf('pin') >= 0); }
+  function authModeNeedsPass(m) { return !!m && (m === 'password' || m.indexOf('pass') >= 0); }
+
+  function formatAuthModeShort(m) {
+    if (!m || m === 'inherit') return 'Inherited';
+    if (m === 'biometric') return 'Bio';
+    if (m === 'pin') return 'PIN';
+    if (m === 'password') return 'Pass';
+    if (m === 'bio_pin') return 'Bio+PIN';
+    if (m === 'bio_pass') return 'Bio+Pass';
+    if (m === 'pin_pass') return 'PIN+Pass';
+    if (m === 'bio_pin_pass') return 'Bio+PIN+Pass';
+    return String(m).toUpperCase();
+  }
+
+  function buildAuthModeOptionsHtml(includeInherit) {
+    var opts = includeInherit ? '<option value="inherit">Inherited (App Default)</option>' : '';
+    opts +=
+      '<option value="biometric">Biometric</option>' +
+      '<option value="pin">PIN</option>' +
+      '<option value="password">Password</option>' +
+      '<option value="bio_pin">Biometric + PIN</option>' +
+      '<option value="bio_pass">Biometric + Password</option>' +
+      '<option value="pin_pass">PIN + Password</option>' +
+      '<option value="bio_pin_pass">Biometric + PIN + Password</option>';
+    return opts;
+  }
+
+  var activeUnlockFlow = null;
 
   function promptUnlock(scopeKey, title, subtitle, cancelable, onGranted) {
     activeLockScope = scopeKey || 'app';
@@ -7238,19 +7650,18 @@
     if (isMtScope) {
       var mtNote = (editorNote && ('mt_' + editorNote.id) === activeLockScope) ? editorNote : null;
       var mtCfg = (mtNote && mtNote.mtLock) || { mode: 'pin', requireBoth: false };
-      var m = mtCfg.mode || 'pin', reqBoth = !!mtCfg.requireBoth;
-      var hasMtPin = !!sc.hasPin && (m === 'pin' || m === 'bio_pin' || m === 'pin_pass');
-      var hasMtPass = !!sc.hasPass && (m === 'password' || m === 'bio_pass' || m === 'pin_pass');
-      var useMtBio = bioAvail && (m === 'biometric' || m === 'bio_pin' || m === 'bio_pass');
+      var m = mtCfg.mode || 'pin', reqBoth = !!mtCfg.requireBoth || m.indexOf('_') >= 0;
+      var hasMtPin = !!sc.hasPin && authModeNeedsPin(m);
+      var hasMtPass = !!sc.hasPass && authModeNeedsPass(m);
+      var useMtBio = bioAvail && authModeNeedsBio(m);
       if (m === 'none' || (!hasMtPin && !hasMtPass && !useMtBio)) { onGranted(); return; }
 
-      mtUnlockState = {
-        mode: m, requireBoth: reqBoth,
-        needBio: useMtBio && (m === 'biometric' || reqBoth),
-        needPin: hasMtPin, needPass: hasMtPass,
+      activeUnlockFlow = {
+        isMt: true, mode: m, requireAll: reqBoth,
+        needBio: useMtBio, needPin: hasMtPin, needPass: hasMtPass,
         bioOk: false, pinOk: false, passOk: false
       };
-      lockCallback = function () { sessionUnlocked[activeLockScope] = true; mtUnlockState = null; closeLockScreen(); onGranted(); };
+      lockCallback = function () { sessionUnlocked[activeLockScope] = true; activeUnlockFlow = null; closeLockScreen(); onGranted(); };
       lockCancelable = cancelable;
       $('#lockEyebrow').textContent = 'MINI THEATRE LOCK';
       $('#lockTitle').textContent = title || 'Unlock Mini Theatre';
@@ -7263,12 +7674,12 @@
       $('#lockScrim').classList.remove('hidden');
 
       if (useMtBio && hasNative() && window.NativeNotes.requestBiometric) {
-        $('#lockSubtitle').textContent = 'Waiting for Biometric verification...';
+        $('#lockSubtitle').textContent = (reqBoth && (hasMtPin || hasMtPass)) ? 'Step 1: Verify Biometric first...' : 'Waiting for Biometric verification...';
         $('#lockInputWrap').classList.toggle('hidden', m === 'biometric' || reqBoth);
         $('#lockUnlockBtn').classList.toggle('hidden', m === 'biometric' || reqBoth);
-        window.NativeNotes.requestBiometric(title || 'Unlock Mini Theatre', subtitle || 'Verify identity for Mini Theatre', !!(hasMtPin || hasMtPass));
+        window.NativeNotes.requestBiometric(title || 'Unlock Mini Theatre', subtitle || 'Verify identity for Mini Theatre', !!(hasMtPin || hasMtPass) && !reqBoth);
       } else {
-        $('#lockSubtitle').textContent = subtitle || (hasMtPin && hasMtPass && reqBoth ? 'Step 1/2: Enter Dedicated PIN.' : 'Enter Dedicated PIN or Password (app lock PIN/Pass not accepted).');
+        $('#lockSubtitle').textContent = subtitle || (hasMtPin && hasMtPass && reqBoth ? 'Step 1/2: Enter Dedicated PIN.' : 'Enter Dedicated PIN or Password.');
         $('#lockInputWrap').classList.remove('hidden');
         $('#lockUnlockBtn').classList.remove('hidden');
         setTimeout(function () { $('#lockSecretInput').focus(); }, 60);
@@ -7276,60 +7687,88 @@
       return;
     }
 
-    mtUnlockState = null;
     var secMode = sc.mode || '';
-    var hasSecCustom = !!(sc.hasPin || sc.hasPass || sc.hasBio || secMode === 'biometric');
-    var hasPin = hasSecCustom ? !!sc.hasPin : !!lockConfig.hasPin;
-    var hasPass = hasSecCustom ? !!sc.hasPass : !!lockConfig.hasPassword;
-    var hasAnyCred = hasPin || hasPass;
-    var method = secMode || lockConfig.lockMethod || 'biometric';
-    var tryBio = (lockConfig.useBiometric || method === 'biometric') && bioAvail;
+    var hasSecCustom = !!(sc.hasPin || sc.hasPass || secMode);
+    var hasPin = sc.hasPin ? true : !!lockConfig.hasPin;
+    var hasPass = sc.hasPass ? true : !!lockConfig.hasPassword;
+    var effectiveMode = secMode || lockConfig.lockMethod || 'biometric';
+    if (effectiveMode !== 'biometric' && lockConfig.useBiometric && bioAvail && !authModeNeedsBio(effectiveMode)) {
+      if (effectiveMode === 'pin') effectiveMode = 'bio_pin';
+      else if (effectiveMode === 'password') effectiveMode = 'bio_pass';
+      else if (effectiveMode === 'pin_pass') effectiveMode = 'bio_pin_pass';
+    }
+    var isCombo = effectiveMode.indexOf('_') >= 0;
+    var needBio = authModeNeedsBio(effectiveMode) && bioAvail;
+    var needPin = authModeNeedsPin(effectiveMode) && hasPin;
+    var needPass = authModeNeedsPass(effectiveMode) && hasPass;
 
-    if (!hasAnyCred && !tryBio) {
+    // If mode requested Bio only, or Bio unavailable fallback to configured PIN/Pass
+    if (!needBio && !needPin && !needPass) {
+      if (hasPin) needPin = true;
+      else if (hasPass) needPass = true;
+      else if (bioAvail && authModeNeedsBio(effectiveMode)) needBio = true;
+    }
+
+    if (!needBio && !needPin && !needPass) {
       if (activeLockScope.indexOf('note_') === 0 || activeLockScope.indexOf('folder_') === 0 || (lockConfig.sectionLocks && lockConfig.sectionLocks[activeLockScope])) {
-        showToast('No unlock key or biometric configured yet. Configure a PIN or Password first.');
+        showToast('No unlock key or biometric configured yet. Configure a PIN or Password in Security.');
         return;
       }
       onGranted(); return;
     }
 
-    lockCallback = function () { sessionUnlocked[activeLockScope] = true; closeLockScreen(); onGranted(); };
+    activeUnlockFlow = {
+      isMt: false, mode: effectiveMode, requireAll: isCombo,
+      needBio: needBio, needPin: needPin, needPass: needPass,
+      bioOk: false, pinOk: false, passOk: false
+    };
+
+    lockCallback = function () { sessionUnlocked[activeLockScope] = true; activeUnlockFlow = null; closeLockScreen(); onGranted(); };
     lockCancelable = cancelable;
 
-    $('#lockEyebrow').textContent = activeLockScope === 'app' ? 'APP LOCK' : (activeLockScope === 'notepad' ? 'NOTEPAD LOCK' : 'SECTION LOCK');
-    $('#lockTitle').textContent = title || 'Unlock Notes';
+    var isNoteScope = activeLockScope.indexOf('note_') === 0;
+    var isFolderScope = activeLockScope.indexOf('folder_') === 0;
+    $('#lockEyebrow').textContent = activeLockScope === 'app' ? 'APP LOCK'
+      : (activeLockScope === 'notepad' ? 'NOTEPAD LOCK'
+      : (isNoteScope ? 'NOTE / ARTICLE LOCK'
+      : (isFolderScope ? 'FOLDER LOCK' : 'SECTION LOCK')));
+    $('#lockTitle').textContent = title || 'Unlock';
     $('#lockSecretInput').value = '';
-    var usePass = hasSecCustom ? (!sc.hasPin && sc.hasPass) : (method === 'password' && hasPass);
-    $('#lockSecretInput').type = usePass ? 'password' : 'tel';
-    $('#lockSecretInput').placeholder = usePass ? 'Enter Password' : 'Enter PIN';
-    $('#lockBioBtn').classList.toggle('hidden', !bioAvail);
+    var askPassFirst = !needPin && needPass;
+    $('#lockSecretInput').type = askPassFirst ? 'password' : 'tel';
+    $('#lockSecretInput').placeholder = askPassFirst ? 'Enter Password' : 'Enter PIN';
+    $('#lockBioBtn').classList.toggle('hidden', !needBio);
     $('#lockCancelBtn').classList.toggle('hidden', !cancelable);
     $('#lockScrim').classList.remove('hidden');
 
-    if (tryBio && hasNative() && window.NativeNotes.requestBiometric) {
-      $('#lockSubtitle').textContent = 'Waiting for Biometric verification...';
+    if (needBio && hasNative() && window.NativeNotes.requestBiometric) {
+      $('#lockSubtitle').textContent = (isCombo && (needPin || needPass)) ? 'Step 1: Verify Biometric first...' : 'Waiting for Biometric verification...';
       $('#lockInputWrap').classList.add('hidden');
       $('#lockUnlockBtn').classList.add('hidden');
-      window.NativeNotes.requestBiometric(title || 'Unlock Notes', subtitle || 'Verify your identity', hasAnyCred);
+      window.NativeNotes.requestBiometric(title || 'Unlock Notes', subtitle || 'Verify your identity', !isCombo && (hasPin || hasPass));
     } else {
-      $('#lockSubtitle').textContent = subtitle || 'Enter PIN or Password to unlock.';
+      var stepMsg = subtitle || (askPassFirst ? 'Enter Password to unlock.' : 'Enter PIN to unlock.');
+      if (isCombo && needPin && needPass) stepMsg = 'Step 1/2: Enter PIN first.';
+      $('#lockSubtitle').textContent = stepMsg;
       $('#lockInputWrap').classList.remove('hidden');
       $('#lockUnlockBtn').classList.remove('hidden');
       setTimeout(function () { $('#lockSecretInput').focus(); }, 60);
     }
   }
 
-  function closeLockScreen() { mtUnlockState = null; $('#lockScrim').classList.add('hidden'); $('#lockSecretInput').value = ''; lockCallback = null; }
+  function closeLockScreen() { activeUnlockFlow = null; $('#lockScrim').classList.add('hidden'); $('#lockSecretInput').value = ''; lockCallback = null; }
 
   window.onBiometricResult = function (ok) {
     if (ok && lockCallback) {
-      if (activeLockScope && activeLockScope.indexOf('mt_') === 0 && mtUnlockState && mtUnlockState.requireBoth && (mtUnlockState.needPin || mtUnlockState.needPass)) {
-        mtUnlockState.bioOk = true;
-        if ((mtUnlockState.needPin && !mtUnlockState.pinOk) || (mtUnlockState.needPass && !mtUnlockState.passOk)) {
-          var askPass = (!mtUnlockState.needPin && mtUnlockState.needPass) || (mtUnlockState.needPin && mtUnlockState.pinOk);
-          $('#lockSubtitle').textContent = 'Biometric verified. Now enter Dedicated ' + (askPass ? 'Password.' : 'PIN.');
+      var st = activeUnlockFlow;
+      if (st && st.requireAll && (st.needPin || st.needPass)) {
+        st.bioOk = true;
+        if ((st.needPin && !st.pinOk) || (st.needPass && !st.passOk)) {
+          var askPass = (!st.needPin && st.needPass) || (st.needPin && st.pinOk);
+          var lbl = st.isMt ? 'Dedicated ' : '';
+          $('#lockSubtitle').textContent = 'Biometric verified. Now enter ' + lbl + (askPass ? 'Password.' : 'PIN.');
           $('#lockSecretInput').type = askPass ? 'password' : 'tel';
-          $('#lockSecretInput').placeholder = askPass ? 'Enter Dedicated Password' : 'Enter Dedicated PIN';
+          $('#lockSecretInput').placeholder = askPass ? ('Enter ' + lbl + 'Password') : ('Enter ' + lbl + 'PIN');
           $('#lockSecretInput').value = '';
           $('#lockInputWrap').classList.remove('hidden');
           $('#lockUnlockBtn').classList.remove('hidden');
@@ -7338,6 +7777,12 @@
         }
       }
       lockCallback(); return;
+    }
+    var stFail = activeUnlockFlow;
+    if (stFail && stFail.requireAll) {
+      showToast('Biometric verification required for this security combination.');
+      if (lockCancelable) closeLockScreen();
+      return;
     }
     var map = lockConfig.sectionSecrets || {}, sc = map[activeLockScope] || {};
     var hasAnyCred = (activeLockScope && activeLockScope.indexOf('mt_') === 0)
@@ -9281,6 +9726,24 @@
     var sel = gatherSelectedItems();
     var total = sel.notes.length + sel.folders.length + sel.files.length + sel.sfiles.length;
     if (!total) { showToast('Select item(s) first.'); return; }
+    for (var li = 0; li < sel.notes.length; li++) {
+      if (sel.notes[li].locked && !sessionUnlocked['note_' + sel.notes[li].id]) {
+        var ln = sel.notes[li];
+        promptUnlock('note_' + ln.id, (ln.kind === 'article' ? 'Article' : 'Note') + ' Locked', 'Unlock "' + (ln.title || 'Item') + '" first.', true, function () {
+          sessionUnlocked['note_' + ln.id] = true; queueSelectionTask(op);
+        });
+        return;
+      }
+    }
+    for (var lf = 0; lf < sel.folders.length; lf++) {
+      if (sel.folders[lf].locked && !sessionUnlocked['folder_' + sel.folders[lf].id]) {
+        var lfd = sel.folders[lf];
+        promptUnlock('folder_' + lfd.id, 'Folder Locked', 'Unlock "' + (lfd.name || 'Folder') + '" first.', true, function () {
+          sessionUnlocked['folder_' + lfd.id] = true; queueSelectionTask(op);
+        });
+        return;
+      }
+    }
     var refs = [];
     for (var o = 0; o < sel.ordered.length; o++) {
       var ord = sel.ordered[o];
@@ -9593,6 +10056,23 @@
       return;
     }
     var loc = captureCurrentLocationContext();
+    if (task.op === 'unarchive_entries' && task.archive && task.relPaths) {
+      if (!hasNative() || !window.NativeNotes.extractArchiveBatch) { showToast('Native extractor unavailable.'); return; }
+      var toDev = (loc.view === 'filemanager' && !!loc.fmCurrentPath);
+      var br = JSON.parse(window.NativeNotes.extractArchiveBatch(
+        task.archive.sourceType || 'attachment', task.archive.path, task.archive.name || 'Archive',
+        JSON.stringify(task.relPaths), toDev ? 'device' : 'app', toDev ? loc.fmCurrentPath : '', task.password || '') || '{}');
+      if (br && br.ok) {
+        var cnt = br.count || 0;
+        if (!toDev) cnt = ingestExtractedEntriesIntoWorkspace(br.entries || [], task.archive.name || 'Archive', loc);
+        removeClipboardTask(task.id);
+        persist('Pasted ' + cnt + ' extracted item(s) into ' + loc.shortLabel + '.');
+        if (doneCb) doneCb(cnt);
+      } else {
+        showToast((br && br.error) || 'Paste from archive failed.');
+      }
+      return;
+    }
     if (task.op === 'unarchive') {
       extractArchivesAt(gatherArchivesFromTask(task), loc, '', function (cnt) {
         if (cnt > 0) removeClipboardTask(task.id);
@@ -9859,7 +10339,7 @@
     var rows = '';
     for (var i = 0; i < clipboardTasks.length; i++) {
       var tk = clipboardTasks[i];
-      var opTag = tk.op === 'move' ? 'MOVE' : (tk.op === 'unarchive' ? 'UNARCHIVE' : (tk.op === 'merge' ? 'MERGE' : 'COPY'));
+      var opTag = tk.op === 'move' ? 'MOVE' : ((tk.op === 'unarchive' || tk.op === 'unarchive_entries') ? 'ARCHIVE' : (tk.op === 'merge' ? 'MERGE' : 'COPY'));
       var btnLbl = tk.op === 'unarchive' ? 'Unarchive Here' : (tk.op === 'merge' ? 'Merge Now' : 'Paste Here');
       rows +=
         '<div class="swap-row" style="gap:6px">' +
@@ -9931,7 +10411,7 @@
     }
     if (hasTasks) {
       var qArcs = gatherClipboardArchives();
-      var pasteTasks = clipboardTasks.filter(function (tk) { return tk.op === 'copy' || tk.op === 'move'; });
+      var pasteTasks = clipboardTasks.filter(function (tk) { return tk.op === 'copy' || tk.op === 'move' || tk.op === 'unarchive_entries'; });
       if (view !== 'more' && qArcs.length > 0) {
         html += '<button type="button" class="float-op-btn" id="floatUnarchiveBtn">' + SVG_UNARCH + '<span>Unarchive</span></button>';
       }
@@ -9953,7 +10433,7 @@
     };
     if ($('#floatClipboardBtn')) $('#floatClipboardBtn').onclick = openClipboardTasksDialog;
     if ($('#floatPasteBtn')) $('#floatPasteBtn').onclick = function () {
-      var pts = clipboardTasks.filter(function (tk) { return tk.op === 'copy' || tk.op === 'move'; });
+      var pts = clipboardTasks.filter(function (tk) { return tk.op === 'copy' || tk.op === 'move' || tk.op === 'unarchive_entries'; });
       if (pts.length) pasteTaskAtCurrentLocation(pts[pts.length - 1]);
     };
     if ($('#floatUnarchiveBtn')) $('#floatUnarchiveBtn').onclick = function () {
@@ -10743,9 +11223,8 @@
 
     function formatScopeKeyLabel(ss) {
       var m = (ss && ss.mode) || '';
-      if (m === 'biometric' || (ss && ss.hasBio && !ss.hasPin && !ss.hasPass)) return 'Bio';
-      if (m === 'pin' && ss && ss.hasPin) return 'PIN';
-      if (m === 'password' && ss && ss.hasPass) return 'Pass';
+      if (m) return formatAuthModeShort(m);
+      if (ss && ss.hasPin && ss.hasPass) return 'PIN+Pass';
       if (ss && ss.hasPin) return 'PIN';
       if (ss && ss.hasPass) return 'Pass';
       return 'Key';
@@ -10762,13 +11241,13 @@
     gridHtml += '</div>';
 
     var npSec = secSecrets.notepad || {};
-    var npKeyTxt = (npSec.mode === 'biometric' || npSec.hasBio) ? 'Notepad Bio' : (npSec.hasPin ? 'Notepad PIN' : (npSec.hasPass ? 'Notepad Pass' : 'Set Notepad Key'));
+    var npKeyTxt = (npSec.mode || npSec.hasPin || npSec.hasPass || npSec.hasBio) ? ('Notepad: ' + formatScopeKeyLabel(npSec)) : 'Set Notepad Key';
 
     var body =
       '<div class="mini-pill-row">' +
         '<button type="button" id="pillAppLock" class="' + (secDraft.appLock ? 'on' : '') + '">App Lock: ' + (secDraft.appLock ? 'ON' : 'OFF') + '</button>' +
         (lockConfig.biometricAvailable ? '<button type="button" id="pillBioLock" class="' + (secDraft.useBiometric ? 'on' : '') + '">Biometric: ' + (secDraft.useBiometric ? 'ON' : 'OFF') + '</button>' : '') +
-        '<select id="secMethod"><option value="biometric">Biometric</option><option value="pin">PIN</option><option value="password">Password</option></select>' +
+        '<select id="secMethod">' + buildAuthModeOptionsHtml(false) + '</select>' +
       '</div>' +
       '<div class="mini-pill-row">' +
         '<button type="button" id="btnSetPin">' + (lockConfig.hasPin ? 'Change PIN' : 'Set App PIN') + '</button>' +
@@ -10805,13 +11284,11 @@
           snapshotDraft();
           var anySec = false; for (var k in secDraft.sectionLocks) if (secDraft.sectionLocks[k]) anySec = true;
           if (secDraft.appLock || anySec) {
-            if (secDraft.lockMethod === 'biometric' && !lockConfig.biometricAvailable && !lockConfig.hasPin && !lockConfig.hasPassword) {
+            if (authModeNeedsBio(secDraft.lockMethod) && !lockConfig.biometricAvailable && !lockConfig.hasPin && !lockConfig.hasPassword) {
               showToast('Biometric unavailable — choose PIN or Password.'); return;
             }
-            if (!secDraft.useBiometric && secDraft.lockMethod !== 'biometric') {
-              if (secDraft.lockMethod === 'pin' && !lockConfig.hasPin && !secDraft.sectionLocks.notepad) { showToast('Set an App PIN first.'); return; }
-              if (secDraft.lockMethod === 'password' && !lockConfig.hasPassword && !secDraft.sectionLocks.notepad) { showToast('Set an App Password first.'); return; }
-            }
+            if (authModeNeedsPin(secDraft.lockMethod) && !lockConfig.hasPin && !secDraft.sectionLocks.notepad) { showToast('Set an App PIN first.'); return; }
+            if (authModeNeedsPass(secDraft.lockMethod) && !lockConfig.hasPassword && !secDraft.sectionLocks.notepad) { showToast('Set an App Password first.'); return; }
           }
           if (hasNative() && window.NativeNotes.saveLockConfig) { window.NativeNotes.saveLockConfig(JSON.stringify(secDraft)); refreshLockConfig(); }
           secDraft = null; closeDialog(); updateOverview(); render(); showToast('Locks saved.');
@@ -10852,57 +11329,80 @@
     else verifyFn();
   }
 
-  function openSecretSetup(scope, fixedType) {
+  function openSecretSetup(scope, fixedType, onDoneCustom, onCancelCustom) {
+    refreshLockConfig();
     var bioAvail = !!lockConfig.biometricAvailable;
-    var initType = fixedType || 'biometric';
+    var sc = (lockConfig.sectionSecrets && lockConfig.sectionSecrets[scope]) || {};
+    var curPin = scope === 'app' ? !!lockConfig.hasPin : !!sc.hasPin;
+    var curPass = scope === 'app' ? !!lockConfig.hasPassword : !!sc.hasPass;
+    var initType = fixedType || (sc.mode || (scope === 'app' ? lockConfig.lockMethod : '') || 'biometric');
+    var showPin = authModeNeedsPin(initType), showPass = authModeNeedsPass(initType), showBioH = authModeNeedsBio(initType);
     var body =
-      (!fixedType ? '<select class="dialog-select" id="secSetType"><option value="biometric">Biometric</option><option value="pin">PIN (Numeric)</option><option value="password">Password</option></select>' : '') +
-      '<p class="dialog-copy' + (initType === 'biometric' ? '' : ' hidden') + '" id="secBioHint" style="margin:2px 0 4px">' + (bioAvail ? ('Use device Biometric authentication for <b>' + esc(scope) + '</b>.') : 'Device Biometric unavailable — choose PIN or Password below.') + '</p>' +
-      '<div id="secSecretFields"' + (initType === 'biometric' ? ' class="hidden"' : '') + '>' +
-        '<input class="dialog-input" id="newSecret1" type="' + (initType === 'pin' ? 'tel' : 'password') + '" placeholder="Enter 4+ characters">' +
-        '<input class="dialog-input" id="newSecret2" type="' + (initType === 'pin' ? 'tel' : 'password') + '" placeholder="Confirm">' +
+      (!fixedType ? '<select class="dialog-select" id="secSetType">' + buildAuthModeOptionsHtml(scope !== 'app') + '</select>' : '') +
+      '<p class="dialog-copy' + (showBioH ? '' : ' hidden') + '" id="secBioHint" style="margin:2px 0 4px">' + (bioAvail ? ('Biometric verification active for <b>' + esc(scope) + '</b>.') : 'Device Biometric unavailable — choose PIN / Password.') + '</p>' +
+      '<div id="secPinFields"' + (showPin ? '' : ' class="hidden"') + '>' +
+        '<input class="dialog-input" id="newPin1" type="tel" inputmode="numeric" placeholder="' + (curPin ? 'New PIN (4+ digits, optional keep current)' : 'Enter 4+ digit PIN') + '">' +
+        '<input class="dialog-input" id="newPin2" type="tel" inputmode="numeric" placeholder="Confirm PIN">' +
+      '</div>' +
+      '<div id="secPassFields"' + (showPass ? '' : ' class="hidden"') + '>' +
+        '<input class="dialog-input" id="newPass1" type="password" placeholder="' + (curPass ? 'New Password (4+ chars, optional keep current)' : 'Enter 4+ char Password') + '">' +
+        '<input class="dialog-input" id="newPass2" type="password" placeholder="Confirm Password">' +
       '</div>';
     showDialog({
-      icon: '&#128273;', eyebrow: 'KEY FOR ' + scope.toUpperCase(), title: fixedType ? ('Set ' + (fixedType === 'pin' ? 'PIN' : 'Password')) : 'Set Biometric, PIN or Password', body: body,
+      icon: '&#128273;', eyebrow: 'SECURITY · ' + scope.toUpperCase(), title: fixedType ? ('Set ' + (fixedType === 'pin' ? 'PIN' : 'Password')) : 'Configure Auth Method & Combination', body: body,
       actions: [
-        { label: 'Cancel', onClick: function () { secDraft = null; closeDialog(); } },
+        { label: 'Cancel', onClick: function () { if (onCancelCustom) onCancelCustom(); else { secDraft = null; closeDialog(); } } },
         { label: 'Save Key', primary: true, onClick: function () {
           var tpe = fixedType || ($('#secSetType') ? $('#secSetType').value : 'biometric');
-          if (tpe === 'biometric') {
-            if (!bioAvail) { showToast('Device biometric unavailable — choose PIN or Password.'); return; }
-            if (hasNative() && window.NativeNotes.setSectionAuthMode) {
-              var bRes = JSON.parse(window.NativeNotes.setSectionAuthMode(scope, 'biometric') || '{}');
-              if (!bRes.ok) { showToast(bRes.error || 'Failed.'); return; }
-              refreshLockConfig();
+          if (tpe === 'inherit') {
+            if (hasNative() && window.NativeNotes.setSectionAuthMode) { window.NativeNotes.setSectionAuthMode(scope, 'inherit'); refreshLockConfig(); }
+            if (onDoneCustom) { onDoneCustom(tpe); return; }
+            openSecuritySettings(); showToast('Reset to inherited App security.'); return;
+          }
+          if (authModeNeedsBio(tpe) && !bioAvail) { showToast('Device biometric unavailable — choose PIN or Password.'); return; }
+          var needP = authModeNeedsPin(tpe), needPw = authModeNeedsPass(tpe);
+          var p1 = ($('#newPin1') && $('#newPin1').value.trim()) || '', p2 = ($('#newPin2') && $('#newPin2').value.trim()) || '';
+          var s1 = ($('#newPass1') && $('#newPass1').value.trim()) || '', s2 = ($('#newPass2') && $('#newPass2').value.trim()) || '';
+          if (needP) {
+            if ((p1 || !curPin) && p1.length < 4) { showToast('PIN must be at least 4 digits.'); return; }
+            if (p1 !== p2) { showToast('PIN entries do not match.'); return; }
+          }
+          if (needPw) {
+            if ((s1 || !curPass) && s1.length < 4) { showToast('Password must be at least 4 characters.'); return; }
+            if (s1 !== s2) { showToast('Password entries do not match.'); return; }
+          }
+          if (hasNative()) {
+            if (needP && p1.length >= 4 && window.NativeNotes.setSectionSecret) {
+              var pr = JSON.parse(window.NativeNotes.setSectionSecret(scope, 'pin', p1));
+              if (!pr.ok) { showToast(pr.error || 'PIN save failed.'); return; }
             }
-            if (scope === 'app' && secDraft) secDraft.lockMethod = 'biometric';
-            if (scope === 'notepad' && secDraft) secDraft.sectionLocks.notepad = true;
-            openSecuritySettings(); showToast('Saved Biometric key for ' + scope + '.');
-            return;
-          }
-          var s1 = $('#newSecret1').value.trim(), s2 = $('#newSecret2').value.trim();
-          if (s1.length < 4) { showToast('Use at least 4 characters.'); return; }
-          if (s1 !== s2) { showToast('Entries do not match.'); return; }
-          if (hasNative() && window.NativeNotes.setSectionSecret) {
-            var res = JSON.parse(window.NativeNotes.setSectionSecret(scope, tpe, s1));
-            if (!res.ok) { showToast(res.error || 'Failed.'); return; }
-            if (window.NativeNotes.setSectionAuthMode) window.NativeNotes.setSectionAuthMode(scope, tpe);
+            if (needPw && s1.length >= 4 && window.NativeNotes.setSectionSecret) {
+              var pwr = JSON.parse(window.NativeNotes.setSectionSecret(scope, 'password', s1));
+              if (!pwr.ok) { showToast(pwr.error || 'Password save failed.'); return; }
+            }
+            if (window.NativeNotes.setSectionAuthMode) {
+              var mr = JSON.parse(window.NativeNotes.setSectionAuthMode(scope, tpe) || '{}');
+              if (!mr.ok) { showToast(mr.error || 'Mode save failed.'); return; }
+            }
             refreshLockConfig();
-            if (scope === 'app' && secDraft) secDraft.lockMethod = tpe;
+            if (scope === 'app' && secDraft) {
+              secDraft.lockMethod = tpe;
+              if (authModeNeedsBio(tpe)) secDraft.useBiometric = true;
+            }
             if (scope === 'notepad' && secDraft) secDraft.sectionLocks.notepad = true;
           }
-          openSecuritySettings(); showToast('Saved ' + (tpe === 'pin' ? 'PIN' : 'Password') + ' key for ' + scope + '.');
+          if (onDoneCustom) { onDoneCustom(tpe); return; }
+          openSecuritySettings(); showToast('Saved ' + formatAuthModeShort(tpe) + ' security for ' + scope + '.');
         } }
       ]
     });
     if (!fixedType && $('#secSetType')) {
-      $('#secSetType').value = 'biometric';
+      $('#secSetType').value = initType;
       $('#secSetType').onchange = function () {
         var v = this.value || 'biometric';
-        if ($('#secSecretFields')) $('#secSecretFields').classList.toggle('hidden', v === 'biometric');
-        if ($('#secBioHint')) $('#secBioHint').classList.toggle('hidden', v !== 'biometric');
-        if ($('#newSecret1')) $('#newSecret1').type = (v === 'pin' ? 'tel' : 'password');
-        if ($('#newSecret2')) $('#newSecret2').type = (v === 'pin' ? 'tel' : 'password');
+        if ($('#secPinFields')) $('#secPinFields').classList.toggle('hidden', !authModeNeedsPin(v));
+        if ($('#secPassFields')) $('#secPassFields').classList.toggle('hidden', !authModeNeedsPass(v));
+        if ($('#secBioHint')) $('#secBioHint').classList.toggle('hidden', !authModeNeedsBio(v));
       };
     }
   }
@@ -10976,26 +11476,32 @@
     if (!val) return null;
     if (typeof val === 'string') {
       var s = val.trim();
-      if (!s) return null;
-      if (s.indexOf('data:') === 0) return { dataUri: s, name: (keyHint || 'sound') + '.mp3', mimeType: 'audio/*' };
-      return { path: s, name: s.split('/').pop() || (keyHint || 'sound'), mimeType: 'audio/*' };
+      if (!s || /^(crystal|mechanical|soft|sci-fi|retro|none)$/i.test(s)) return null;
+      if (s.indexOf('data:') === 0) return { dataUri: s, name: (keyHint || 'sound') + '.mp3', mimeType: 'audio/mpeg' };
+      return { path: s, name: s.split('/').pop() || (keyHint || 'sound'), mimeType: inferMimeFromName(s) || 'audio/mpeg' };
     }
     if (typeof val === 'object') {
       var p = val.path || val.archivePath || val.file || '';
       var d = val.dataUri || val.base64 || val.uri || val.src || val.url || '';
       if (!p && d && String(d).indexOf('data:') !== 0) { p = d; d = ''; }
       if (!p && !d) return null;
+      var nm = String(val.name || (p ? String(p).split('/').pop() : (keyHint || 'Audio')));
+      var mm = String(val.mimeType || '');
+      var infA = inferMimeFromName(nm);
+      if (!mm || mm === 'audio/*' || mm === 'application/octet-stream') mm = (infA && infA !== 'application/octet-stream') ? infA : 'audio/mpeg';
       return {
         path: String(p || ''),
         dataUri: String(d || ''),
-        name: String(val.name || (p ? String(p).split('/').pop() : (keyHint || 'Audio'))),
-        mimeType: String(val.mimeType || 'audio/*')
+        name: nm,
+        mimeType: mm
       };
     }
     return null;
   }
 
   function extractAudioBundleFromImport(obj) {
+    var hasExplicitSnd = !!(obj && ((obj.sounds && typeof obj.sounds === 'object') || obj.soundMap || obj.elementSounds || obj.defaultAudio || obj.bgAudio || (obj.ambience && obj.ambience.audio) || audioMimeOrExt(obj.media)));
+    if (!hasExplicitSnd) return null;
     var rawSnd = (obj && obj.sounds && typeof obj.sounds === 'object') ? obj.sounds : {};
     var srcSnd = {
       enabled: rawSnd.enabled !== false,
@@ -11094,10 +11600,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '3.0.12',
+      appVersion: '3.0.13',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v3.0.12 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel, MX-style Video Player, Interactive Widgets, Live Backgrounds, Interactive Themes (behaviors), Hybrid Archive Explorer, movable floating trackball, desktop cursor, radial menu, Files + mode, per-Note Locks, Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.13 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel, Gesture Cinema Video Player, Interactive Widgets, Live Backgrounds, Interactive Themes (behaviors), Full-Screen Archive Explorer & Image Slideshow, movable floating trackball, desktop cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, behaviors, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -11152,7 +11658,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 3.0.12 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.13 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -11193,8 +11699,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '3.0.12';
-    vis._documentation.guide = 'Unique Select Notes v3.0.12 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.13';
+    vis._documentation.guide = 'Unique Select Notes v3.0.13 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -11239,7 +11745,7 @@
       }
     }
     var extractedSnd = extractAudioBundleFromImport(th);
-    if (extractedSnd) {
+    if (extractedSnd && (Object.keys(extractedSnd.map || {}).length || extractedSnd.defaultAudio || extractedSnd.bgAudio || (th.sounds && th.sounds.preset))) {
       state.prefs.sounds = extractedSnd;
       if (extractedSnd.bgAudio && (extractedSnd.bgAudio.path || extractedSnd.bgAudio.dataUri)) {
         state.prefs.ambience = state.prefs.ambience || defaultAmbienceObj();
@@ -11249,7 +11755,7 @@
         state.prefs.ambience.audioFromPack = true;
       }
     }
-    if (th.soundPackId) state.prefs.activeSoundPackId = th.soundPackId;
+    if (th.soundPackId && th.soundPackId.length) state.prefs.activeSoundPackId = th.soundPackId;
     state.prefs.activeThemeId = th.id || '';
     if (th.studioKind !== 'combined-theme-audio') state.prefs.activeCombinedId = '';
     applyTheme(true);
@@ -11340,7 +11846,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, behaviors: Array.isArray(obj.behaviors || obj.interactive) ? (obj.behaviors || obj.interactive) : [], cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '3.0.12', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.13', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -11539,10 +12045,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '3.0.12',
+      appVersion: '3.0.13',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.12. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.13. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -11862,7 +12368,7 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.12', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.13', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
@@ -11991,9 +12497,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.12-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.13-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.12-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.13-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -12147,7 +12653,7 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.12', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.13', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -12240,9 +12746,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.12-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.13-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.12-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.13-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -12284,7 +12790,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '3.0.12', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.13', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -12482,7 +12988,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.12', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.13', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -12586,9 +13092,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.12-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.13-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.12-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.13-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -12634,7 +13140,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '3.0.12', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.13', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -13086,13 +13592,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + Live Background (v3.0.12)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio with 101+ distinct UI sounds, live animated backgrounds, interactive click effects, schedules, and clean full reset on theme deletion.'],
-      ['8. Trackball, Hybrid Archive Explorer, MX Video Player & Note Locks (v3.0.12)', 'Play all codecs via the non-blocking MX-style Video Player (double-tap seek, speed, zoom, lock, HW MX Player), inspect large/encrypted archives cleanly, lock individual Notes directly inside Notepad, or launch widgets & Back navigation anywhere.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + Live Background (v3.0.13)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio with 101+ distinct UI sounds & real imported audio playback, live animated backgrounds, interactive click effects, schedules, and clean full reset on theme deletion.'],
+      ['8. Gesture Video Player, Archive Explorer, Image Slideshow & Auth Combinations (v3.0.13)', 'Play videos via the gesture-driven scalable Theatre Player (swipe brightness/volume/seek, double-tap, long-press 2x speed, Cinema Player), inspect & copy from archives full-screen with ZArchiver-grade controls + image slideshow, and lock Notes, Articles, Folders, and sections with Biometric/PIN/Password combinations.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.12', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.13', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -13108,7 +13614,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.12</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.13</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -13197,6 +13703,13 @@
     });
   }
 
+  function syncEditorLockIndicator() {
+    if ($('#editorPadLock')) {
+      var lockedAny = !!(editorPadLocked || (editorNote && editorNote.locked));
+      $('#editorPadLock').classList.toggle('active', lockedAny);
+    }
+  }
+
   function applyFocusLockState() {
     $('#editorPanel').classList.toggle('editor-locked', editorPadLocked);
     $('#editorPanel').classList.toggle('editor-readonly', editorPadLocked && editorLockReadOnly);
@@ -13211,6 +13724,7 @@
       $('#editorLockModeBadge').textContent = editorLockReadOnly ? t('padReadMode') : t('padWriteMode');
       $('#editorLockedSave').classList.toggle('hidden', editorLockReadOnly);
     }
+    syncEditorLockIndicator();
   }
 
   function setNotepadLock(locked, readOnly) {
@@ -13234,41 +13748,61 @@
   }
 
   function openItemSecretSetup(scope, fixedType, onDone) {
-    var body =
-      (!fixedType ? '<select class="dialog-select" id="itemSetType"><option value="pin">PIN (Numeric)</option><option value="password">Password</option></select>' : '') +
-      '<input class="dialog-input" id="itemSecret1" type="' + (fixedType === 'pin' ? 'tel' : 'password') + '" placeholder="Enter 4+ characters">' +
-      '<input class="dialog-input" id="itemSecret2" type="' + (fixedType === 'pin' ? 'tel' : 'password') + '" placeholder="Confirm">';
-    showDialog({
-      icon: '&#128273;', eyebrow: 'EXCLUSIVE LOCK KEY', title: fixedType === 'pin' ? 'Set Exclusive PIN' : 'Set Exclusive Password', body: body,
-      actions: [
-        { label: 'Cancel', onClick: closeDialog },
-        { label: 'Save Key', primary: true, onClick: function () {
-          var tpe = fixedType || ($('#itemSetType') ? $('#itemSetType').value : 'pin');
-          var s1 = $('#itemSecret1').value.trim(), s2 = $('#itemSecret2').value.trim();
-          if (s1.length < 4) { showToast('Use at least 4 characters.'); return; }
-          if (s1 !== s2) { showToast('Entries do not match.'); return; }
-          if (hasNative() && window.NativeNotes.setSectionSecret) {
-            var res = JSON.parse(window.NativeNotes.setSectionSecret(scope, tpe, s1));
-            if (!res.ok) { showToast(res.error || 'Failed.'); return; }
-            refreshLockConfig();
-          }
-          if (onDone) onDone(tpe);
-        } }
-      ]
+    openSecretSetup(scope, fixedType, function (tpe) {
+      if (onDone) onDone(tpe);
+    }, function () {
+      closeDialog();
     });
+  }
+
+  function syncLockToStore(item, kind, fromEditor) {
+    if (!item) return;
+    if (kind === 'note' || kind === 'article') {
+      var found = false;
+      for (var i = 0; i < state.notes.length; i++) {
+        if (state.notes[i].id === item.id) {
+          state.notes[i].locked = !!item.locked;
+          state.notes[i].updatedAt = item.updatedAt;
+          found = true;
+          break;
+        }
+      }
+      if (!found && fromEditor && editorNote && editorNote.id === item.id && item.locked) {
+        // Persist newly created note immediately so its item-specific lock cannot be lost
+        applyEditorFieldsToNote(!$('#noteTitle').value.trim() && !plainText($('#noteContent').innerHTML));
+        editingId = editorNote.id;
+        editorExistedBeforeOpen = true;
+      }
+      if (editorNote && editorNote.id === item.id) {
+        editorNote.locked = !!item.locked;
+        syncEditorLockIndicator();
+      }
+    } else if (kind === 'folder') {
+      for (var f = 0; f < state.folders.length; f++) {
+        if (state.folders[f].id === item.id) {
+          state.folders[f].locked = !!item.locked;
+          state.folders[f].updatedAt = item.updatedAt;
+          break;
+        }
+      }
+    }
   }
 
   function openItemLockDialog(item, kind, fromEditor) {
     refreshLockConfig();
-    var scope = (kind === 'folder' ? 'folder_' : 'note_') + item.id;
+    var itemKind = kind === 'folder' ? 'folder' : ((item && item.kind === 'article') ? 'article' : 'note');
+    var kindLabel = itemKind === 'folder' ? 'Folder' : (itemKind === 'article' ? 'Article' : 'Note');
+    var scope = (itemKind === 'folder' ? 'folder_' : 'note_') + item.id;
     var sc = (lockConfig.sectionSecrets && lockConfig.sectionSecrets[scope]) || {};
-    var titleTxt = item.title || item.name || (kind === 'folder' ? 'Folder' : 'Note');
+    var curMode = sc.mode || 'inherit';
+    var titleTxt = item.title || item.name || kindLabel;
     var pinTxt = sc.hasPin ? 'Custom PIN Set' : 'Set Exclusive PIN';
     var passTxt = sc.hasPass ? 'Custom Pass Set' : 'Set Exclusive Password';
     var body =
-      '<p class="dialog-copy">Status: <b>' + (item.locked ? 'Locked' : 'Unlocked') + '</b> · PIN: <b>' + (sc.hasPin ? 'Exclusive' : 'Inherited') + '</b> · Password: <b>' + (sc.hasPass ? 'Exclusive' : 'Inherited') + '</b></p>' +
+      '<p class="dialog-copy">Status: <b>' + (item.locked ? 'Locked' : 'Unlocked') + '</b> · Auth: <b>' + esc(formatAuthModeShort(curMode)) + '</b> · PIN: <b>' + (sc.hasPin ? 'Exclusive' : 'Inherited') + '</b> · Pass: <b>' + (sc.hasPass ? 'Exclusive' : 'Inherited') + '</b></p>' +
       '<div class="action-hub-grid">' +
-        '<button type="button" class="action-hub-btn ' + (item.locked ? 'active-opt ' : '') + 'full-span" id="itemLockToggle">' + SVG_LOCK + '<span>' + (item.locked ? 'Unlock / Remove Lock' : 'Enable Lock Now') + '</span></button>' +
+        '<button type="button" class="action-hub-btn ' + (item.locked ? 'active-opt ' : '') + 'full-span" id="itemLockToggle">' + SVG_LOCK + '<span>' + (item.locked ? ('Unlock / Remove ' + kindLabel + ' Lock') : ('Lock This ' + kindLabel + ' Only')) + '</span></button>' +
+        '<button type="button" class="action-hub-btn' + (curMode !== 'inherit' ? ' active-opt' : '') + ' full-span" id="itemSetCombo">' + SVG_SPACE + '<span>Auth Method / Combo: ' + esc(formatAuthModeShort(curMode)) + '</span></button>' +
         '<button type="button" class="action-hub-btn' + (sc.hasPin ? ' active-opt' : '') + '" id="itemSetPin">' + SVG_EDIT_SM + '<span>' + pinTxt + '</span></button>' +
         '<button type="button" class="action-hub-btn' + (sc.hasPass ? ' active-opt' : '') + '" id="itemSetPass">' + SVG_EDIT_SM + '<span>' + passTxt + '</span></button>' +
         '<button type="button" class="action-hub-btn danger full-span" id="itemRstKey">' + SVG_RESET + '<span>Reset Exclusive Keys</span></button>' +
@@ -13276,47 +13810,71 @@
     showDialog({
       dialogId: 'item-lock:' + scope,
       reopen: function () { openItemLockDialog(item, kind, fromEditor); },
-      icon: '&#128274;', eyebrow: kind === 'folder' ? 'FOLDER LOCK' : 'NOTE LOCK', title: titleTxt, body: body,
+      icon: '&#128274;', eyebrow: kindLabel.toUpperCase() + ' SPECIFIC LOCK', title: titleTxt, body: body,
       actions: [
         { label: 'Back', isBack: true, onClick: goDialogBack },
-        (fromEditor && kind === 'note' ? { label: 'Focus Mode', onClick: function () { openNotepadLockPicker(); } } : null),
+        (fromEditor && itemKind !== 'folder' ? { label: 'Focus Lock', onClick: function () { openNotepadLockPicker(); } } : null),
         { label: 'Close', onClick: closeDialog }
       ].filter(Boolean)
     });
     function finishLockChange(msg) {
       item.updatedAt = now();
-      if (fromEditor && editorNote && editorNote.id === item.id) { editorNote.locked = !!item.locked; showToast(msg); }
+      syncLockToStore(item, itemKind, fromEditor);
+      if (fromEditor) showToast(msg);
       persist(msg);
     }
     $('#itemLockToggle').onclick = function () {
       if (item.locked) {
-        promptUnlock(scope, 'Unlock ' + (kind === 'folder' ? 'Folder' : 'Note'), 'Verify PIN, Password, or Biometric to unlock.', true, function () {
-          item.locked = false; closeDialog(); finishLockChange((kind === 'folder' ? 'Folder' : 'Note') + ' unlocked.');
+        promptUnlock(scope, 'Unlock ' + kindLabel, 'Verify to unlock this ' + kindLabel.toLowerCase() + '.', true, function () {
+          item.locked = false; closeDialog(); finishLockChange(kindLabel + ' unlocked.');
         });
       } else {
-        item.locked = true; sessionUnlocked[scope] = true; closeDialog(); finishLockChange((kind === 'folder' ? 'Folder' : 'Note') + ' locked.');
+        refreshLockConfig();
+        var hasScopeAuth = !!(sc.hasPin || sc.hasPass || (sc.mode && sc.mode !== 'inherit' && (authModeNeedsBio(sc.mode) ? lockConfig.biometricAvailable : true)));
+        var hasGlobalFallback = !!(lockConfig.hasPin || lockConfig.hasPassword || (lockConfig.biometricAvailable && (lockConfig.useBiometric || authModeNeedsBio(lockConfig.lockMethod))));
+        if (!hasScopeAuth && !hasGlobalFallback) {
+          openSecretSetup(scope, null, function () {
+            item.locked = true; sessionUnlocked[scope] = true; closeDialog(); finishLockChange(kindLabel + ' locked with exclusive security.');
+          }, function () { openItemLockDialog(item, kind, fromEditor); });
+          return;
+        }
+        item.locked = true; sessionUnlocked[scope] = true; closeDialog(); finishLockChange(kindLabel + ' locked.');
       }
+    };
+    if ($('#itemSetCombo')) $('#itemSetCombo').onclick = function () {
+      var openComboCfg = function () {
+        openSecretSetup(scope, null, function (chosenMode) {
+          if (chosenMode !== 'inherit') {
+            item.locked = true;
+            sessionUnlocked[scope] = true;
+            finishLockChange(kindLabel + ' auth set: ' + formatAuthModeShort(chosenMode));
+          }
+          openItemLockDialog(item, kind, fromEditor);
+        }, function () { openItemLockDialog(item, kind, fromEditor); });
+      };
+      if (item.locked && !sessionUnlocked[scope]) promptUnlock(scope, 'Verify ' + kindLabel, 'Verify current security before editing auth.', true, openComboCfg);
+      else openComboCfg();
     };
     $('#itemSetPin').onclick = function () {
       var applyPin = function () {
         openItemSecretSetup(scope, 'pin', function () {
-          item.locked = true; sessionUnlocked[scope] = true; closeDialog(); finishLockChange('Exclusive PIN saved & lock enabled.');
+          item.locked = true; sessionUnlocked[scope] = true; closeDialog(); finishLockChange('Exclusive PIN saved & ' + kindLabel.toLowerCase() + ' locked.');
         });
       };
-      if (item.locked || sc.hasPin || sc.hasPass) promptUnlock(scope, 'Verify Identity', 'Verify current key to change PIN.', true, applyPin);
+      if ((item.locked || sc.hasPin || sc.hasPass) && !sessionUnlocked[scope]) promptUnlock(scope, 'Verify Identity', 'Verify current key to change PIN.', true, applyPin);
       else applyPin();
     };
     $('#itemSetPass').onclick = function () {
       var applyPass = function () {
         openItemSecretSetup(scope, 'password', function () {
-          item.locked = true; sessionUnlocked[scope] = true; closeDialog(); finishLockChange('Exclusive Password saved & lock enabled.');
+          item.locked = true; sessionUnlocked[scope] = true; closeDialog(); finishLockChange('Exclusive Password saved & ' + kindLabel.toLowerCase() + ' locked.');
         });
       };
-      if (item.locked || sc.hasPin || sc.hasPass) promptUnlock(scope, 'Verify Identity', 'Verify current key to change Password.', true, applyPass);
+      if ((item.locked || sc.hasPin || sc.hasPass) && !sessionUnlocked[scope]) promptUnlock(scope, 'Verify Identity', 'Verify current key to change Password.', true, applyPass);
       else applyPass();
     };
     $('#itemRstKey').onclick = function () {
-      if (!sc.hasPin && !sc.hasPass) { showToast('No exclusive PIN or Password set.'); return; }
+      if (!sc.hasPin && !sc.hasPass && (!sc.mode || sc.mode === 'inherit')) { showToast('No exclusive key or auth mode set.'); return; }
       promptUnlock(scope, 'Reset Exclusive Key', 'Verify before clearing exclusive credentials.', true, function () {
         if (hasNative() && window.NativeNotes.clearSectionSecret) { window.NativeNotes.clearSectionSecret(scope, 'both'); refreshLockConfig(); }
         openItemLockDialog(item, kind, fromEditor); showToast('Exclusive key reset to inherited security.');
@@ -13389,9 +13947,14 @@
           el.setAttribute('controls', ''); el.setAttribute('playsinline', '');
           var wrap = document.createElement('div'); wrap.className = 'media-vid-wrap'; wrap.setAttribute('contenteditable', 'false');
           el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
+          var actRow = document.createElement('div'); actRow.className = 'note-vid-actions';
           var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'media-cfg-pill';
           btn.setAttribute('data-vid-cfg', id); btn.textContent = 'Resize / Position';
-          wrap.appendChild(btn); applyMediaLayout(el);
+          var playBtn = document.createElement('button'); playBtn.type = 'button'; playBtn.className = 'media-cfg-pill';
+          playBtn.setAttribute('data-vid-cinema', id); playBtn.innerHTML = '&#9654; Cinema Player';
+          actRow.appendChild(btn); actRow.appendChild(playBtn);
+          wrap.appendChild(actRow);
+          applyMediaLayout(el);
         }
       } else el.textContent = asset.name || 'Attachment';
     }
@@ -13556,6 +14119,7 @@
     syncEditorFeatureBar(); updateEditorTimer();
     $('#noteContent').innerHTML = rawTextToEditorHtml(text);
     updateEditorCount();
+    syncEditorLockIndicator();
     editorLockReadOnly = false; setNotepadLock(false, false);
     if ($('#textFloatBar')) $('#textFloatBar').classList.add('hidden');
     editorInitialSnap = JSON.stringify({
@@ -13583,8 +14147,24 @@
   function openFileOrPrompt(target) {
     var f = target && target.item;
     if (!f) return;
-    if (fileTypeGroup(f) === 'archives' && f.path) {
+    if (target.folder && target.folder.locked && !sessionUnlocked['folder_' + target.folder.id]) {
+      promptUnlock('folder_' + target.folder.id, 'Folder Locked', 'Verify to open file inside "' + (target.folder.name || 'Folder') + '".', true, function () {
+        sessionUnlocked['folder_' + target.folder.id] = true;
+        openFileOrPrompt(target);
+      });
+      return;
+    }
+    var grp = fileTypeGroup(f);
+    if (grp === 'archives' && f.path) {
       openArchiveViewerDialog({ sourceType: 'attachment', path: f.path, name: f.name || 'Archive', mimeType: f.mimeType || 'application/zip' });
+      return;
+    }
+    if (grp === 'images' && f.path) {
+      openFsMediaViewer([{ name: f.name || 'Image', path: f.path, sourceType: 'attachment', mimeType: f.mimeType || inferMimeFromName(f.name || ''), size: f.size || 0 }], 0, { eyebrow: 'FILE PREVIEW' });
+      return;
+    }
+    if (grp === 'videos' && f.path && hasNative() && window.NativeNotes.openInAppVideoPlayer) {
+      window.NativeNotes.openInAppVideoPlayer('attachment', f.path, f.mimeType || inferMimeFromName(f.name || '') || 'video/mp4', f.name || 'Video');
       return;
     }
     if (isTextBasedFile(f)) { openFileInNotepad(target); return; }
@@ -13684,9 +14264,9 @@
       pinVal: '', passVal: ''
     };
     var bioAvail = !!lockConfig.biometricAvailable;
-    var needPinBox = d.mode === 'pin' || d.mode === 'bio_pin' || d.mode === 'pin_pass';
-    var needPassBox = d.mode === 'password' || d.mode === 'bio_pass' || d.mode === 'pin_pass';
-    var showBothBox = d.mode === 'bio_pin' || d.mode === 'bio_pass' || d.mode === 'pin_pass';
+    var needPinBox = authModeNeedsPin(d.mode);
+    var needPassBox = authModeNeedsPass(d.mode);
+    var showBothBox = d.mode.indexOf('_') >= 0;
 
     var body =
       '<div class="compact-form">' +
@@ -13705,6 +14285,7 @@
             '<option value="bio_pin">Biometric + Dedicated PIN</option>' +
             '<option value="bio_pass">Biometric + Dedicated Password</option>' +
             '<option value="pin_pass">Dedicated PIN + Dedicated Password</option>' +
+            '<option value="bio_pin_pass">Biometric + Dedicated PIN + Dedicated Password</option>' +
           '</select>' +
           '<div class="row-2' + ((needPinBox || needPassBox) ? '' : ' hidden') + '">' +
             '<input class="dialog-input' + (needPinBox ? '' : ' hidden') + '" id="mtPinInp" type="password" inputmode="numeric" value="' + esc(d.pinVal || '') + '" placeholder="' + (sc.hasPin ? 'Dedicated PIN set (change)' : 'Set Dedicated PIN (4+)') + '">' +
@@ -13750,11 +14331,11 @@
             closeDialog(); syncMiniTheatreUi(); writeWorkspace(); showToast('Mini Theatre Lock disabled for this Notepad.');
             return;
           }
-          var reqPin = d.mode === 'pin' || d.mode === 'bio_pin' || d.mode === 'pin_pass';
-          var reqPass = d.mode === 'password' || d.mode === 'bio_pass' || d.mode === 'pin_pass';
+          var reqPin = authModeNeedsPin(d.mode);
+          var reqPass = authModeNeedsPass(d.mode);
           if (reqPin && !sc.hasPin && d.pinVal.length < 4) { showToast('Enter a Dedicated PIN (4+ digits).'); return; }
           if (reqPass && !sc.hasPass && d.passVal.length < 4) { showToast('Enter a Dedicated Password (4+ chars).'); return; }
-          if (d.mode === 'biometric' && !bioAvail) { showToast('Device biometric unavailable. Pick PIN or Password.'); return; }
+          if (authModeNeedsBio(d.mode) && !bioAvail) { showToast('Device biometric unavailable. Pick PIN or Password.'); return; }
           if (hasNative() && window.NativeNotes.setSectionSecret) {
             if (d.pinVal.length >= 4) {
               var pr = JSON.parse(window.NativeNotes.setSectionSecret(scope, 'pin', d.pinVal) || '{}');
@@ -14153,38 +14734,38 @@
       var iSrc = resolveMtMediaUrl(mc);
       stg.innerHTML = fsHtml + '<div class="mt-player-controls">' +
         (mc.backToFolder ? '<button type="button" class="mini-pill" id="mtBackFldBtn">&lsaquo; Folder</button>' : '') +
-        '<span class="dialog-copy" style="margin:0">' + esc(fmFormatBytes(mc.size || 0)) + ' · Reference Viewer</span>' +
-        '<button type="button" class="mini-pill" id="mtExtOpenBtn">Open App</button></div>' +
-        '<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><img src="' + esc(iSrc) + '" alt="">';
+        '<span class="dialog-copy" style="margin:0">' + esc(fmFormatBytes(mc.size || 0)) + ' · Image</span>' +
+        '<div style="display:flex;gap:4px"><button type="button" class="mini-pill active" id="mtImgFsBtn">&#9974; Slideshow</button><button type="button" class="mini-pill" id="mtExtOpenBtn">Open App</button></div></div>' +
+        '<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '"><img id="mtStageImgPreview" src="' + esc(iSrc) + '" alt="" style="cursor:pointer">';
     } else if (mc.kind === 'video' && mc.path) {
       var vSrc = resolveMtMediaUrl(mc);
       stg.innerHTML = fsHtml + '<div class="mt-media-box">' +
         '<div class="mt-video-frame paused hud-visible" id="mtVideoFrame">' +
           '<video id="mtMediaEl" playsinline preload="metadata" src="' + esc(vSrc) + '"></video>' +
-          '<div class="mx-gesture-surface" id="mtVidSurface"></div>' +
-          '<div class="mx-gesture-badge hidden" id="mtVidBadge"></div>' +
-          '<button type="button" class="mini-pill mx-unlock-corner hidden" id="mtVidUnlockBtn">&#128275; Unlock</button>' +
-          '<div class="mt-player-controls inside-player" id="mtVidHud">' +
-            '<div class="mx-seek-row"><span id="mtTimeCur">00:00</span><input type="range" id="mtSeekRng" min="0" max="1000" value="0"><span id="mtTimeDur">00:00</span></div>' +
-            '<div class="mx-btn-row">' +
-              (mc.backToFolder ? '<button type="button" class="mini-pill" id="mtBackFldBtn">&lsaquo; Folder</button>' : '') +
-              '<button type="button" class="mini-pill" id="mtSeekBackBtn">&#171; 10s</button>' +
-              '<button type="button" class="mini-pill active" id="mtPlayPauseBtn">&#9654; Play</button>' +
-              '<button type="button" class="mini-pill" id="mtSeekFwdBtn">10s &#187;</button>' +
-              '<button type="button" class="mini-pill" id="mtSpeedBtn">1.0x</button>' +
-              '<button type="button" class="mini-pill" id="mtAspectBtn">Fit</button>' +
-              '<button type="button" class="mini-pill" id="mtMuteBtn">Sound</button>' +
-              '<button type="button" class="mini-pill" id="mtLoopBtn">Loop</button>' +
-              '<button type="button" class="mini-pill" id="mtTouchLockBtn">Lock</button>' +
-              '<button type="button" class="mini-pill" id="mtExtPlayBtn">MX Player</button>' +
+          '<div class="tv-bright-veil" id="mtVidBrightVeil"></div>' +
+          '<div class="tv-gesture-surface" id="mtVidSurface"></div>' +
+          '<div class="tv-gesture-badge hidden" id="mtVidBadge"></div>' +
+          '<button type="button" class="mini-pill tv-unlock-corner hidden" id="mtVidUnlockBtn">&#128275; Unlock</button>' +
+          '<div class="mt-vid-top-hud" id="mtVidTopHud">' +
+            (mc.backToFolder ? '<button type="button" class="mt-vid-overlay-btn" id="mtBackFldBtn" style="pointer-events:auto">&lsaquo; Folder</button>' : '<span></span>') +
+            '<div class="mt-vid-top-pills">' +
+              '<button type="button" class="mt-vid-overlay-btn" id="mtSpeedBtn">1.0x</button>' +
+              '<button type="button" class="mt-vid-overlay-btn" id="mtAspectBtn">Fit</button>' +
+              '<button type="button" class="mt-vid-overlay-btn" id="mtMuteBtn">Sound</button>' +
+              '<button type="button" class="mt-vid-overlay-btn" id="mtLoopBtn">Loop</button>' +
+              '<button type="button" class="mt-vid-overlay-btn" id="mtTouchLockBtn">&#128274;</button>' +
+              '<button type="button" class="mt-vid-overlay-btn active" id="mtExtPlayBtn">&#9974; Cinema</button>' +
             '</div>' +
+          '</div>' +
+          '<div class="mt-player-controls inside-player" id="mtVidHud">' +
+            '<button type="button" class="tv-hud-pp" id="mtPlayPauseBtn" aria-label="Play / Pause">&#9654;</button>' +
+            '<div class="tv-seek-row"><span id="mtTimeCur">00:00</span><input type="range" id="mtSeekRng" min="0" max="1000" value="0"><span id="mtTimeDur">00:00</span></div>' +
           '</div>' +
           '<div class="mt-video-fallback hidden" id="mtVideoFallback">' +
             '<span class="dialog-copy" style="margin:0">Codec or URI unsupported in WebView engine.</span>' +
-            '<div style="display:flex;gap:6px"><button type="button" class="mini-pill" id="mtVidRetryBtn">Retry</button><button type="button" class="mini-pill active" id="mtVidExtFallbackBtn">Play in In-App MX Player</button></div>' +
+            '<div style="display:flex;gap:6px"><button type="button" class="mini-pill" id="mtVidRetryBtn">Retry</button><button type="button" class="mini-pill active" id="mtVidExtFallbackBtn">&#9654; Play in Cinema Player</button></div>' +
           '</div>' +
         '</div>' +
-        (miniTheatreFullscreen ? ('<input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value="' + esc(mc.title || '') + '">') : '') +
         '</div>';
     } else if (mc.kind === 'widget') {
       var wSrc = mc.widgetUrl ? String(mc.widgetUrl) : (mc.htmlCode ? ('data:text/html;charset=utf-8,' + encodeURIComponent(mc.htmlCode)) : (mc.path ? resolveMtMediaUrl(mc) : ''));
@@ -14254,6 +14835,19 @@
     if ($('#mtBackFldBtn')) $('#mtBackFldBtn').onclick = function () {
       if (mc.backToFolder) { miniTheatreContent = mc.backToFolder; mtArcEntryView = null; renderMiniTheatreStage(); }
     };
+    if ($('#mtImgFsBtn')) $('#mtImgFsBtn').onclick = $('#mtStageImgPreview').onclick = function () {
+      var allImgs = [];
+      var mtPool = mtEnsureItems();
+      var startImg = 0;
+      for (var mi0 = 0; mi0 < mtPool.length; mi0++) {
+        if (mtPool[mi0].kind === 'image' && mtPool[mi0].path) {
+          if (mtPool[mi0].path === mc.path) startImg = allImgs.length;
+          allImgs.push({ name: mtPool[mi0].title || 'Image', path: mtPool[mi0].path, sourceType: mtPool[mi0].sourceType || 'attachment', mimeType: mtPool[mi0].mimeType || inferMimeFromName(mtPool[mi0].title || ''), size: mtPool[mi0].size || 0 });
+        }
+      }
+      if (!allImgs.length) allImgs.push({ name: mc.title || 'Image', path: mc.path, sourceType: mc.sourceType || 'attachment', mimeType: mc.mimeType || inferMimeFromName(mc.title || ''), size: mc.size || 0 });
+      openFsMediaViewer(allImgs, startImg, { eyebrow: 'THEATRE GALLERY' });
+    };
     if ($('#mtExtOpenBtn')) $('#mtExtOpenBtn').onclick = function () {
       if ((mc.sourceType === 'device' || mc.sourceType === 'content' || (mc.path || '').indexOf('content://') === 0) && hasNative() && window.NativeNotes.openDeviceFileExternal) {
         window.NativeNotes.openDeviceFileExternal(mc.path, mc.mimeType || '');
@@ -14262,13 +14856,28 @@
       }
     };
     if ($('#mtMediaEl')) {
-      var mEl = $('#mtMediaEl'), vFrame = $('#mtVideoFrame'), mxTimer = null, badgeTimer = null;
+      var mEl = $('#mtMediaEl'), vFrame = $('#mtVideoFrame'), tvTimer = null, badgeTimer = null;
       var spdList = [0.5, 1.0, 1.25, 1.5, 2.0], spdIdx = 1, fitList = ['', 'fit-cover', 'fit-fill'], fitNames = ['Fit', 'Crop', 'Stretch'], fitIdx = 0;
+      var brightLevel = 1.0;
+
+      function syncVideoHudScale() {
+        if (!vFrame || !vFrame.getBoundingClientRect) return;
+        var rect = vFrame.getBoundingClientRect();
+        var wScale = (rect.width || 320) / 340, hScale = (rect.height || 140) / 180;
+        var sc = Math.max(0.62, Math.min(1.15, Math.min(wScale * 1.06, hScale)));
+        vFrame.style.setProperty('--mt-vid-scale', sc.toFixed(3));
+      }
+      if (vFrame) {
+        syncVideoHudScale();
+        if (window.ResizeObserver) {
+          try { new ResizeObserver(syncVideoHudScale).observe(vFrame); } catch (er) { }
+        }
+      }
       function fmtSecs(sec) {
         var s = Math.max(0, Math.floor(sec || 0)), m = Math.floor(s / 60), r = s % 60;
         return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
       }
-      function showMxBadge(txt) {
+      function showGestureBadge(txt) {
         if (!$('#mtVidBadge')) return;
         $('#mtVidBadge').textContent = txt;
         $('#mtVidBadge').classList.remove('hidden');
@@ -14277,15 +14886,16 @@
       }
       function bumpHud() {
         if (!vFrame) return;
+        syncVideoHudScale();
         vFrame.classList.add('hud-visible');
-        clearTimeout(mxTimer);
-        if (!mEl.paused) mxTimer = setTimeout(function () { if (vFrame && !mEl.paused) vFrame.classList.remove('hud-visible'); }, 2600);
+        clearTimeout(tvTimer);
+        if (!mEl.paused) tvTimer = setTimeout(function () { if (vFrame && !mEl.paused) vFrame.classList.remove('hud-visible'); }, 2600);
       }
-      function launchNativeMx() {
+      function launchCinemaPlayer() {
         var sType = mc.sourceType || ((mc.path || '').indexOf('content://') === 0 ? 'content' : 'attachment');
         if (hasNative() && window.NativeNotes.openInAppVideoPlayer) {
-          var rMx = JSON.parse(window.NativeNotes.openInAppVideoPlayer(sType, mc.path || '', mc.mimeType || 'video/*', mc.title || 'Video') || '{}');
-          if (rMx && rMx.ok) return;
+          var rCin = JSON.parse(window.NativeNotes.openInAppVideoPlayer(sType, mc.path || '', mc.mimeType || inferMimeFromName(mc.title || mc.path || '') || 'video/mp4', mc.title || 'Video') || '{}');
+          if (rCin && rCin.ok) return;
         }
         if ((sType === 'device' || sType === 'content' || (mc.path || '').indexOf('content://') === 0) && hasNative() && window.NativeNotes.openDeviceFileExternal) {
           window.NativeNotes.openDeviceFileExternal(mc.path, mc.mimeType || '');
@@ -14298,14 +14908,20 @@
       };
       mEl.onplay = function () {
         if (vFrame) vFrame.classList.remove('paused');
-        if ($('#mtPlayPauseBtn')) $('#mtPlayPauseBtn').innerHTML = '&#10074;&#10074; Pause';
+        if ($('#mtPlayPauseBtn')) $('#mtPlayPauseBtn').innerHTML = '&#10074;&#10074;';
         bumpHud();
       };
       mEl.onpause = function () {
         if (vFrame) { vFrame.classList.add('paused'); vFrame.classList.add('hud-visible'); }
-        if ($('#mtPlayPauseBtn')) $('#mtPlayPauseBtn').innerHTML = '&#9654; Play';
+        if ($('#mtPlayPauseBtn')) $('#mtPlayPauseBtn').innerHTML = '&#9654;';
       };
-      mEl.ontimeupdate = mEl.onloadedmetadata = function () {
+      mEl.onloadedmetadata = function () {
+        syncVideoHudScale();
+        if (mEl.tagName === 'VIDEO' && mEl.videoWidth === 0 && mEl.videoHeight === 0 && $('#mtVideoFallback')) {
+          $('#mtVideoFallback').classList.remove('hidden');
+        }
+      };
+      mEl.ontimeupdate = function () {
         var cur = mEl.currentTime || 0, dur = isFinite(mEl.duration) ? mEl.duration : 0;
         if ($('#mtTimeCur')) $('#mtTimeCur').textContent = fmtSecs(cur);
         if ($('#mtTimeDur')) $('#mtTimeDur').textContent = fmtSecs(dur);
@@ -14317,74 +14933,162 @@
         bumpHud();
       };
       if ($('#mtVidSurface')) {
-        var tapAt = 0, tapTimer = null;
-        $('#mtVidSurface').onclick = function (ev) {
+        var gDownX = 0, gDownY = 0, gLastY = 0, gMode = 0, gStartPos = 0, gTapAt = 0, gTapTimer = null, gHoldTimer = null, gSavedSpd = 1.0, gHoldBoosted = false;
+        function resetHoldBoost() {
+          clearTimeout(gHoldTimer);
+          if (gHoldBoosted) {
+            gHoldBoosted = false;
+            try { mEl.playbackRate = gSavedSpd; } catch (e) { }
+            showGestureBadge(gSavedSpd + 'x');
+          }
+        }
+        function onVidDown(cx, cy) {
+          if (vFrame && vFrame.classList.contains('screen-locked')) return;
+          gDownX = cx; gDownY = gLastY = cy; gMode = 0;
+          gStartPos = mEl.currentTime || 0;
+          clearTimeout(gHoldTimer);
+          gHoldTimer = setTimeout(function () {
+            if (gMode === 0 && !mEl.paused) {
+              gHoldBoosted = true;
+              gSavedSpd = spdList[spdIdx] || 1.0;
+              try { mEl.playbackRate = 2.0; } catch (e) { }
+              showGestureBadge('2.0x Boost >>');
+            }
+          }, 420);
+        }
+        function onVidMove(cx, cy, rect) {
+          if (vFrame && vFrame.classList.contains('screen-locked')) return;
+          var dx = cx - gDownX, dy = cy - gDownY;
+          if (gMode === 0 && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
+            clearTimeout(gHoldTimer);
+            var w = Math.max(1, rect.width);
+            if (Math.abs(dx) > Math.abs(dy)) gMode = 1; // horizontal scrub seek
+            else gMode = ((gDownX - rect.left) < w * 0.5) ? 2 : 3; // 2=left bright, 3=right volume
+          }
+          if (gMode === 1) {
+            var dur = isFinite(mEl.duration) ? mEl.duration : 0;
+            if (dur > 0) {
+              var deltaSec = (dx / Math.max(1, rect.width)) * Math.min(dur, 120);
+              var tgt = Math.max(0, Math.min(dur, gStartPos + deltaSec));
+              showGestureBadge((deltaSec >= 0 ? '+' : '') + Math.round(deltaSec) + 's · ' + fmtSecs(tgt));
+            }
+          } else if (gMode === 2) {
+            var stepB = (gLastY - cy) / Math.max(80, rect.height);
+            gLastY = cy;
+            brightLevel = Math.max(0.2, Math.min(1.0, brightLevel + stepB));
+            if ($('#mtVidBrightVeil')) $('#mtVidBrightVeil').style.opacity = String((1.0 - brightLevel) * 0.82);
+            showGestureBadge('Brightness ' + Math.round(brightLevel * 100) + '%');
+          } else if (gMode === 3) {
+            var stepV = (gLastY - cy) / Math.max(80, rect.height);
+            gLastY = cy;
+            if (hasNative() && window.NativeNotes.adjustMediaVolume) {
+              try {
+                var vr = JSON.parse(window.NativeNotes.adjustMediaVolume(stepV) || '{}');
+                if (vr && vr.ok) { showGestureBadge('Volume ' + vr.percent + '%'); return; }
+              } catch (ev) { }
+            }
+            var nv = Math.max(0, Math.min(1, (mEl.volume || 1) + stepV));
+            mEl.volume = nv;
+            showGestureBadge('Volume ' + Math.round(nv * 100) + '%');
+          }
+        }
+        function onVidUp(cx, rect) {
           if (vFrame && vFrame.classList.contains('screen-locked')) {
             if ($('#mtVidUnlockBtn')) $('#mtVidUnlockBtn').classList.remove('hidden');
-            showMxBadge('Screen Locked');
+            showGestureBadge('Screen Locked');
             return;
           }
-          var rect = this.getBoundingClientRect ? this.getBoundingClientRect() : { left: 0, width: 320 };
-          var relX = ((ev && ev.clientX ? ev.clientX : rect.left + rect.width / 2) - rect.left) / Math.max(1, rect.width);
-          var tNow = Date.now();
-          if (tNow - tapAt < 280) {
-            clearTimeout(tapTimer); tapAt = 0;
-            if (relX < 0.4) { try { mEl.currentTime = Math.max(0, (mEl.currentTime || 0) - 10); } catch (e) { } showMxBadge('« 10s'); }
-            else if (relX > 0.6) { try { mEl.currentTime = (mEl.currentTime || 0) + 10; } catch (e) { } showMxBadge('10s »'); }
+          if (gHoldBoosted) { resetHoldBoost(); return; }
+          clearTimeout(gHoldTimer);
+          if (gMode === 1) {
+            var dur = isFinite(mEl.duration) ? mEl.duration : 0;
+            if (dur > 0) {
+              var deltaSec = ((cx - gDownX) / Math.max(1, rect.width)) * Math.min(dur, 120);
+              var tgt = Math.max(0, Math.min(dur, gStartPos + deltaSec));
+              try { mEl.currentTime = tgt; } catch (e) { }
+            }
+            gMode = 0; return;
+          }
+          if (gMode !== 0) { gMode = 0; return; }
+          var relX = (cx - rect.left) / Math.max(1, rect.width), tNow = Date.now();
+          if (tNow - gTapAt < 280) {
+            clearTimeout(gTapTimer); gTapAt = 0;
+            if (relX < 0.38) { try { mEl.currentTime = Math.max(0, (mEl.currentTime || 0) - 10); } catch (e) { } showGestureBadge('« 10s'); }
+            else if (relX > 0.62) { try { mEl.currentTime = (mEl.currentTime || 0) + 10; } catch (e) { } showGestureBadge('10s »'); }
             else { if ($('#mtPlayPauseBtn')) $('#mtPlayPauseBtn').click(); }
           } else {
-            tapAt = tNow;
-            tapTimer = setTimeout(function () {
-              tapAt = 0;
+            gTapAt = tNow;
+            gTapTimer = setTimeout(function () {
+              gTapAt = 0;
               if (vFrame) {
                 if (vFrame.classList.contains('hud-visible')) vFrame.classList.remove('hud-visible');
                 else bumpHud();
               }
             }, 250);
           }
+        }
+        var surf = $('#mtVidSurface'), touching = false;
+        surf.addEventListener('touchstart', function (ev) {
+          if (!ev.touches || !ev.touches.length) return;
+          touching = true;
+          onVidDown(ev.touches[0].clientX, ev.touches[0].clientY);
+        }, { passive: true });
+        surf.addEventListener('touchmove', function (ev) {
+          if (!touching || !ev.touches || !ev.touches.length) return;
+          onVidMove(ev.touches[0].clientX, ev.touches[0].clientY, this.getBoundingClientRect());
+        }, { passive: true });
+        surf.addEventListener('touchend', function (ev) {
+          touching = false;
+          var t0 = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0] : null;
+          onVidUp(t0 ? t0.clientX : gDownX, this.getBoundingClientRect());
+        });
+        surf.onclick = function (ev) {
+          if (touching) return;
+          var rect = this.getBoundingClientRect();
+          onVidUp(ev && ev.clientX ? ev.clientX : rect.left + rect.width / 2, rect);
         };
       }
       if ($('#mtVidRetryBtn')) $('#mtVidRetryBtn').onclick = function () {
         if ($('#mtVideoFallback')) $('#mtVideoFallback').classList.add('hidden');
         try { mEl.load(); mEl.play(); } catch (e) { }
       };
-      if ($('#mtVidExtFallbackBtn')) $('#mtVidExtFallbackBtn').onclick = launchNativeMx;
-      if ($('#mtExtPlayBtn')) $('#mtExtPlayBtn').onclick = launchNativeMx;
-      if ($('#mtSeekBackBtn')) $('#mtSeekBackBtn').onclick = function () { try { mEl.currentTime = Math.max(0, (mEl.currentTime || 0) - 10); } catch (e) { } showMxBadge('« 10s'); bumpHud(); };
-      if ($('#mtSeekFwdBtn')) $('#mtSeekFwdBtn').onclick = function () { try { mEl.currentTime = (mEl.currentTime || 0) + 10; } catch (e) { } showMxBadge('10s »'); bumpHud(); };
-      if ($('#mtPlayPauseBtn')) $('#mtPlayPauseBtn').onclick = function () { try { if (mEl.paused) { mEl.play(); showMxBadge('Play'); } else { mEl.pause(); showMxBadge('Pause'); } } catch (e) { } bumpHud(); };
+      if ($('#mtVidExtFallbackBtn')) $('#mtVidExtFallbackBtn').onclick = launchCinemaPlayer;
+      if ($('#mtExtPlayBtn')) $('#mtExtPlayBtn').onclick = launchCinemaPlayer;
+      if ($('#mtSeekBackBtn')) $('#mtSeekBackBtn').onclick = function () { try { mEl.currentTime = Math.max(0, (mEl.currentTime || 0) - 10); } catch (e) { } showGestureBadge('« 10s'); bumpHud(); };
+      if ($('#mtSeekFwdBtn')) $('#mtSeekFwdBtn').onclick = function () { try { mEl.currentTime = (mEl.currentTime || 0) + 10; } catch (e) { } showGestureBadge('10s »'); bumpHud(); };
+      if ($('#mtPlayPauseBtn')) $('#mtPlayPauseBtn').onclick = function () { try { if (mEl.paused) { mEl.play(); showGestureBadge('Play'); } else { mEl.pause(); showGestureBadge('Pause'); } } catch (e) { } bumpHud(); };
       if ($('#mtSpeedBtn')) $('#mtSpeedBtn').onclick = function () {
         spdIdx = (spdIdx + 1) % spdList.length;
         try { mEl.playbackRate = spdList[spdIdx]; } catch (e) { }
         this.textContent = spdList[spdIdx] + 'x';
-        showMxBadge('Speed ' + spdList[spdIdx] + 'x'); bumpHud();
+        showGestureBadge('Speed ' + spdList[spdIdx] + 'x'); bumpHud();
       };
       if ($('#mtAspectBtn')) $('#mtAspectBtn').onclick = function () {
         fitIdx = (fitIdx + 1) % fitList.length;
         if (vFrame) { vFrame.classList.remove('fit-cover'); vFrame.classList.remove('fit-fill'); if (fitList[fitIdx]) vFrame.classList.add(fitList[fitIdx]); }
         this.textContent = fitNames[fitIdx];
-        showMxBadge('Aspect: ' + fitNames[fitIdx]); bumpHud();
+        showGestureBadge('Aspect: ' + fitNames[fitIdx]); bumpHud();
       };
       if ($('#mtMuteBtn')) $('#mtMuteBtn').onclick = function () {
         mEl.muted = !mEl.muted;
         this.textContent = mEl.muted ? 'Muted' : 'Sound';
         this.classList.toggle('active', !!mEl.muted);
-        showMxBadge(mEl.muted ? 'Muted' : 'Sound On'); bumpHud();
+        showGestureBadge(mEl.muted ? 'Muted' : 'Sound On'); bumpHud();
       };
       if ($('#mtLoopBtn')) $('#mtLoopBtn').onclick = function () {
         mEl.loop = !mEl.loop;
         this.classList.toggle('active', !!mEl.loop);
-        showMxBadge(mEl.loop ? 'Loop On' : 'Loop Off'); bumpHud();
+        showGestureBadge(mEl.loop ? 'Loop On' : 'Loop Off'); bumpHud();
       };
       if ($('#mtTouchLockBtn')) $('#mtTouchLockBtn').onclick = function () {
         if (vFrame) vFrame.classList.add('screen-locked');
         if ($('#mtVidUnlockBtn')) $('#mtVidUnlockBtn').classList.remove('hidden');
-        showMxBadge('Touch Locked');
+        showGestureBadge('Touch Locked');
       };
       if ($('#mtVidUnlockBtn')) $('#mtVidUnlockBtn').onclick = function () {
         if (vFrame) vFrame.classList.remove('screen-locked');
         this.classList.add('hidden');
-        bumpHud(); showMxBadge('Unlocked');
+        bumpHud(); showGestureBadge('Unlocked');
       };
     }
     if ($('#mtOpenRecordsBtn')) $('#mtOpenRecordsBtn').onclick = function () { openMtRecordsModal(); };
@@ -14733,7 +15437,9 @@
 
   function openMiniTheatreContentPicker() {
     var recCnt = mtEnsureItems().length;
+    var hasActiveStage = !!(miniTheatreContent && miniTheatreContent.kind && miniTheatreContent.kind !== 'none');
     var html = '<div class="action-hub-grid">' +
+      (hasActiveStage ? '<button type="button" class="action-hub-btn danger full-span" data-mtp="unset">' + SVG_RESET + '<span>Unset Current Content</span></button>' : '') +
       '<button type="button" class="action-hub-btn" data-mtp="quote">' + SVG_EDIT_SM + '<span>Blank / Text Card</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="picknote">' + SVG_NOTE + '<span>Pick Note</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="pickarticle">' + SVG_ART + '<span>Pick Article</span></button>' +
@@ -14753,10 +15459,13 @@
     var bs = $$('[data-mtp]');
     for (var i = 0; i < bs.length; i++) bs[i].onclick = function () {
       var k = this.getAttribute('data-mtp');
-      if (k === 'clear') {
+      if (k === 'unset' || k === 'clear') {
+        if ($('#mtMediaEl')) { try { $('#mtMediaEl').pause(); } catch (ep) { } }
         activeMtItemId = ''; mtArcEntryView = null;
         miniTheatreContent = { kind: 'none', title: '', text: '', path: '', mimeType: '' };
-        closeDialog(); syncMiniTheatreUi(); return;
+        closeDialog(); writeWorkspace(); syncMiniTheatreUi();
+        showToast(k === 'unset' ? 'Content unset from Mini Theatre.' : 'Mini Theatre cleared.');
+        return;
       }
       if (k === 'records') { openMtRecordsModal(); return; }
       if (k === 'widget') {
@@ -14808,9 +15517,9 @@
       }
       if (k === 'quote') {
         showDialog({
-          icon: '&#9998;', eyebrow: 'MINI THEATRE', title: 'Title & Content',
-          body: '<input class="dialog-input" id="mtQtTitle" value="' + esc(miniTheatreContent.title || '') + '" placeholder="">' +
-                '<textarea class="dialog-input" id="mtQtBody" rows="4" style="height:auto;min-height:84px;padding:8px" placeholder="">' + esc(miniTheatreContent.text || '') + '</textarea>',
+          icon: '&#9998;', eyebrow: 'MINI THEATRE', title: 'Blank / Text Card',
+          body: '<input class="dialog-input" id="mtQtTitle" value="" placeholder="Title">' +
+                '<textarea class="dialog-input" id="mtQtBody" rows="4" style="height:auto;min-height:84px;padding:8px" placeholder=""></textarea>',
           actions: [{ label: 'Cancel', onClick: closeDialog }, { label: 'Show in Theatre', primary: true, onClick: function () {
             var qObj = { kind: 'quote', title: ($('#mtQtTitle').value || '').trim(), text: $('#mtQtBody').value || '', path: '', mimeType: '' };
             upsertMtRecord(qObj, qObj.title ? ('quote:' + qObj.title) : '');
@@ -14981,6 +15690,7 @@
     syncEditorFeatureBar(); updateEditorTimer();
     $('#noteContent').innerHTML = hydrateContent(editorNote.content || '', editorNote.assets);
     updateEditorCount();
+    syncEditorLockIndicator();
     editorLockReadOnly = false; setNotepadLock(false, false);
     if ($('#textFloatBar')) $('#textFloatBar').classList.add('hidden');
     editorInitialSnap = JSON.stringify({
@@ -15666,9 +16376,19 @@
       icon: '&#8942;', eyebrow: fromEditor ? 'NOTE TOOLS' : 'ITEM ACTIONS', title: note.title || 'Untitled', body: html,
       actions: [{ label: 'Cancel', onClick: closeDialog }]
     });
+    var needNoteLock = !!(note.locked && !sessionUnlocked['note_' + note.id]);
     var btns = $$('[data-na]');
     for (var b = 0; b < btns.length; b++) btns[b].onclick = function () {
       var act = this.getAttribute('data-na');
+      if (act === 'notelock') { openItemLockDialog(note, 'note', fromEditor); return; }
+      if (needNoteLock) {
+        var noteTitleLbl = note.kind === 'article' ? 'Article Locked' : 'Note Locked';
+        promptUnlock('note_' + note.id, noteTitleLbl, 'Verify to access actions for "' + (note.title || 'Untitled') + '".', true, function () {
+          sessionUnlocked['note_' + note.id] = true;
+          openNoteActions(id, fromEditor);
+        });
+        return;
+      }
       if (act === 'edit') { closeDialog(); openEditor(note); return; }
       if (act === 'props') {
         var nFld = note.folderId ? currentFolder(note.folderId) : null;
@@ -15784,8 +16504,8 @@
         return;
       }
       if (act === 'fldlock') { openItemLockDialog(folder, 'folder', false); return; }
-      if (needLock && (act === 'edit' || act === 'import' || act === 'delete' || act === 'cover' || act === 'rmcover' || act === 'priv')) {
-        promptUnlock('folder_' + folder.id, 'Folder Locked', 'Verify PIN, Password, or Biometric to modify "' + folder.name + '".', true, function () {
+      if (needLock) {
+        promptUnlock('folder_' + folder.id, 'Folder Locked', 'Verify to access "' + folder.name + '".', true, function () {
           sessionUnlocked['folder_' + folder.id] = true; openFolderActions(id);
         });
         return;
@@ -15815,6 +16535,13 @@
 
   function openFileActions(fid, fileId) {
     var folder = currentFolder(fid); if (!folder || !folder.attachments) return;
+    if (folder.locked && !sessionUnlocked['folder_' + folder.id]) {
+      promptUnlock('folder_' + folder.id, 'Folder Locked', 'Verify to access file inside "' + (folder.name || 'Folder') + '".', true, function () {
+        sessionUnlocked['folder_' + folder.id] = true;
+        openFileActions(fid, fileId);
+      });
+      return;
+    }
     var file = null; for (var i = 0; i < folder.attachments.length; i++) if (folder.attachments[i].id === fileId) { file = folder.attachments[i]; break; }
     if (!file) return;
     var isTxtF = isTextBasedFile(file);
@@ -15995,6 +16722,13 @@
   function openNoteAssetFileActions(noteId, assetId) {
     var nt = null; for (var i = 0; i < state.notes.length; i++) if (state.notes[i].id === noteId) { nt = state.notes[i]; break; }
     if (!nt) return;
+    if (nt.locked && !sessionUnlocked['note_' + nt.id]) {
+      promptUnlock('note_' + nt.id, (nt.kind === 'article' ? 'Article' : 'Note') + ' Locked', 'Verify to access attachments of "' + (nt.title || 'Untitled') + '".', true, function () {
+        sessionUnlocked['note_' + nt.id] = true;
+        openNoteAssetFileActions(noteId, assetId);
+      });
+      return;
+    }
     var asset = null;
     if (assetId && assetId.indexOf('cov_') === 0) asset = nt.featureImage;
     else {
@@ -16438,7 +17172,7 @@
           } else if (kind === 'video') {
             html = '<div class="media-vid-wrap" contenteditable="false" data-align="center" style="width:' + defW + '%">' +
                    '<video controls playsinline data-asset-id="' + asset.id + '" data-align="center" data-width="' + defW + '" data-height="' + defH + '" style="width:100%;height:' + (defH > 0 ? (defH + 'px') : 'auto') + '" src="' + esc(attachmentUrl(asset)) + '"></video>' +
-                   '<button type="button" class="media-cfg-pill" data-vid-cfg="' + asset.id + '">Resize / Position</button></div><p><br></p>';
+                   '<div class="note-vid-actions"><button type="button" class="media-cfg-pill" data-vid-cfg="' + asset.id + '">Resize / Position</button><button type="button" class="media-cfg-pill" data-vid-cinema="' + asset.id + '">&#9654; Cinema Player</button></div></div><p><br></p>';
           } else {
             html = '<p><a data-asset-id="' + asset.id + '">' + esc(asset.name) + '</a></p><p><br></p>';
           }
@@ -16614,6 +17348,17 @@
     if ($('#calcDisguiseScreen') && !$('#calcDisguiseScreen').classList.contains('hidden')) return false;
     if (!$('#lockScrim').classList.contains('hidden')) return lockCancelable ? (closeLockScreen(), true) : true;
     if (radialOpen) { radialOpen = false; syncTrackballUi(); return true; }
+    if ($('#fsMediaScrim') && !$('#fsMediaScrim').classList.contains('hidden')) {
+      closeFsMediaViewer(); return true;
+    }
+    if ($('#archiveViewerScrim') && !$('#archiveViewerScrim').classList.contains('hidden')) {
+      if (!$('#dialogScrim').classList.contains('hidden')) {
+        if (modalStack.length > 0) goDialogBack(); else closeDialog();
+        return true;
+      }
+      if ($('#arcFsBackBtn')) $('#arcFsBackBtn').click(); else closeArchiveFsViewer();
+      return true;
+    }
     if ($('#pluginViewerScrim') && !$('#pluginViewerScrim').classList.contains('hidden')) {
       if (!$('#dialogScrim').classList.contains('hidden')) {
         if (modalStack.length > 0) goDialogBack(); else closeDialog();
@@ -17237,10 +17982,33 @@
           for (var si = 0; si < sfs.length; si++) if (sfs[si].id === sfid) { openFileOrPrompt({ kind: 'sfile', item: sfs[si], folder: null }); return; }
         }
         if (tEl.getAttribute('data-nasset-note')) {
-          var np = tEl.getAttribute('data-nasset-path'), nm = tEl.getAttribute('data-nasset-mime') || 'application/octet-stream', nname = tEl.getAttribute('data-nasset-name') || 'file';
+          var nanId = tEl.getAttribute('data-nasset-note'), np = tEl.getAttribute('data-nasset-path'), nm = tEl.getAttribute('data-nasset-mime') || 'application/octet-stream', nname = tEl.getAttribute('data-nasset-name') || 'file';
+          var parentNt = null; for (var pni = 0; pni < state.notes.length; pni++) if (state.notes[pni].id === nanId) { parentNt = state.notes[pni]; break; }
+          if (parentNt && parentNt.locked && !sessionUnlocked['note_' + parentNt.id]) {
+            promptUnlock('note_' + parentNt.id, (parentNt.kind === 'article' ? 'Article' : 'Note') + ' Locked', 'Verify to open attachment from "' + (parentNt.title || 'Untitled') + '".', true, function () {
+              sessionUnlocked['note_' + parentNt.id] = true;
+              if (np) {
+                var grpA = fileTypeGroup({ name: nname, mimeType: nm });
+                if (grpA === 'archives') openArchiveViewerDialog({ sourceType: 'attachment', path: np, name: nname, mimeType: nm });
+                else if (grpA === 'images') openFsMediaViewer([{ name: nname, path: np, sourceType: 'attachment', mimeType: nm }], 0, { eyebrow: 'NOTE ATTACHMENT' });
+                else if (grpA === 'videos' && hasNative() && window.NativeNotes.openInAppVideoPlayer) window.NativeNotes.openInAppVideoPlayer('attachment', np, nm, nname);
+                else openExternalWithExactName({ path: np, mimeType: nm, name: nname });
+              }
+            });
+            return;
+          }
           if (np) {
-            if (fileTypeGroup({ name: nname, mimeType: nm }) === 'archives') {
+            var grpN = fileTypeGroup({ name: nname, mimeType: nm });
+            if (grpN === 'archives') {
               openArchiveViewerDialog({ sourceType: 'attachment', path: np, name: nname, mimeType: nm });
+              return;
+            }
+            if (grpN === 'images') {
+              openFsMediaViewer([{ name: nname, path: np, sourceType: 'attachment', mimeType: nm }], 0, { eyebrow: 'NOTE ATTACHMENT' });
+              return;
+            }
+            if (grpN === 'videos' && hasNative() && window.NativeNotes.openInAppVideoPlayer) {
+              window.NativeNotes.openInAppVideoPlayer('attachment', np, nm, nname);
               return;
             }
             openExternalWithExactName({ path: np, mimeType: nm, name: nname });
@@ -17460,8 +18228,16 @@
     $('#noteContent').onclick = function (e) {
       var target = e.target;
       if (target && target.getAttribute && target.getAttribute('data-vid-cfg')) {
-        var vid = target.parentNode ? target.parentNode.querySelector('video') : null;
+        var vid = target.closest && target.closest('.media-vid-wrap') ? target.closest('.media-vid-wrap').querySelector('video') : null;
         if (vid) openMediaFormatDialog(vid);
+        return;
+      }
+      if (target && target.getAttribute && target.getAttribute('data-vid-cinema') && editorNote) {
+        var aidC = target.getAttribute('data-vid-cinema'), asC = editorNote.assets || [];
+        for (var ci = 0; ci < asC.length; ci++) if (asC[ci].id === aidC && hasNative() && window.NativeNotes.openInAppVideoPlayer) {
+          window.NativeNotes.openInAppVideoPlayer('attachment', asC[ci].path, asC[ci].mimeType || inferMimeFromName(asC[ci].name) || 'video/mp4', asC[ci].name || 'Video');
+          return;
+        }
         return;
       }
       if (target && target.tagName === 'IMG') { openMediaFormatDialog(target); return; }
@@ -17471,6 +18247,18 @@
         for (var i = 0; i < assets.length; i++) if (assets[i].id === aid && hasNative()) { window.NativeNotes.openAttachment(assets[i].path, assets[i].mimeType || 'application/octet-stream'); break; }
       }
     };
+    $('#noteContent').addEventListener('error', function (ev) {
+      var tgt = ev && ev.target;
+      if (!tgt || tgt.tagName !== 'VIDEO' || !editorNote) return;
+      var wr = tgt.closest ? tgt.closest('.media-vid-wrap') : null;
+      var aidE = tgt.getAttribute('data-asset-id');
+      if (!wr || wr.querySelector('.media-vid-fallback-card')) return;
+      var fb = document.createElement('div');
+      fb.className = 'media-vid-fallback-card';
+      fb.innerHTML = '<div>Embedded codec unavailable in WebView — tap <b>&#9654; Cinema Player</b> below to watch smoothly.</div>';
+      tgt.style.display = 'none';
+      wr.insertBefore(fb, wr.firstChild);
+    }, true);
 
     var fmtBtns = $$('.format-bar [data-command]');
     for (var f = 0; f < fmtBtns.length; f++) {
@@ -17599,56 +18387,43 @@
     };
     $('#lockUnlockBtn').onclick = function () {
       var attempt = $('#lockSecretInput').value;
-      var map = lockConfig.sectionSecrets || {}, sc = map[activeLockScope] || {}, hasSecCustom = !!(sc.hasPin || sc.hasPass);
-      if (activeLockScope && activeLockScope.indexOf('mt_') === 0) {
-        var st = mtUnlockState || { mode: 'pin', requireBoth: false, needPin: !!sc.hasPin, needPass: !!sc.hasPass };
-        var tryType = (st.needPin && !st.pinOk) ? 'pin' : (st.needPass ? 'password' : 'pin');
-        var matchedType = '';
-        if (hasNative() && window.NativeNotes.verifySectionSecret) {
-          if ((tryType === 'pin' ? sc.hasPin : sc.hasPass) && JSON.parse(window.NativeNotes.verifySectionSecret(activeLockScope, tryType, attempt) || '{}').ok) {
-            matchedType = tryType;
-          } else if (!st.requireBoth && sc.hasPin && sc.hasPass) {
-            var altT = (tryType === 'pin') ? 'password' : 'pin';
-            if (JSON.parse(window.NativeNotes.verifySectionSecret(activeLockScope, altT, attempt) || '{}').ok) matchedType = altT;
-          }
-        }
-        if (matchedType && lockCallback) {
-          if (matchedType === 'pin') st.pinOk = true;
-          if (matchedType === 'password') st.passOk = true;
-          if (st.requireBoth) {
-            if (st.needPass && !st.passOk) {
-              $('#lockSubtitle').textContent = 'Dedicated PIN verified. Now enter Dedicated Password.';
-              $('#lockSecretInput').type = 'password';
-              $('#lockSecretInput').placeholder = 'Enter Dedicated Password';
-              $('#lockSecretInput').value = '';
-              setTimeout(function () { $('#lockSecretInput').focus(); }, 60);
-              return;
-            }
-            if (st.needBio && !st.bioOk) {
-              $('#lockSubtitle').textContent = 'Verified. Now complete Biometric verification.';
-              $('#lockInputWrap').classList.add('hidden'); $('#lockUnlockBtn').classList.add('hidden');
-              if (hasNative() && window.NativeNotes.requestBiometric) window.NativeNotes.requestBiometric($('#lockTitle').textContent, 'Verify Biometric for Mini Theatre', false);
-              return;
-            }
-          }
-          lockCallback(); return;
-        }
-        showToast('Incorrect Dedicated ' + (tryType === 'pin' ? 'PIN' : 'Password') + '.');
-        $('#lockSecretInput').value = '';
-        return;
-      }
-      var type = hasSecCustom ? (sc.hasPin ? 'pin' : 'password') : ((lockConfig.lockMethod === 'password' && lockConfig.hasPassword) || !lockConfig.hasPin ? 'password' : 'pin');
+      var map = lockConfig.sectionSecrets || {}, sc = map[activeLockScope] || {};
+      var st = activeUnlockFlow || { isMt: (activeLockScope && activeLockScope.indexOf('mt_') === 0), mode: 'pin', requireAll: false, needPin: true, needPass: false, bioOk: true, pinOk: false, passOk: false };
+      var tryType = (st.needPin && !st.pinOk) ? 'pin' : (st.needPass ? 'password' : 'pin');
+      var hasPinCand = st.isMt ? !!sc.hasPin : !!(sc.hasPin || lockConfig.hasPin);
+      var hasPassCand = st.isMt ? !!sc.hasPass : !!(sc.hasPass || lockConfig.hasPassword);
+      var matchedType = '';
       if (hasNative() && window.NativeNotes.verifySectionSecret) {
-        var r = JSON.parse(window.NativeNotes.verifySectionSecret(activeLockScope, type, attempt));
-        if (r.ok && lockCallback) { lockCallback(); return; }
-        var hasAlt = hasSecCustom ? (sc.hasPin && sc.hasPass) : (lockConfig.hasPin && lockConfig.hasPassword);
-        if (hasAlt) {
-          var altType = (type === 'pin') ? 'password' : 'pin';
-          var r2 = JSON.parse(window.NativeNotes.verifySectionSecret(activeLockScope, altType, attempt));
-          if (r2.ok && lockCallback) { lockCallback(); return; }
+        if ((tryType === 'pin' ? hasPinCand : hasPassCand) && JSON.parse(window.NativeNotes.verifySectionSecret(activeLockScope, tryType, attempt) || '{}').ok) {
+          matchedType = tryType;
+        } else if (!st.requireAll && hasPinCand && hasPassCand) {
+          var altT = (tryType === 'pin') ? 'password' : 'pin';
+          if (JSON.parse(window.NativeNotes.verifySectionSecret(activeLockScope, altT, attempt) || '{}').ok) matchedType = altT;
         }
       }
-      showToast('Incorrect ' + (type === 'pin' ? 'PIN' : 'Password') + '.');
+      if (matchedType && lockCallback) {
+        if (matchedType === 'pin') st.pinOk = true;
+        if (matchedType === 'password') st.passOk = true;
+        if (st.requireAll) {
+          var lbl = st.isMt ? 'Dedicated ' : '';
+          if (st.needPass && !st.passOk) {
+            $('#lockSubtitle').textContent = lbl + 'PIN verified. Now enter ' + lbl + 'Password.';
+            $('#lockSecretInput').type = 'password';
+            $('#lockSecretInput').placeholder = 'Enter ' + lbl + 'Password';
+            $('#lockSecretInput').value = '';
+            setTimeout(function () { $('#lockSecretInput').focus(); }, 60);
+            return;
+          }
+          if (st.needBio && !st.bioOk) {
+            $('#lockSubtitle').textContent = 'Verified. Now complete Biometric verification.';
+            $('#lockInputWrap').classList.add('hidden'); $('#lockUnlockBtn').classList.add('hidden');
+            if (hasNative() && window.NativeNotes.requestBiometric) window.NativeNotes.requestBiometric($('#lockTitle').textContent, 'Verify Biometric', false);
+            return;
+          }
+        }
+        lockCallback(); return;
+      }
+      showToast('Incorrect ' + (st.isMt ? 'Dedicated ' : '') + (tryType === 'pin' ? 'PIN' : 'Password') + '.');
       $('#lockSecretInput').value = '';
     };
 

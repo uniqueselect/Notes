@@ -1080,16 +1080,57 @@ public class MainActivity extends Activity {
         return buildRangeResponse(finalMime, enc, total, range, new FileInputStream(target));
     }
 
-    private WebResourceResponse serveContentUri(Uri contentUri, String finalMime, Map<String, String> reqHeaders) throws IOException {
-        if (finalMime == null || finalMime.trim().isEmpty() || "application/octet-stream".equalsIgnoreCase(finalMime)) {
-            String resolved = getContentResolver().getType(contentUri);
-            if (resolved != null && !resolved.trim().isEmpty()) finalMime = resolved;
+    private String resolveExactMediaMime(String rawMime, Uri contentUri, String nameHint) {
+        String m = rawMime == null ? "" : rawMime.trim().toLowerCase();
+        boolean isWildcard = m.isEmpty() || "application/octet-stream".equals(m) || m.endsWith("/*");
+        if (!isWildcard) return rawMime.trim();
+        if (contentUri != null) {
+            try {
+                String cr = getContentResolver().getType(contentUri);
+                if (cr != null && !cr.trim().isEmpty() && !"application/octet-stream".equalsIgnoreCase(cr) && !cr.endsWith("/*")) {
+                    return cr.trim();
+                }
+            } catch (Exception ignored) { }
+            try (android.database.Cursor cur = getContentResolver().query(contentUri,
+                    new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cur != null && cur.moveToFirst() && !cur.isNull(0)) {
+                    String dn = cur.getString(0);
+                    if (dn != null && !dn.trim().isEmpty()) {
+                        String dm = mimeType(dn);
+                        if (!"application/octet-stream".equals(dm)) return dm;
+                    }
+                }
+            } catch (Exception ignored) { }
         }
+        if (nameHint != null && !nameHint.trim().isEmpty()) {
+            String hm = mimeType(nameHint);
+            if (!"application/octet-stream".equals(hm)) return hm;
+        }
+        if (contentUri != null && contentUri.getLastPathSegment() != null) {
+            String lm = mimeType(contentUri.getLastPathSegment());
+            if (!"application/octet-stream".equals(lm)) return lm;
+        }
+        if ("video/*".equals(m)) return "video/mp4";
+        if ("audio/*".equals(m)) return "audio/mpeg";
+        if ("image/*".equals(m)) return "image/jpeg";
+        return m.isEmpty() ? "application/octet-stream" : m;
+    }
+
+    private WebResourceResponse serveContentUri(Uri contentUri, String finalMime, Map<String, String> reqHeaders) throws IOException {
+        finalMime = resolveExactMediaMime(finalMime, contentUri, null);
+        String directLocal = bridge.tryResolveLocalFilePathPublic(contentUri);
+        if (directLocal != null) {
+            File localFile = new File(directLocal);
+            if (localFile.isFile() && localFile.canRead()) {
+                return serveSeekableFile(localFile, resolveExactMediaMime(finalMime, null, localFile.getName()), reqHeaders);
+            }
+        }
+        boolean isStreamMedia = finalMime.startsWith("video/") || finalMime.startsWith("audio/");
         String enc = finalMime.startsWith("text/") || "application/json".equals(finalMime) ? "UTF-8" : null;
-        AssetFileDescriptor afd = getContentResolver().openAssetFileDescriptor(contentUri, "r");
-        if (afd == null) throw new IOException("Unable to open content URI.");
-        long total = afd.getLength();
-        if (total <= 0) {
+        AssetFileDescriptor afd = null;
+        try { afd = getContentResolver().openAssetFileDescriptor(contentUri, "r"); } catch (Exception ignored) { }
+        long total = afd != null ? afd.getLength() : -1L;
+        if (afd != null && total <= 0) {
             try { total = afd.getParcelFileDescriptor().getStatSize(); } catch (Exception ignored) { }
         }
         if (total <= 0) {
@@ -1100,6 +1141,18 @@ public class MainActivity extends Activity {
                     if (idx >= 0 && !cur.isNull(idx)) total = cur.getLong(idx);
                 }
             } catch (Exception ignored) { }
+        }
+        if (isStreamMedia && (afd == null || total <= 0)) {
+            if (afd != null) try { afd.close(); } catch (Exception ignored) { }
+            File seekable = NotesBridge.copyUriToMediaCacheStatic(this, contentUri, finalMime, null);
+            if (seekable != null && seekable.isFile() && seekable.length() > 0) {
+                return serveSeekableFile(seekable, finalMime, reqHeaders);
+            }
+        }
+        if (afd == null) {
+            InputStream fallback = getContentResolver().openInputStream(contentUri);
+            if (fallback == null) throw new IOException("Unable to open content URI.");
+            return buildRangeResponse(finalMime, enc, -1L, new long[]{0L, 0L, 0L}, fallback);
         }
         long[] range = parseByteRange(reqHeaders, total);
         if (range == null) {
@@ -1114,6 +1167,12 @@ public class MainActivity extends Activity {
                 return buildRangeResponse(finalMime, enc, total, range, new BoundedStream(fis, (range[1] - range[0]) + 1, afd));
             } catch (Exception seekErr) {
                 try { afd.close(); } catch (Exception ignored) { }
+                if (isStreamMedia) {
+                    File seekable = NotesBridge.copyUriToMediaCacheStatic(this, contentUri, finalMime, null);
+                    if (seekable != null && seekable.isFile() && seekable.length() > 0) {
+                        return serveSeekableFile(seekable, finalMime, reqHeaders);
+                    }
+                }
                 InputStream fallback = getContentResolver().openInputStream(contentUri);
                 if (fallback == null) throw new IOException("Unable to stream content URI.");
                 long toSkip = range[0];
@@ -1137,7 +1196,7 @@ public class MainActivity extends Activity {
                 String rawUri = uri.getQueryParameter("uri");
                 if (rawUri == null || rawUri.trim().isEmpty()) return notFound();
                 String mime = uri.getQueryParameter("mime");
-                String finalMime = (mime == null || mime.isEmpty()) ? "application/octet-stream" : mime;
+                String finalMime = resolveExactMediaMime(mime, Uri.parse(rawUri), null);
                 return serveContentUri(Uri.parse(rawUri), finalMime, reqHeaders);
             } catch (Exception error) {
                 return notFound();
@@ -1147,10 +1206,9 @@ public class MainActivity extends Activity {
             try {
                 String path = uri.getQueryParameter("path");
                 String mime = uri.getQueryParameter("mime");
-                String finalMime = (mime == null || mime.isEmpty() || "application/octet-stream".equalsIgnoreCase(mime))
-                        ? mimeType(path == null ? "" : path) : mime;
-                if (Build.VERSION.SDK_INT >= 21 && (finalMime.startsWith("video/") || finalMime.startsWith("audio/"))) {
-                    File seekable = bridge.resolveAttachmentToSeekableTemp(path);
+                String finalMime = resolveExactMediaMime(mime, null, path == null ? "" : path);
+                if (Build.VERSION.SDK_INT >= 21 && (finalMime.startsWith("video/") || finalMime.startsWith("audio/") || "application/pdf".equals(finalMime))) {
+                    File seekable = bridge.resolveAttachmentToSeekableTemp(path, NotesBridge.extFromMimeStatic(finalMime, path));
                     if (seekable != null && seekable.isFile()) return serveSeekableFile(seekable, finalMime, reqHeaders);
                 }
                 InputStream stream = bridge.attachmentStream(path);
@@ -1165,7 +1223,7 @@ public class MainActivity extends Activity {
                 File target = bridge.resolveReadableDeviceFile(path);
                 if (target == null || !target.isFile()) return notFound();
                 String mime = uri.getQueryParameter("mime");
-                String finalMime = (mime == null || mime.isEmpty()) ? mimeType(target.getName()) : mime;
+                String finalMime = resolveExactMediaMime(mime, null, target.getName());
                 return serveSeekableFile(target, finalMime, reqHeaders);
             } catch (Exception error) {
                 return notFound();

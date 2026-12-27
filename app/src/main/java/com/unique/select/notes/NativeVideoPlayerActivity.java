@@ -34,9 +34,9 @@ import java.io.File;
 import java.util.Locale;
 
 /**
- * Lightweight, hardware-accelerated MX-Player-style native video player.
+ * Lightweight, hardware-accelerated gesture-driven native video player.
  * Supports content:// URIs, device files, and internal attachments across
- * Android hardware codecs without HTML5 WebView restrictions.
+ * Android hardware codecs without WebView restrictions.
  */
 public final class NativeVideoPlayerActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXTRA_URI = "video_uri";
@@ -164,7 +164,7 @@ public final class NativeVideoPlayerActivity extends Activity implements Surface
         rootLayout.addView(topHud, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // Center MX Gesture / Seek / Volume / Brightness Badge
+        // Center Gesture / Seek / Volume / Brightness Badge
         badgeOverlay = new TextView(this);
         badgeOverlay.setTextColor(Color.WHITE);
         badgeOverlay.setTextSize(16);
@@ -196,7 +196,7 @@ public final class NativeVideoPlayerActivity extends Activity implements Surface
         uLp.setMargins(dp(12), dp(12), dp(12), dp(12));
         rootLayout.addView(unlockCornerBtn, uLp);
 
-        // Bottom Translucent MX Control Bar
+        // Bottom Translucent Theatre Control Bar
         bottomHud = new LinearLayout(this);
         bottomHud.setOrientation(LinearLayout.VERTICAL);
         bottomHud.setBackgroundColor(Color.argb(190, 6, 15, 28));
@@ -299,7 +299,7 @@ public final class NativeVideoPlayerActivity extends Activity implements Surface
         rootLayout.addView(bottomHud, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-        wireMxGestures();
+        wireTheatreGestures();
         setContentView(rootLayout);
     }
 
@@ -325,7 +325,9 @@ public final class NativeVideoPlayerActivity extends Activity implements Surface
         return tv;
     }
 
-    private void wireMxGestures() {
+    private boolean retriedLocalCache = false;
+
+    private void wireTheatreGestures() {
         surfaceView.setOnTouchListener(new View.OnTouchListener() {
             float downX, downY, lastX, lastY;
             long lastTapAt = 0L;
@@ -577,10 +579,25 @@ public final class NativeVideoPlayerActivity extends Activity implements Surface
             } else {
                 mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
             }
-            if (contentUri != null) {
-                mp.setDataSource(this, contentUri);
+            if (!retriedLocalCache && contentUri != null && (srcPath == null || srcPath.isEmpty())) {
+                // Attempt direct ParcelFileDescriptor first; if content:// fails or errors before prepare, retry from cached seekable file
+                try {
+                    mp.setDataSource(this, contentUri);
+                } catch (Exception uriErr) {
+                    File cached = NotesBridge.copyUriToMediaCacheStatic(this, contentUri, srcMime, titleTxt);
+                    if (cached != null && cached.isFile() && cached.length() > 0) {
+                        retriedLocalCache = true;
+                        srcPath = cached.getAbsolutePath();
+                        contentUri = null;
+                        mp.setDataSource(srcPath);
+                    } else {
+                        throw uriErr;
+                    }
+                }
             } else if (srcPath != null && !srcPath.isEmpty()) {
                 mp.setDataSource(srcPath);
+            } else if (contentUri != null) {
+                mp.setDataSource(this, contentUri);
             } else {
                 throw new IllegalArgumentException("Video source is empty.");
             }
@@ -612,7 +629,29 @@ public final class NativeVideoPlayerActivity extends Activity implements Surface
             });
             mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override public boolean onError(MediaPlayer p, int what, int extra) {
-                    Toast.makeText(NativeVideoPlayerActivity.this, "Hardware codec error; opening external player.", Toast.LENGTH_SHORT).show();
+                    if (!prepared && !retriedLocalCache && contentUri != null) {
+                        retriedLocalCache = true;
+                        final Uri uFail = contentUri;
+                        releasePlayer();
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                final File cached = NotesBridge.copyUriToMediaCacheStatic(NativeVideoPlayerActivity.this, uFail, srcMime, titleTxt);
+                                handler.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (cached != null && cached.isFile() && cached.length() > 0 && activeHolder != null) {
+                                            srcPath = cached.getAbsolutePath();
+                                            contentUri = null;
+                                            initPlayer();
+                                        } else {
+                                            Toast.makeText(NativeVideoPlayerActivity.this, "Cannot decode video stream cleanly.", Toast.LENGTH_SHORT).show();
+                                        }
+                                    }
+                                });
+                            }
+                        }).start();
+                        return true;
+                    }
+                    Toast.makeText(NativeVideoPlayerActivity.this, "Codec unsupported natively; choose an external player.", Toast.LENGTH_SHORT).show();
                     fallbackExternal();
                     return true;
                 }

@@ -29,7 +29,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.12</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.13</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -308,13 +308,13 @@
             <div class="top-edge-body hidden" id="miniTheatreTopReplica"></div>
           </div>
           <div class="mini-theatre-bar" id="miniTheatreBar">
-            <div style="display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;gap:6px;min-width:0">
+            <div class="mt-bar-left">
               <button type="button" class="mt-pill-btn" id="mtBackBarBtn" title="Back" aria-label="Back">&lsaquo; Back</button>
               <span class="mt-title" id="mtTitleLbl">Mini Theatre</span>
             </div>
             <div class="mt-bar-btns">
               <button type="button" class="mt-pill-btn" id="mtSetBtn">Set Content</button>
-              <button type="button" class="mt-icon-btn" id="mtLockBtn" title="Mini Theatre Lock (PIN / Password / Biometric)" aria-label="Mini Theatre Lock">&#128274;</button>
+              <button type="button" class="mt-icon-btn" id="mtLockBtn" title="Mini Theatre Lock (Biometric / PIN / Password)" aria-label="Mini Theatre Lock">&#128274;</button>
               <button type="button" class="mt-icon-btn" id="mtMinBtn" title="Minimize" aria-label="Minimize">&minus;</button>
               <button type="button" class="mt-icon-btn" id="mtFsBtn" title="Fullscreen" aria-label="Fullscreen">&#9974;</button>
               <button type="button" class="mt-icon-btn danger" id="mtCloseBtn" title="Close Mini Theatre" aria-label="Close">&times;</button>
@@ -412,7 +412,7 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
                 <span>Refresh</span>
               </button>
-              <button class="act5-btn" id="editorPadLock" type="button" title="Focus Lock" aria-label="Lock">
+              <button class="act5-btn" id="editorPadLock" type="button" title="Note &amp; Notepad Lock" aria-label="Lock">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 1 1 4 0v2h-4V7zm3 8.73V17h-2v-1.27a1.5 1.5 0 1 1 2 0z"/></svg>
                 <span>Lock</span>
               </button>
@@ -456,6 +456,42 @@
         </button>
       </header>
       <iframe id="pluginIframe" class="plugin-iframe" sandbox="allow-scripts allow-forms allow-pointer-lock allow-modals" title="HTML5 Plugin Sandbox"></iframe>
+    </section>
+  </div>
+
+  <!-- Full-Screen Hybrid Archive Explorer Overlay -->
+  <div class="scrim hidden" id="archiveViewerScrim">
+    <section class="plugin-viewer-panel archive-viewer-panel" id="archiveViewerPanel" role="dialog" aria-modal="true" aria-labelledby="archiveViewerTitle">
+      <header class="plugin-viewer-header arc-fs-header">
+        <button class="text-button" id="arcFsBackBtn" type="button">&lsaquo; Back</button>
+        <div class="editor-heading-wrap">
+          <div class="eyebrow" id="arcFsMeta">ARCHIVE EXPLORER</div>
+          <h2 id="arcFsTitle">Archive</h2>
+        </div>
+        <div class="arc-fs-hdr-actions">
+          <button class="ed-hdr-icon" id="arcFsToMtBtn" type="button" title="Open in Mini Theatre" aria-label="Mini Theatre">&#9654;</button>
+          <button class="ed-hdr-icon" id="arcFsTestBtn" type="button" title="Test Archive Integrity" aria-label="Test Archive">&#10003;</button>
+          <button class="ed-hdr-icon" id="arcFsCloseBtn" type="button" title="Close Archive" aria-label="Close">&times;</button>
+        </div>
+      </header>
+      <div class="arc-fs-body" id="arcFsBody"></div>
+      <div class="arc-fs-footer" id="arcFsFooter"></div>
+    </section>
+  </div>
+
+  <!-- Full-Screen Image / Slideshow & Rich Media Viewer -->
+  <div class="scrim hidden" id="fsMediaScrim">
+    <section class="plugin-viewer-panel fs-media-panel" id="fsMediaPanel" role="dialog" aria-modal="true" aria-labelledby="fsMediaTitle">
+      <header class="plugin-viewer-header fs-media-header" id="fsMediaHeader">
+        <button class="text-button" id="fsMediaBackBtn" type="button">&lsaquo; Back</button>
+        <div class="editor-heading-wrap">
+          <div class="eyebrow" id="fsMediaMeta">MEDIA VIEWER</div>
+          <h2 id="fsMediaTitle">Preview</h2>
+        </div>
+        <div class="arc-fs-hdr-actions" id="fsMediaHdrActions"></div>
+      </header>
+      <div class="fs-media-stage" id="fsMediaStage"></div>
+      <footer class="fs-media-footer" id="fsMediaFooter"></footer>
     </section>
   </div>
 

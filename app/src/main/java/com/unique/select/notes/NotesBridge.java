@@ -12,12 +12,15 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.media.MediaPlayer;
+import android.media.SoundPool;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.text.Html;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -80,6 +83,8 @@ public final class NotesBridge {
     private String attachmentReadToken;
     private String attachmentReadPayload;
     private final ExecutorService soundExecutor = Executors.newSingleThreadExecutor();
+    private final Map<String, Integer> soundPoolIds = new java.util.HashMap<>();
+    private SoundPool uiSoundPool;
     private MediaPlayer activeUiPlayer;
     private AudioTrack activeUiTrack;
 
@@ -136,10 +141,18 @@ public final class NotesBridge {
         if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) return "video/mp4";
         if (lower.endsWith(".webm")) return "video/webm";
         if (lower.endsWith(".mkv")) return "video/x-matroska";
+        if (lower.endsWith(".3gp")) return "video/3gpp";
+        if (lower.endsWith(".mov")) return "video/quicktime";
+        if (lower.endsWith(".avi")) return "video/x-msvideo";
+        if (lower.endsWith(".flv")) return "video/x-flv";
+        if (lower.endsWith(".ts")) return "video/mp2t";
         if (lower.endsWith(".mp3")) return "audio/mpeg";
         if (lower.endsWith(".wav")) return "audio/wav";
-        if (lower.endsWith(".ogg") || lower.endsWith(".opus")) return "audio/ogg";
-        if (lower.endsWith(".m4a") || lower.endsWith(".aac")) return "audio/aac";
+        if (lower.endsWith(".ogg") || lower.endsWith(".oga")) return "audio/ogg";
+        if (lower.endsWith(".opus")) return "audio/opus";
+        if (lower.endsWith(".flac")) return "audio/flac";
+        if (lower.endsWith(".m4a") || lower.endsWith(".aac")) return "audio/mp4";
+        if (lower.endsWith(".weba")) return "audio/webm";
         if (lower.endsWith(".pdf")) return "application/pdf";
         if (lower.endsWith(".zip")) return "application/zip";
         if (lower.endsWith(".7z")) return "application/x-7z-compressed";
@@ -176,7 +189,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.12")
+                    .put("versionName", "3.0.13")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -371,10 +384,11 @@ public final class NotesBridge {
 
     private static JSONObject buildScopeSecretMeta(SharedPreferences p, String scope) throws Exception {
         String mode = p.getString(modeKey(scope), "");
+        boolean usesBio = "biometric".equals(mode) || mode.contains("bio");
         return new JSONObject()
                 .put("hasPin", p.contains(hashKey(scope, "pin")))
                 .put("hasPass", p.contains(hashKey(scope, "password")))
-                .put("hasBio", "biometric".equals(mode))
+                .put("hasBio", usesBio)
                 .put("mode", mode);
     }
 
@@ -495,16 +509,24 @@ public final class NotesBridge {
         return verifySectionSecret("app", type, attempt);
     }
 
+    private static boolean isSupportedAuthMode(String mode) {
+        return "biometric".equals(mode) || "pin".equals(mode) || "password".equals(mode)
+                || "bio_pin".equals(mode) || "bio_pass".equals(mode)
+                || "pin_pass".equals(mode) || "bio_pin_pass".equals(mode)
+                || "inherit".equals(mode) || "none".equals(mode);
+    }
+
     @JavascriptInterface
     public String setSectionAuthMode(String scope, String mode) {
         try {
             if (scope == null || scope.trim().isEmpty()) scope = "app";
-            if (!"biometric".equals(mode) && !"pin".equals(mode) && !"password".equals(mode)) {
+            if (!isSupportedAuthMode(mode)) {
                 throw new IllegalArgumentException("Unsupported auth mode.");
             }
-            activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE).edit()
-                    .putString(modeKey(scope), mode)
-                    .commit();
+            SharedPreferences.Editor ed = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE).edit();
+            if ("inherit".equals(mode) && !"app".equals(scope)) ed.remove(modeKey(scope));
+            else ed.putString(modeKey(scope), "inherit".equals(mode) ? "biometric" : mode);
+            ed.commit();
             return okJson();
         } catch (Exception e) {
             return errorJson(e);
@@ -1107,6 +1129,24 @@ public final class NotesBridge {
         }
     }
 
+    String tryResolveLocalFilePathPublic(Uri uri) {
+        return tryResolveLocalFilePath(uri);
+    }
+
+    private String queryMediaStoreDataPath(Uri tableUri, String selection, String[] args) {
+        if (tableUri == null) return null;
+        try (Cursor c = activity.getContentResolver().query(tableUri, new String[]{"_data"}, selection, args, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                String p = c.getString(0);
+                if (p != null && !p.trim().isEmpty()) {
+                    File f = new File(p.trim());
+                    if (f.isFile() && f.canRead()) return f.getCanonicalPath();
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
     private String tryResolveLocalFilePath(Uri uri) {
         if (uri == null) return null;
         try {
@@ -1114,7 +1154,8 @@ public final class NotesBridge {
                 File f = new File(uri.getPath());
                 if (f.isFile() && f.canRead()) return f.getCanonicalPath();
             }
-            if (Build.VERSION.SDK_INT >= 19 && "com.android.externalstorage.documents".equals(uri.getAuthority())) {
+            String auth = uri.getAuthority();
+            if (Build.VERSION.SDK_INT >= 19 && "com.android.externalstorage.documents".equals(auth)) {
                 String docId = DocumentsContract.getDocumentId(uri);
                 int colon = docId.indexOf(':');
                 if (colon > 0) {
@@ -1125,6 +1166,39 @@ public final class NotesBridge {
                             : new File("/storage/" + vol, rel);
                     if (cand.isFile() && cand.canRead()) return cand.getCanonicalPath();
                 }
+            }
+            if (Build.VERSION.SDK_INT >= 19 && "com.android.providers.downloads.documents".equals(auth)) {
+                String docId = DocumentsContract.getDocumentId(uri);
+                if (docId != null && docId.startsWith("raw:")) {
+                    File rf = new File(docId.substring(4));
+                    if (rf.isFile() && rf.canRead()) return rf.getCanonicalPath();
+                }
+                if (docId != null && docId.startsWith("msf:")) docId = docId.substring(4);
+                try {
+                    long numId = Long.parseLong(docId);
+                    String p = queryMediaStoreDataPath(Uri.parse("content://downloads/public_downloads"), "_id=?", new String[]{String.valueOf(numId)});
+                    if (p != null) return p;
+                    p = queryMediaStoreDataPath(Uri.parse("content://downloads/my_downloads"), "_id=?", new String[]{String.valueOf(numId)});
+                    if (p != null) return p;
+                } catch (NumberFormatException ignored) { }
+            }
+            if (Build.VERSION.SDK_INT >= 19 && "com.android.providers.media.documents".equals(auth)) {
+                String docId = DocumentsContract.getDocumentId(uri);
+                int colon = docId == null ? -1 : docId.indexOf(':');
+                if (colon > 0) {
+                    String type = docId.substring(0, colon);
+                    String id = docId.substring(colon + 1);
+                    Uri tbl = "image".equals(type) ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                            : ("video".equals(type) ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                            : ("audio".equals(type) ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                            : MediaStore.Files.getContentUri("external")));
+                    String p = queryMediaStoreDataPath(tbl, "_id=?", new String[]{id});
+                    if (p != null) return p;
+                }
+            }
+            if ("media".equals(auth)) {
+                String p = queryMediaStoreDataPath(uri, null, null);
+                if (p != null) return p;
             }
         } catch (Exception ignored) { }
         return null;
@@ -1382,11 +1456,80 @@ public final class NotesBridge {
     byte[] attachmentBytes(String path) throws Exception { return WebAttachmentStorage.readPlainBytes(activity, safeAttachmentPath(path)); }
     String safeAttachmentPathPublic(String path) throws Exception { return safeAttachmentPath(path); }
 
+    static String extFromMimeStatic(String mime, String nameHint) {
+        String h = nameHint == null ? "" : nameHint.trim().toLowerCase();
+        int slash = h.lastIndexOf('/');
+        if (slash >= 0) h = h.substring(slash + 1);
+        int dot = h.lastIndexOf('.');
+        if (dot > 0 && dot < h.length() - 1) {
+            String ext = h.substring(dot).replaceAll("[^.a-z0-9]", "");
+            if (!".usnfile".equals(ext) && !".bin".equals(ext) && ext.length() >= 2 && ext.length() <= 6) return ext;
+        }
+        String m = mime == null ? "" : mime.toLowerCase();
+        if (m.contains("matroska")) return ".mkv";
+        if (m.contains("webm")) return ".webm";
+        if (m.contains("3gpp")) return ".3gp";
+        if (m.contains("quicktime")) return ".mov";
+        if (m.contains("video/mp4") || m.startsWith("video/")) return ".mp4";
+        if (m.contains("wav")) return ".wav";
+        if (m.contains("ogg")) return ".ogg";
+        if (m.contains("opus")) return ".opus";
+        if (m.contains("flac")) return ".flac";
+        if (m.contains("audio/mp4") || m.contains("aac")) return ".m4a";
+        if (m.contains("mpeg") || m.startsWith("audio/")) return ".mp3";
+        if (m.contains("pdf")) return ".pdf";
+        if (m.contains("png")) return ".png";
+        if (m.contains("gif")) return ".gif";
+        if (m.contains("webp")) return ".webp";
+        if (m.contains("jpeg") || m.contains("jpg") || m.startsWith("image/")) return ".jpg";
+        return ".bin";
+    }
+
+    static File copyUriToMediaCacheStatic(Context ctx, Uri contentUri, String mimeHint, String nameHint) {
+        if (ctx == null || contentUri == null) return null;
+        try {
+            String dispName = nameHint;
+            long uriSize = -1L;
+            try (Cursor cur = ctx.getContentResolver().query(contentUri,
+                    new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+                if (cur != null && cur.moveToFirst()) {
+                    if ((dispName == null || dispName.isEmpty()) && !cur.isNull(0)) dispName = cur.getString(0);
+                    if (!cur.isNull(1)) uriSize = cur.getLong(1);
+                }
+            } catch (Exception ignored) { }
+            String ext = extFromMimeStatic(mimeHint, dispName);
+            File cacheDir = new File(ctx.getCacheDir(), "media_cache");
+            if (!cacheDir.exists()) cacheDir.mkdirs();
+            String key = contentUri.toString() + "|" + uriSize;
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] dig = md.digest(key.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder("uri_");
+            for (int i = 0; i < 12; i++) sb.append(String.format("%02x", dig[i] & 0xff));
+            File out = new File(cacheDir, sb.toString() + ext);
+            if (out.isFile() && out.length() > 0) return out;
+            try (InputStream in = ctx.getContentResolver().openInputStream(contentUri);
+                 FileOutputStream fos = new FileOutputStream(out)) {
+                if (in == null) return null;
+                byte[] buf = new byte[32 * 1024];
+                int n;
+                while ((n = in.read(buf)) >= 0) if (n > 0) fos.write(buf, 0, n);
+            }
+            return out.isFile() && out.length() > 0 ? out : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     File resolveAttachmentToSeekableTemp(String path) {
+        return resolveAttachmentToSeekableTemp(path, ".bin");
+    }
+
+    File resolveAttachmentToSeekableTemp(String path, String extHint) {
         try {
             String safe = safeAttachmentPath(path);
             File src = new File(safe);
             if (!src.isFile()) return null;
+            String useExt = (extHint != null && extHint.startsWith(".") && extHint.length() <= 6) ? extHint : ".bin";
             File cacheDir = new File(activity.getCacheDir(), "media_cache");
             if (!cacheDir.exists()) cacheDir.mkdirs();
             String key = safe + "|" + src.length() + "|" + src.lastModified();
@@ -1394,7 +1537,7 @@ public final class NotesBridge {
             byte[] dig = md.digest(key.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < 12; i++) sb.append(String.format("%02x", dig[i] & 0xff));
-            File out = new File(cacheDir, sb.toString() + ".bin");
+            File out = new File(cacheDir, sb.toString() + useExt);
             if (out.isFile() && out.length() > 0) return out;
             try (InputStream in = WebAttachmentStorage.openPlainStream(activity, safe);
                  FileOutputStream fos = new FileOutputStream(out)) {
@@ -1608,12 +1751,24 @@ public final class NotesBridge {
                         sndMap = new JSONObject();
                         snds.put("map", sndMap);
                     }
-                    Iterator<String> keys = sndMap.keys();
-                    while (keys.hasNext()) {
-                        String ev = keys.next();
-                        JSONObject so = sndMap.optJSONObject(ev);
-                        if (so == null) continue;
-                        String ap = firstNonEmpty(so.optString("archivePath", ""), so.optString("file", ""), so.optString("src", ""), so.optString("path", ""));
+                    // Resolve both JSONObject and plain String references in sound maps
+                    List<String> mapKeys = new ArrayList<>();
+                    Iterator<String> rawIt = sndMap.keys();
+                    while (rawIt.hasNext()) mapKeys.add(rawIt.next());
+                    for (String ev : mapKeys) {
+                        Object rawVal = sndMap.opt(ev);
+                        String ap = "";
+                        JSONObject so = null;
+                        if (rawVal instanceof JSONObject) {
+                            so = (JSONObject) rawVal;
+                            ap = firstNonEmpty(so.optString("archivePath", ""), so.optString("file", ""), so.optString("src", ""), so.optString("path", ""));
+                        } else if (rawVal instanceof String) {
+                            ap = ((String) rawVal).trim();
+                            if (ap.startsWith("data:")) continue;
+                            so = new JSONObject();
+                        } else {
+                            continue;
+                        }
                         String matchedKey = findEntryKeyIgnorePrefix(entries, ap);
                         if (matchedKey != null) {
                             consumedEntries.add(matchedKey);
@@ -1624,22 +1779,37 @@ public final class NotesBridge {
                                 if (so.optString("name", "").isEmpty()) so.put("name", baseEntryName(matchedKey));
                                 if (so.optString("mimeType", "").isEmpty()) so.put("mimeType", guessAudioMime(matchedKey));
                                 so.remove("archivePath");
+                                so.remove("file");
+                                so.remove("src");
+                                sndMap.put(ev, so);
                             }
                         }
                     }
-                    JSONObject bgSnd = snds.optJSONObject("bgAudio");
-                    if (bgSnd != null) {
-                        String ap = firstNonEmpty(bgSnd.optString("archivePath", ""), bgSnd.optString("file", ""), bgSnd.optString("src", ""), bgSnd.optString("path", ""));
-                        String matchedKey = findEntryKeyIgnorePrefix(entries, ap);
-                        if (matchedKey != null) {
-                            consumedEntries.add(matchedKey);
-                            byte[] bBytes = entries.get(matchedKey);
-                            if (bBytes != null && bBytes.length > 0) {
-                                String storedBg = WebAttachmentStorage.saveBytes(activity, bBytes, "theme-audio");
-                                bgSnd.put("path", storedBg);
-                                if (bgSnd.optString("name", "").isEmpty()) bgSnd.put("name", baseEntryName(matchedKey));
-                                if (bgSnd.optString("mimeType", "").isEmpty()) bgSnd.put("mimeType", guessAudioMime(matchedKey));
-                                bgSnd.remove("archivePath");
+                    // Also resolve defaultAudio / bgAudio (object or string)
+                    for (String slotName : new String[]{"bgAudio", "defaultAudio"}) {
+                        Object rawSlot = snds.opt(slotName);
+                        String ap = "";
+                        JSONObject slotObj = null;
+                        if (rawSlot instanceof JSONObject) {
+                            slotObj = (JSONObject) rawSlot;
+                            ap = firstNonEmpty(slotObj.optString("archivePath", ""), slotObj.optString("file", ""), slotObj.optString("src", ""), slotObj.optString("path", ""));
+                        } else if (rawSlot instanceof String) {
+                            ap = ((String) rawSlot).trim();
+                            if (!ap.startsWith("data:")) slotObj = new JSONObject();
+                        }
+                        if (slotObj != null && !ap.isEmpty()) {
+                            String matchedKey = findEntryKeyIgnorePrefix(entries, ap);
+                            if (matchedKey != null) {
+                                consumedEntries.add(matchedKey);
+                                byte[] bBytes = entries.get(matchedKey);
+                                if (bBytes != null && bBytes.length > 0) {
+                                    String storedBg = WebAttachmentStorage.saveBytes(activity, bBytes, "theme-audio");
+                                    slotObj.put("path", storedBg);
+                                    if (slotObj.optString("name", "").isEmpty()) slotObj.put("name", baseEntryName(matchedKey));
+                                    if (slotObj.optString("mimeType", "").isEmpty()) slotObj.put("mimeType", guessAudioMime(matchedKey));
+                                    slotObj.remove("archivePath");
+                                    snds.put(slotName, slotObj);
+                                }
                             }
                         }
                     }
@@ -1741,11 +1911,19 @@ public final class NotesBridge {
 
     private static String findEntryKeyIgnorePrefix(Map<String, byte[]> entries, String target) {
         if (target == null || target.isEmpty()) return null;
-        String clean = target.replace("\\", "/");
+        String clean = target.replace("\\", "/").replaceFirst("^\\./+", "").replaceFirst("^/+", "");
+        if (clean.isEmpty()) return null;
         if (entries.containsKey(clean)) return clean;
+        String lowClean = clean.toLowerCase();
+        String baseTarget = baseEntryName(clean).toLowerCase();
         for (Map.Entry<String, byte[]> en : entries.entrySet()) {
-            String k = en.getKey().replace("\\", "/");
-            if (k.equalsIgnoreCase(clean) || k.toLowerCase().endsWith("/" + clean.toLowerCase())) {
+            String k = en.getKey().replace("\\", "/").replaceFirst("^\\./+", "").replaceFirst("^/+", "");
+            if (k.equalsIgnoreCase(clean) || k.toLowerCase().endsWith("/" + lowClean)) {
+                return en.getKey();
+            }
+        }
+        for (Map.Entry<String, byte[]> en : entries.entrySet()) {
+            if (baseEntryName(en.getKey()).toLowerCase().equals(baseTarget)) {
                 return en.getKey();
             }
         }
@@ -1877,6 +2055,39 @@ public final class NotesBridge {
         });
     }
 
+    private static String detectAudioExtFromBytes(byte[] raw, String fallbackMimeOrUri) {
+        if (raw != null && raw.length >= 4) {
+            if (raw[0] == 'R' && raw[1] == 'I' && raw[2] == 'F' && raw[3] == 'F') return ".wav";
+            if (raw[0] == 'O' && raw[1] == 'g' && raw[2] == 'g' && raw[3] == 'S') return ".ogg";
+            if (raw[0] == 'f' && raw[1] == 'L' && raw[2] == 'a' && raw[3] == 'C') return ".flac";
+            if ((raw[0] == 'I' && raw[1] == 'D' && raw[2] == '3') || ((raw[0] & 0xff) == 0xff && (raw[1] & 0xe0) == 0xe0)) return ".mp3";
+            if (raw.length >= 8 && raw[4] == 'f' && raw[5] == 't' && raw[6] == 'y' && raw[7] == 'p') return ".m4a";
+        }
+        String hint = fallbackMimeOrUri == null ? "" : fallbackMimeOrUri.toLowerCase();
+        if (hint.contains("wav")) return ".wav";
+        if (hint.contains("ogg") || hint.contains("opus")) return ".ogg";
+        if (hint.contains("flac")) return ".flac";
+        if (hint.contains("mp4") || hint.contains("m4a") || hint.contains("aac")) return ".m4a";
+        if (hint.contains("webm") || hint.contains("weba")) return ".weba";
+        return ".mp3";
+    }
+
+    @SuppressWarnings("deprecation")
+    private synchronized void ensureSoundPool() {
+        if (uiSoundPool != null) return;
+        if (Build.VERSION.SDK_INT >= 21) {
+            uiSoundPool = new SoundPool.Builder()
+                    .setMaxStreams(6)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build())
+                    .build();
+        } else {
+            uiSoundPool = new SoundPool(6, AudioManager.STREAM_MUSIC, 0);
+        }
+    }
+
     private boolean playCustomUiAudioFile(float volume, String customPath, String customDataUri, String eventKey) {
         File cacheDir = new File(activity.getCacheDir(), "ui_sound_cache");
         if (!cacheDir.exists()) cacheDir.mkdirs();
@@ -1886,11 +2097,13 @@ public final class NotesBridge {
             if (customDataUri != null && customDataUri.startsWith("data:")) {
                 int comma = customDataUri.indexOf(',');
                 if (comma > 0) {
-                    String b64 = customDataUri.substring(comma + 1);
-                    byte[] raw = Base64.decode(b64, Base64.DEFAULT);
+                    String header = customDataUri.substring(0, comma);
+                    String b64 = customDataUri.substring(comma + 1).replaceAll("\\s+", "");
+                    byte[] raw = header.contains("base64") ? Base64.decode(b64, Base64.DEFAULT) : java.net.URLDecoder.decode(b64, "UTF-8").getBytes(StandardCharsets.UTF_8);
                     if (raw.length > 0) {
-                        String key = Integer.toHexString(b64.hashCode());
-                        target = new File(cacheDir, "snd_" + key + ".bin");
+                        String key = Integer.toHexString(b64.hashCode()) + "_" + raw.length;
+                        String ext = detectAudioExtFromBytes(raw, header);
+                        target = new File(cacheDir, "snd_" + key + ext);
                         if (!target.exists() || target.length() != raw.length) {
                             try (FileOutputStream fos = new FileOutputStream(target)) { fos.write(raw); }
                         }
@@ -1907,8 +2120,9 @@ public final class NotesBridge {
                         String safePath = safeAttachmentPath(customPath);
                         byte[] raw = WebAttachmentStorage.readPlainBytes(activity, safePath);
                         if (raw.length > 0) {
-                            String key = Integer.toHexString(safePath.hashCode());
-                            target = new File(cacheDir, "snd_" + key + ".bin");
+                            String key = Integer.toHexString(safePath.hashCode()) + "_" + raw.length;
+                            String ext = detectAudioExtFromBytes(raw, customPath);
+                            target = new File(cacheDir, "snd_" + key + ext);
                             if (!target.exists() || target.length() != raw.length) {
                                 try (FileOutputStream fos = new FileOutputStream(target)) { fos.write(raw); }
                             }
@@ -1917,6 +2131,21 @@ public final class NotesBridge {
                 }
             }
             if (contentAudioUri == null && (target == null || !target.exists() || target.length() == 0)) return false;
+
+            // Fast SoundPool path for already-loaded short UI SFX clips
+            if (target != null && target.length() <= 1024 * 1024) {
+                ensureSoundPool();
+                String abs = target.getAbsolutePath();
+                Integer existingId = soundPoolIds.get(abs);
+                if (existingId != null && existingId > 0) {
+                    int streamId = uiSoundPool.play(existingId, volume, volume, 1, 0, 1.0f);
+                    if (streamId != 0) return true;
+                } else {
+                    final int sid = uiSoundPool.load(abs, 1);
+                    if (sid > 0) soundPoolIds.put(abs, sid);
+                }
+            }
+
             releaseActiveUiAudio();
             final MediaPlayer mp = new MediaPlayer();
             if (Build.VERSION.SDK_INT >= 21) {
@@ -2058,19 +2287,58 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
+    public String adjustMediaVolume(final float deltaRatio) {
+        try {
+            AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return "{\"ok\":false}";
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int next = Math.max(0, Math.min(max, Math.round(cur + deltaRatio * max)));
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0);
+            int pct = Math.round((next * 100f) / max);
+            return new JSONObject().put("ok", true).put("percent", pct).put("current", next).put("max", max).toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public int getMediaVolumePercent() {
+        try {
+            AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return 50;
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            return Math.round((am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f) / max);
+        } catch (Exception e) {
+            return 50;
+        }
+    }
+
+    @JavascriptInterface
     public String openInAppVideoPlayer(final String sourceType, final String rawPath, final String mimeType, final String title) {
         try {
             final Intent it = new Intent(activity, NativeVideoPlayerActivity.class);
-            it.putExtra(NativeVideoPlayerActivity.EXTRA_MIME, blank(mimeType, "video/*"));
+            String resolvedMime = (mimeType == null || mimeType.trim().isEmpty() || mimeType.trim().endsWith("/*"))
+                    ? guessMimeFromName(blank(title, rawPath)) : mimeType.trim();
+            if ("application/octet-stream".equalsIgnoreCase(resolvedMime) || resolvedMime.endsWith("/*")) resolvedMime = "video/mp4";
+            it.putExtra(NativeVideoPlayerActivity.EXTRA_MIME, resolvedMime);
             it.putExtra(NativeVideoPlayerActivity.EXTRA_TITLE, blank(title, "Video"));
             if ("content".equals(sourceType) || (rawPath != null && rawPath.startsWith("content://"))) {
-                it.putExtra(NativeVideoPlayerActivity.EXTRA_URI, rawPath);
+                Uri u = Uri.parse(rawPath);
+                String local = tryResolveLocalFilePath(u);
+                if (local != null) {
+                    it.putExtra(NativeVideoPlayerActivity.EXTRA_PATH, local);
+                } else {
+                    it.setDataAndType(u, resolvedMime);
+                    it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    it.putExtra(NativeVideoPlayerActivity.EXTRA_URI, rawPath);
+                }
             } else if ("device".equals(sourceType)) {
                 File f = resolveReadableDeviceFile(rawPath);
                 if (f == null || !f.isFile()) throw new IllegalArgumentException("Video file not found.");
                 it.putExtra(NativeVideoPlayerActivity.EXTRA_PATH, f.getAbsolutePath());
             } else {
-                File seekable = resolveAttachmentToSeekableTemp(rawPath);
+                File seekable = resolveAttachmentToSeekableTemp(rawPath, extFromMimeStatic(resolvedMime, title));
                 if (seekable != null && seekable.isFile()) {
                     it.putExtra(NativeVideoPlayerActivity.EXTRA_PATH, seekable.getAbsolutePath());
                 } else {
@@ -2925,6 +3193,7 @@ public final class NotesBridge {
             String lower = blank(useName, srcFile.getName()).toLowerCase();
             char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
             JSONArray arr = new JSONArray();
+            boolean writableZip = false;
             if (lower.endsWith(".7z")) {
                 try (SevenZFile archive = (pw == null) ? new SevenZFile(srcFile) : new SevenZFile(srcFile, pw)) {
                     SevenZArchiveEntry e;
@@ -2934,7 +3203,12 @@ public final class NotesBridge {
                         if (rel.isEmpty()) continue;
                         String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
                         arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
-                                .put("size", Math.max(0L, e.getSize())).put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                                .put("size", Math.max(0L, e.getSize()))
+                                .put("compressedSize", -1L)
+                                .put("crc", e.getHasCrc() ? String.format("%08X", e.getCrcValue()) : "")
+                                .put("method", "7z")
+                                .put("modifiedAt", e.getHasLastModifiedDate() ? e.getLastModifiedDate().getTime() : 0L)
+                                .put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
                     }
                 }
             } else if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".tar")) {
@@ -2949,14 +3223,21 @@ public final class NotesBridge {
                         if (rel.isEmpty()) continue;
                         String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
                         arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
-                                .put("size", Math.max(0L, e.getSize())).put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                                .put("size", Math.max(0L, e.getSize()))
+                                .put("compressedSize", Math.max(0L, e.getSize()))
+                                .put("crc", "")
+                                .put("method", gz ? "TAR.GZ" : "TAR")
+                                .put("modifiedAt", e.getModTime() != null ? e.getModTime().getTime() : 0L)
+                                .put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
                     }
                 }
             } else if (lower.endsWith(".gz")) {
                 String stripped = useName.replaceAll("(?i)\\.gz$", "");
                 if (stripped.isEmpty()) stripped = "extracted.bin";
                 arr.put(new JSONObject().put("relPath", stripped).put("name", stripped)
-                        .put("size", srcFile.length()).put("isDir", false).put("mimeType", guessMimeFromName(stripped)));
+                        .put("size", srcFile.length()).put("compressedSize", srcFile.length())
+                        .put("crc", "").put("method", "GZIP").put("modifiedAt", srcFile.lastModified())
+                        .put("isDir", false).put("mimeType", guessMimeFromName(stripped)));
             } else {
                 boolean hasEncryptedEntry = false;
                 String firstEncRel = "";
@@ -2972,8 +3253,13 @@ public final class NotesBridge {
                             if (firstEncRel.isEmpty()) firstEncRel = ze.getName().replace('\\', '/').replaceAll("^/+", "");
                         }
                         String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                        String mStr = ze.getMethod() == ZipEntry.STORED ? "Store" : (ze.getMethod() == 99 ? "AES" : "Deflate");
                         arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
                                 .put("size", Math.max(0L, ze.getSize()))
+                                .put("compressedSize", Math.max(0L, ze.getCompressedSize()))
+                                .put("crc", ze.getCrc() >= 0 ? String.format("%08X", ze.getCrc()) : "")
+                                .put("method", mStr)
+                                .put("modifiedAt", ze.getTime() > 0 ? ze.getTime() : 0L)
                                 .put("encrypted", ze.getGeneralPurposeBit().usesEncryption())
                                 .put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
                     }
@@ -2987,14 +3273,228 @@ public final class NotesBridge {
                         ArchiveExporter.extractSingleZipEntry(srcFile, firstEncRel, pw);
                     }
                 }
+                writableZip = !hasEncryptedEntry && ("device".equals(sourceType) || "attachment".equals(sourceType));
             }
-            return new JSONObject().put("ok", true).put("archiveName", useName).put("count", arr.length()).put("entries", arr).toString();
+            return new JSONObject().put("ok", true).put("archiveName", useName)
+                    .put("archiveSize", srcFile.length()).put("writableZip", writableZip)
+                    .put("count", arr.length()).put("entries", arr).toString();
         } catch (Exception e) {
             String msg = e.getMessage() == null ? "Could not read archive." : e.getMessage();
             boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted")
                     || e.getClass().getSimpleName().contains("PasswordRequired");
             try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
             catch (Exception ignored) { return errorJson(e); }
+        } finally {
+            if (tmpRef != null) tmpRef.delete();
+        }
+    }
+
+    @JavascriptInterface
+    public String testArchiveIntegrity(final String sourceType, final String sourcePath, final String archiveName, final String password) {
+        File tmpRef = null;
+        try {
+            StringBuilder nmBuf = new StringBuilder();
+            File srcFile = resolveSourceArchiveToTemp(sourceType, sourcePath, nmBuf);
+            if (!"device".equals(sourceType)) tmpRef = srcFile;
+            String useName = blank(archiveName, nmBuf.toString());
+            char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
+            Map<String, byte[]> map = readArchiveMap(srcFile, useName, pw);
+            long totalBytes = 0L;
+            for (byte[] v : map.values()) totalBytes += (v == null ? 0L : v.length);
+            return new JSONObject().put("ok", true).put("verifiedCount", map.size()).put("totalBytes", totalBytes).toString();
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? "Integrity check failed." : e.getMessage();
+            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted");
+            try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
+            catch (Exception ignored) { return errorJson(e); }
+        } finally {
+            if (tmpRef != null) tmpRef.delete();
+        }
+    }
+
+    @JavascriptInterface
+    public String extractArchiveBatch(final String sourceType, final String sourcePath, final String archiveName,
+                                      final String relPathsJson, final String destMode, final String destDirPath, final String password) {
+        File tmpRef = null;
+        try {
+            StringBuilder nmBuf = new StringBuilder();
+            File srcFile = resolveSourceArchiveToTemp(sourceType, sourcePath, nmBuf);
+            if (!"device".equals(sourceType)) tmpRef = srcFile;
+            String useName = blank(archiveName, nmBuf.toString());
+            char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
+
+            JSONArray reqArr = new JSONArray(relPathsJson == null ? "[]" : relPathsJson);
+            java.util.List<String> wantPaths = new ArrayList<>();
+            java.util.List<String> wantPrefixes = new ArrayList<>();
+            for (int i = 0; i < reqArr.length(); i++) {
+                String p = normalizeArchiveRelPath(reqArr.optString(i, ""));
+                if (p.isEmpty()) continue;
+                wantPaths.add(p);
+                wantPrefixes.add(p + "/");
+            }
+
+            Map<String, byte[]> allMap = readArchiveMap(srcFile, useName, pw);
+            boolean toDevice = "device".equals(destMode);
+            File destRoot = toDevice ? safeDevicePath(destDirPath, true, true) : null;
+            if (toDevice && (destRoot == null || !destRoot.isDirectory())) throw new IllegalArgumentException("Target folder unavailable.");
+            String rootPrefix = toDevice ? (destRoot.getCanonicalPath() + File.separator) : "";
+
+            JSONArray extractedArr = new JSONArray();
+            int count = 0;
+            for (Map.Entry<String, byte[]> e : allMap.entrySet()) {
+                String rel = normalizeArchiveRelPath(e.getKey());
+                if (rel.isEmpty()) continue;
+                boolean hit = wantPaths.isEmpty() || wantPaths.contains(rel);
+                if (!hit) {
+                    for (String pfx : wantPrefixes) if (rel.startsWith(pfx)) { hit = true; break; }
+                }
+                if (!hit) continue;
+                byte[] data = e.getValue();
+                if (data == null) continue;
+                String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                if (baseName.isEmpty()) continue;
+                if (toDevice) {
+                    File outFile = new File(destRoot, rel).getCanonicalFile();
+                    if (!outFile.getPath().startsWith(rootPrefix)) continue;
+                    File parent = outFile.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) { fos.write(data); }
+                    extractedArr.put(new JSONObject().put("relPath", rel).put("name", baseName).put("path", outFile.getAbsolutePath()).put("size", data.length));
+                } else {
+                    String stored = WebAttachmentStorage.saveBytes(activity, data, "extracted-file");
+                    extractedArr.put(new JSONObject().put("relPath", rel).put("name", baseName)
+                            .put("path", stored).put("mimeType", guessMimeFromName(baseName)).put("size", data.length));
+                }
+                count++;
+            }
+            return new JSONObject().put("ok", true).put("count", count).put("entries", extractedArr).toString();
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? "Archive extraction failed." : e.getMessage();
+            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted");
+            try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
+            catch (Exception ignored) { return errorJson(e); }
+        } finally {
+            if (tmpRef != null) tmpRef.delete();
+        }
+    }
+
+    @JavascriptInterface
+    public String modifyZipArchiveEntries(final String sourceType, final String sourcePath, final String archiveName, final String opJson, final String password) {
+        File tmpRef = null;
+        try {
+            if (!"device".equals(sourceType) && !"attachment".equals(sourceType)) {
+                throw new IllegalArgumentException("Only device or workspace ZIP archives can be modified directly.");
+            }
+            StringBuilder nmBuf = new StringBuilder();
+            File srcFile = resolveSourceArchiveToTemp(sourceType, sourcePath, nmBuf);
+            if (!"device".equals(sourceType)) tmpRef = srcFile;
+            String useName = blank(archiveName, nmBuf.toString());
+            if (!useName.toLowerCase().endsWith(".zip") && !srcFile.getName().toLowerCase().endsWith(".zip")) {
+                throw new IllegalArgumentException("In-place editing supports .zip archives.");
+            }
+            char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
+            Map<String, byte[]> entries = readArchiveMap(srcFile, useName, pw);
+            Map<String, byte[]> nextMap = new LinkedHashMap<>();
+            for (Map.Entry<String, byte[]> en : entries.entrySet()) {
+                String nRel = normalizeArchiveRelPath(en.getKey());
+                if (!nRel.isEmpty() && en.getValue() != null) nextMap.put(nRel, en.getValue());
+            }
+
+            JSONObject op = new JSONObject(opJson == null ? "{}" : opJson);
+            String action = op.optString("action", "");
+            if ("delete".equals(action)) {
+                JSONArray delArr = op.optJSONArray("relPaths");
+                if (delArr != null) {
+                    for (int i = 0; i < delArr.length(); i++) {
+                        String tgt = normalizeArchiveRelPath(delArr.optString(i, ""));
+                        if (tgt.isEmpty()) continue;
+                        nextMap.remove(tgt);
+                        String pfx = tgt + "/";
+                        Iterator<String> it = nextMap.keySet().iterator();
+                        while (it.hasNext()) if (it.next().startsWith(pfx)) it.remove();
+                    }
+                }
+            } else if ("rename".equals(action)) {
+                String oldRel = normalizeArchiveRelPath(op.optString("oldRelPath", ""));
+                String newRel = normalizeArchiveRelPath(op.optString("newRelPath", ""));
+                if (oldRel.isEmpty() || newRel.isEmpty()) throw new IllegalArgumentException("Invalid entry path.");
+                if (nextMap.containsKey(oldRel)) {
+                    byte[] data = nextMap.remove(oldRel);
+                    nextMap.put(newRel, data);
+                } else {
+                    String oldPfx = oldRel + "/", newPfx = newRel + "/";
+                    Map<String, byte[]> moved = new LinkedHashMap<>();
+                    Iterator<Map.Entry<String, byte[]>> it = nextMap.entrySet().iterator();
+                    while (it.hasNext()) {
+                        Map.Entry<String, byte[]> en = it.next();
+                        if (en.getKey().startsWith(oldPfx)) {
+                            moved.put(newPfx + en.getKey().substring(oldPfx.length()), en.getValue());
+                            it.remove();
+                        }
+                    }
+                    nextMap.putAll(moved);
+                }
+            } else if ("add".equals(action)) {
+                String destDir = normalizeArchiveRelPath(op.optString("destDir", ""));
+                String pfx = destDir.isEmpty() ? "" : (destDir + "/");
+                JSONArray items = op.optJSONArray("items");
+                if (items != null) {
+                    for (int i = 0; i < items.length(); i++) {
+                        JSONObject it = items.optJSONObject(i);
+                        if (it == null) continue;
+                        String itemKind = it.optString("kind", "attachment");
+                        String nm = normalizeArchiveRelPath(it.optString("name", "file"));
+                        if (nm.isEmpty()) nm = "file";
+                        if ("text".equals(itemKind)) {
+                            nextMap.put(pfx + nm, it.optString("text", "").getBytes(StandardCharsets.UTF_8));
+                        } else if ("device".equals(itemKind)) {
+                            File df = resolveReadableDeviceFile(it.optString("path", ""));
+                            if (df != null && df.isFile()) {
+                                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                                try (FileInputStream fis = new FileInputStream(df)) {
+                                    byte[] b = new byte[16 * 1024]; int n;
+                                    while ((n = fis.read(b)) > 0) baos.write(b, 0, n);
+                                }
+                                nextMap.put(pfx + nm, baos.toByteArray());
+                            }
+                        } else {
+                            byte[] rawAtt = WebAttachmentStorage.readPlainBytes(activity, safeAttachmentPath(it.optString("path", "")));
+                            nextMap.put(pfx + nm, rawAtt);
+                        }
+                    }
+                }
+            } else {
+                throw new IllegalArgumentException("Unsupported archive operation.");
+            }
+
+            File outZip = File.createTempFile("usn-zip-edit-", ".zip", activity.getCacheDir());
+            try {
+                try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(outZip))) {
+                    for (Map.Entry<String, byte[]> en : nextMap.entrySet()) {
+                        ZipEntry ze = new ZipEntry(en.getKey());
+                        zos.putNextEntry(ze);
+                        zos.write(en.getValue());
+                        zos.closeEntry();
+                    }
+                }
+                if ("device".equals(sourceType)) {
+                    File origDev = safeDevicePath(sourcePath, true, true);
+                    copyRecDevice(outZip, origDev);
+                    return new JSONObject().put("ok", true).put("path", origDev.getAbsolutePath()).put("count", nextMap.size()).toString();
+                } else {
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    try (FileInputStream fis = new FileInputStream(outZip)) {
+                        byte[] b = new byte[16 * 1024]; int n;
+                        while ((n = fis.read(b)) > 0) baos.write(b, 0, n);
+                    }
+                    String newAttPath = WebAttachmentStorage.saveBytes(activity, baos.toByteArray(), "edited-zip");
+                    return new JSONObject().put("ok", true).put("path", newAttPath).put("count", nextMap.size()).toString();
+                }
+            } finally {
+                outZip.delete();
+            }
+        } catch (Exception e) {
+            return errorJson(e);
         } finally {
             if (tmpRef != null) tmpRef.delete();
         }
