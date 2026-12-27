@@ -9,17 +9,17 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.12`** *(Latest)*: `v3.0.12` (`versionCode 68`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.12)
-> * **Prior Versions**: `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.13`** *(Latest)*: `v3.0.13` (`versionCode 69`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.13)
+> * **Prior Versions**: `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Mini Theatre & MX Video Player**: Stream videos, audio, PDFs, HTML/web interactive widgets, folders & archives from Home or Notepad with non-blocking auto-hiding MX HUD (double-tap seek, speed, aspect fit/crop/stretch, lock & hardware `NativeVideoPlayerActivity`).
-* **Hybrid Archive Explorer & Reorder**: Stream central directories of large or AES/ZipCrypto/7z password-protected archives with breadcrumb folders, format filters & instant single-entry preview; crisp horizontal reorder across all sections.
-* **Studios, Live Backgrounds & Interactive Themes**: Schedule themes reliably, cleanly reset defaults on deletion, apply animated live wallpapers & interactive click behaviors, and distinguish 101+ UI sounds.
-* **Per-Note Locks & Offline Quick Capture**: In-Notepad per-note PIN/Password/Biometric locking, Keystore credentials, KitKat Calculator Disguise, Step-by-Step Notification Tile (`Reset` -> Draft, `"reset"` -> clear) & Home Widget.
+* **Mini Theatre & Gesture Video Player**: Stream videos, audio, PDFs, HTML/web interactive widgets, folders & archives with proportional translucent overlay HUD, swipe gestures (seek, brightness, volume, double-tap, 2.0x hold boost), Cinema Player fallback & clean Unset Content.
+* **Full-Screen Archive Explorer & Image Slideshow**: Browse archives full-screen with multi-select copy & paste across any workspace section or Files +, ZIP edit/rename/delete/test, CRC/ratio properties, and swipeable zoomable Image Slideshow.
+* **Auth Combinations & Per-Item Locks**: Lock Notes, Articles, Folders, Sections & Mini Theatre using Biometric, PIN, Password, or any multi-factor combination (`Bio+PIN`, `Bio+Pass`, `PIN+Pass`, `Bio+PIN+Pass`).
+* **Studios, Imported UI Sounds & Offline Capture**: Verified real audio playback for imported theme sound packages (`SoundPool` + `MediaPlayer`), scheduled live themes, Calculator Disguise, Step-by-Step Notification Tile & Home Widget.
 
 ---
 
@@ -28,18 +28,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.12` (`versionCode 68`) |
+| **Current Release** | `v3.0.13` (`versionCode 69`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
-| **Storage & Security** | Local IndexedDB, Scoped Storage & Keystore Biometric/PIN/Password Locks |
-| **Download APK** | [`Unique-Select-Notes-v3.0.12.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.12) |
+| **Storage & Security** | Local IndexedDB, Scoped Storage & Keystore Multi-Factor Biometric/PIN/Password Locks |
+| **Download APK** | [`Unique-Select-Notes-v3.0.13.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.13) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.12`)
+## Build From Source (`3.0.13`)
 
 ```bash
-git clone -b 3.0.12 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.13 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
