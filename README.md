@@ -2,25 +2,24 @@
 
 [![Release](https://img.shields.io/github/v/release/uniqueselect/Notes?color=38BDF8&style=flat-square)](https://github.com/uniqueselect/Notes/releases)
 [![Android](https://img.shields.io/badge/Android-4.4%E2%80%9317%20(API%2019%E2%80%9337)-3DDC84?style=flat-square)](https://developer.android.com)
-[![Offline](https://img.shields.io/badge/Privacy-100%25%20Offline-0F52BA?style=flat-square)](#specifications)
 [![License](https://img.shields.io/badge/License-Proprietary%20All%20Rights%20Reserved-red?style=flat-square)](#license)
 
-Offline-first Android **Notes & Files +** workspace by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) across Android **4.4–17 (API 19–37)** with zero network permissions.
+Offline-first Android **Notes & Files +** workspace by **[Unique Select](https://github.com/uniqueselect)** (`com.unique.select.notes`) for Android **4.4–17 (API 19–37)**.
 
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.10`** *(Latest)*: `v3.10` (`versionCode 66`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.10)
-> * **Prior Versions**: `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.12`** *(Latest)*: `v3.0.12` (`versionCode 68`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.12)
+> * **Prior Versions**: `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Mini Theatre Zero-Copy Reference Viewer**: Stream any size video/audio (`content://` or device paths via HTTP `206` range requests without internal storage import), view PDF/HTML/documents/images/archives/folders, live-search added/referred theatre files (`#mtStageSearchInp`), and pick across **Standard** & **Private** spaces.
-* **Top Panel Search Focus & Unified Category/Tag Management**: Fixes search collapse across Notes, Categories/Tags & Mini Theatre Fullscreen, renders all numbered Category/Tag pills (`1–45+`) without trailing truncation, and provides unified **Reorder / Manage** controls (`Top`, `▲`, `▼`, Rename, Delete, `+ Add`).
-* **Divider-Free Cross-Space Merge & Archive Viewing**: Combine Standard, Private & `Files +` items cleanly without dividers (anchored on `#1` selection, Keep/Delete policy & Task Queue), and open/view `.zip`/`.7z`/`.tar`/`.gz` archives directly on tap or from `#rightFloatOps` & action menus.
-* **Offline Security, Studios & Quick Capture**: Local IndexedDB + scoped device storage, Keystore biometric/PIN/password locks, KitKat Calculator Disguise, 97-element Theme/Sounds/Combined Studios, Notification Tile & Home Widget.
+* **Mini Theatre & MX Video Player**: Stream videos, audio, PDFs, HTML/web interactive widgets, folders & archives from Home or Notepad with non-blocking auto-hiding MX HUD (double-tap seek, speed, aspect fit/crop/stretch, lock & hardware `NativeVideoPlayerActivity`).
+* **Hybrid Archive Explorer & Reorder**: Stream central directories of large or AES/ZipCrypto/7z password-protected archives with breadcrumb folders, format filters & instant single-entry preview; crisp horizontal reorder across all sections.
+* **Studios, Live Backgrounds & Interactive Themes**: Schedule themes reliably, cleanly reset defaults on deletion, apply animated live wallpapers & interactive click behaviors, and distinguish 101+ UI sounds.
+* **Per-Note Locks & Offline Quick Capture**: In-Notepad per-note PIN/Password/Biometric locking, Keystore credentials, KitKat Calculator Disguise, Step-by-Step Notification Tile (`Reset` -> Draft, `"reset"` -> clear) & Home Widget.
 
 ---
 
@@ -29,18 +28,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.10` (`versionCode 66`) |
+| **Current Release** | `v3.0.12` (`versionCode 68`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
-| **Storage & Security** | Local IndexedDB + App-Private & Scoped Device Storage + Keystore Credentials |
-| **Download APK** | [`Unique-Select-Notes-v3.10.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.10) |
+| **Storage & Security** | Local IndexedDB, Scoped Storage & Keystore Biometric/PIN/Password Locks |
+| **Download APK** | [`Unique-Select-Notes-v3.0.12.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.12) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.10`)
+## Build From Source (`3.0.12`)
 
 ```bash
-git clone -b 3.10 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.12 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
