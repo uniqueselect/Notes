@@ -86,6 +86,11 @@ public class MainActivity extends Activity {
     private View customVideoView;
     private WebChromeClient.CustomViewCallback customVideoCallback;
     private FrameLayout rootContainer;
+    private NativeTheatreMediaView nativeTheatreView;
+
+    NativeTheatreMediaView getNativeTheatreView() {
+        return nativeTheatreView;
+    }
 
     static void notifyLiveUpdate(String script) {
         MainActivity act = liveRef.get();
@@ -212,6 +217,40 @@ public class MainActivity extends Activity {
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+        nativeTheatreView = new NativeTheatreMediaView(this, new NativeTheatreMediaView.Callback() {
+            @Override public void onAction(String action, JSONObject payload) {
+                try {
+                    JSONObject msg = payload != null ? new JSONObject(payload.toString()) : new JSONObject();
+                    msg.put("type", "action").put("action", action);
+                    evalJs("window.onNativeMtEvent&&window.onNativeMtEvent(" + JSONObject.quote(msg.toString()) + ")");
+                } catch (Exception ignored) { }
+            }
+            @Override public void onProgress(String mediaKey, long posMs, long durMs, boolean playing) {
+                try {
+                    JSONObject msg = new JSONObject()
+                            .put("type", "progress")
+                            .put("mediaKey", mediaKey)
+                            .put("positionMs", posMs)
+                            .put("durationMs", durMs)
+                            .put("playing", playing);
+                    evalJs("window.onNativeMtEvent&&window.onNativeMtEvent(" + JSONObject.quote(msg.toString()) + ")");
+                } catch (Exception ignored) { }
+            }
+            @Override public void onTracksReady(JSONObject info) {
+                try {
+                    JSONObject msg = new JSONObject(info.toString());
+                    msg.put("type", "tracks");
+                    evalJs("window.onNativeMtEvent&&window.onNativeMtEvent(" + JSONObject.quote(msg.toString()) + ")");
+                } catch (Exception ignored) { }
+            }
+            @Override public void onError(String message) {
+                try {
+                    JSONObject msg = new JSONObject().put("type", "error").put("error", message == null ? "Playback error" : message);
+                    evalJs("window.onNativeMtEvent&&window.onNativeMtEvent(" + JSONObject.quote(msg.toString()) + ")");
+                } catch (Exception ignored) { }
+            }
+        });
+        root.addView(nativeTheatreView, new FrameLayout.LayoutParams(1, 1));
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
                 @Override
@@ -418,11 +457,12 @@ public class MainActivity extends Activity {
         pickerKind = kind == null ? "image" : kind;
         boolean isMtRef = pickerKind.startsWith("mt-");
         boolean isGif = "bg-gif".equals(pickerKind);
-        boolean isImage = "image".equals(pickerKind) || "mt-image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind) || "custom-app-icon".equals(pickerKind) || "trackball-img".equals(pickerKind) || "cursor-img".equals(pickerKind);
+        boolean isImage = "image".equals(pickerKind) || "mt-image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind) || "custom-app-icon".equals(pickerKind) || "trackball-img".equals(pickerKind) || "cursor-img".equals(pickerKind) || "watermark-logo".equals(pickerKind);
         boolean isVideo = "video".equals(pickerKind) || "mt-video".equals(pickerKind) || "bg-video".equals(pickerKind);
         boolean isAudio = "audio".equals(pickerKind) || "mt-audio".equals(pickerKind) || "bg-audio".equals(pickerKind) || "theme-audio".equals(pickerKind);
+        boolean isSubtitle = "subtitle".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType(isGif ? "image/gif" : (isImage ? "image/*" : (isVideo ? "video/*" : (isAudio ? "audio/*" : "*/*"))));
+        picker.setType(isGif ? "image/gif" : (isSubtitle ? "*/*" : (isImage ? "image/*" : (isVideo ? "video/*" : (isAudio ? "audio/*" : "*/*")))));
         if (!isMtRef && ("folder-file".equals(pickerKind) || "standalone-file".equals(pickerKind) || "file".equals(pickerKind) || "video".equals(pickerKind))) {
             picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         }
@@ -474,6 +514,10 @@ public class MainActivity extends Activity {
 
     void chooseBackup(String password) {
         pickerKind = "backup";
+        if (nativeTheatreView != null) {
+            nativeTheatreView.destroyCompletely();
+            nativeTheatreView = null;
+        }
         clearBackupPassword();
         backupPassword = password == null || password.isEmpty() ? null : password.toCharArray();
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -742,7 +786,11 @@ public class MainActivity extends Activity {
         }
         if (requestCode != REQUEST_ATTACHMENT && requestCode != REQUEST_BACKUP) return;
         if (resultCode != RESULT_OK || data == null) {
-            clearBackupPassword();
+            if (nativeTheatreView != null) {
+            nativeTheatreView.destroyCompletely();
+            nativeTheatreView = null;
+        }
+        clearBackupPassword();
             return;
         }
 
@@ -757,7 +805,11 @@ public class MainActivity extends Activity {
             uris.add(data.getData());
         }
         if (uris.isEmpty()) {
-            clearBackupPassword();
+            if (nativeTheatreView != null) {
+            nativeTheatreView.destroyCompletely();
+            nativeTheatreView = null;
+        }
+        clearBackupPassword();
             return;
         }
 
@@ -1307,6 +1359,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (nativeTheatreView != null) {
+            nativeTheatreView.destroyCompletely();
+            nativeTheatreView = null;
+        }
         clearBackupPassword();
         if (liveRef.get() == this) liveRef = new WeakReference<>(null);
         if (webView != null) {

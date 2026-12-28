@@ -29,7 +29,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.13</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.14</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -313,7 +313,9 @@
               <span class="mt-title" id="mtTitleLbl">Mini Theatre</span>
             </div>
             <div class="mt-bar-btns">
-              <button type="button" class="mt-pill-btn" id="mtSetBtn">Set Content</button>
+              <button type="button" class="mt-pill-btn" id="mtSetBtn">Set</button>
+              <button type="button" class="mt-icon-btn" id="mtPinBtn" title="Pin playback to this Note" aria-label="Pin Media">Pin</button>
+              <button type="button" class="mt-icon-btn" id="mtFloatBtn" title="Floating Mini Theatre" aria-label="Float">Float</button>
               <button type="button" class="mt-icon-btn" id="mtLockBtn" title="Mini Theatre Lock (Biometric / PIN / Password)" aria-label="Mini Theatre Lock">&#128274;</button>
               <button type="button" class="mt-icon-btn" id="mtMinBtn" title="Minimize" aria-label="Minimize">&minus;</button>
               <button type="button" class="mt-icon-btn" id="mtFsBtn" title="Fullscreen" aria-label="Fullscreen">&#9974;</button>
@@ -338,6 +340,8 @@
 
       <!-- Floating Selection Bubble (Auto-positioned clear of Keyboard Toolbar & Android Cut/Copy Popup) -->
       <div class="text-float-bar hidden" id="textFloatBar">
+        <button id="floatSelectAllBtn" type="button" title="Select All">All</button>
+        <button id="floatCopyBtn" type="button" title="Copy Selection">Copy</button>
         <button data-float-cmd="bold" type="button" title="Bold"><b>B</b></button>
         <button data-float-cmd="italic" type="button" title="Italic"><i>I</i></button>
         <button data-float-cmd="underline" type="button" title="Underline"><u>U</u></button>
@@ -521,6 +525,9 @@
     <svg id="desktopCursorSvg" viewBox="0 0 24 24"><path d="M4 2l16 10.5-7 1.5 3.6 7-2.4 1.2-3.6-7L5 20.5z" stroke="#041527" stroke-width="1.6" stroke-linejoin="round"/></svg>
     <img id="desktopCursorImg" class="hidden" alt="">
   </div>
+
+  <!-- Floating Mini Theatre Host (Persists above whole app & movable anywhere) -->
+  <div class="mt-floating-host hidden" id="mtFloatingHost"></div>
 
   <!-- General Dialog Modal -->
   <div class="scrim hidden" id="dialogScrim">

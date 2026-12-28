@@ -6,7 +6,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -189,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.13")
+                    .put("versionName", "3.0.14")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1266,9 +1273,9 @@ public final class NotesBridge {
     }
 
     JSONObject savePickedAttachment(String kind, Uri uri) throws Exception {
-        if ("image".equals(kind) || "cover".equals(kind) || "feature".equals(kind) || "shortcut-icon".equals(kind) || "custom-app-icon".equals(kind) || "bulk-cover".equals(kind) || "bg-image".equals(kind)) {
+        if ("image".equals(kind) || "cover".equals(kind) || "feature".equals(kind) || "shortcut-icon".equals(kind) || "custom-app-icon".equals(kind) || "bulk-cover".equals(kind) || "bg-image".equals(kind) || "watermark-logo".equals(kind)) {
             WebAttachmentStorage.StoredFile stored = WebAttachmentStorage.saveNormalizedImage(
-                    activity, uri, "cover".equals(kind) ? "folder-cover" : ("feature".equals(kind) ? "note-feature" : "note-image"));
+                    activity, uri, "cover".equals(kind) ? "folder-cover" : ("feature".equals(kind) ? "note-feature" : ("watermark-logo".equals(kind) ? "watermark-logo" : "note-image")));
             return new JSONObject().put("ok", true).put("kind", kind)
                     .put("path", stored.path).put("name", stored.name).put("mimeType", stored.mimeType);
         }
@@ -3579,6 +3586,228 @@ public final class NotesBridge {
             catch (Exception ignored) { return errorJson(e); }
         } finally {
             if (tmpRef != null) tmpRef.delete();
+        }
+    }
+
+    @JavascriptInterface
+    public void mtNativeLoad(final String json) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    NativeTheatreMediaView v = activity.getNativeTheatreView();
+                    if (v == null) return;
+                    JSONObject obj = new JSONObject(json == null ? "{}" : json);
+                    v.loadMedia(
+                            obj.optString("mediaKey", ""),
+                            obj.optString("source", ""),
+                            obj.optString("mimeType", ""),
+                            obj.optString("title", "Media"),
+                            obj.optBoolean("isAudio", false),
+                            obj.optLong("resumeMs", 0L),
+                            obj.optString("decoder", "HW"),
+                            obj.optBoolean("swAudio", false),
+                            obj.optBoolean("pinned", false),
+                            obj.optBoolean("floating", false),
+                            (float) obj.optDouble("speed", 1.0)
+                    );
+                } catch (Exception ignored) { }
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void mtNativeBounds(final double leftCss, final double topCss, final double widthCss, final double heightCss,
+                               final double cssViewportW, final boolean visibleNow, final boolean suppressed) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                NativeTheatreMediaView v = activity.getNativeTheatreView();
+                if (v == null) return;
+                v.setSuppressedByOverlay(suppressed);
+                if (!visibleNow || widthCss <= 2 || heightCss <= 2) {
+                    v.setBounds(0, 0, 0, 0, false);
+                    return;
+                }
+                android.view.View parent = (android.view.View) v.getParent();
+                float density = activity.getResources().getDisplayMetrics().density;
+                double scale = (parent != null && parent.getWidth() > 0 && cssViewportW > 10)
+                        ? ((double) parent.getWidth() / cssViewportW)
+                        : density;
+                int l = (int) Math.round(leftCss * scale);
+                int t = (int) Math.round(topCss * scale);
+                int w = (int) Math.round(widthCss * scale);
+                int h = (int) Math.round(heightCss * scale);
+                v.setBounds(l, t, w, h, true);
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void mtNativeCommand(final String cmd, final String payloadJson) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    NativeTheatreMediaView v = activity.getNativeTheatreView();
+                    if (v == null) return;
+                    JSONObject obj = (payloadJson == null || payloadJson.isEmpty()) ? new JSONObject() : new JSONObject(payloadJson);
+                    if ("stop".equals(cmd)) { v.releasePlayer(); v.setBounds(0, 0, 0, 0, false); }
+                    else if ("toggle".equals(cmd)) v.togglePlayPause();
+                    else if ("seek".equals(cmd)) v.seekTo(obj.optLong("posMs", 0L));
+                    else if ("decoder".equals(cmd)) v.setDecoderMode(obj.optString("mode", "HW"), obj.optBoolean("force", false));
+                    else if ("sw-audio".equals(cmd)) v.setSwAudio(obj.optBoolean("enabled", false));
+                    else if ("audio-track".equals(cmd)) v.selectAudioTrack(obj.optInt("index", -1));
+                    else if ("sub-track".equals(cmd)) v.selectInternalSubTrack(obj.optInt("index", -1));
+                    else if ("sub-sync".equals(cmd)) v.setSubtitleSyncMs(obj.optLong("syncMs", 0L));
+                    else if ("speed".equals(cmd)) v.setSpeed((float) obj.optDouble("speed", 1.0));
+                    else if ("pin".equals(cmd)) v.setPinned(obj.optBoolean("pinned", false));
+                    else if ("float".equals(cmd)) v.setFloating(obj.optBoolean("floating", false));
+                    else if ("suppressed".equals(cmd)) v.setSuppressedByOverlay(obj.optBoolean("suppressed", false));
+                    else if ("sub-load".equals(cmd)) {
+                        String rawTxt = obj.optString("text", "");
+                        final String subPath = obj.optString("path", "");
+                        final long syncMs = obj.optLong("syncMs", 0L);
+                        if (!rawTxt.isEmpty()) {
+                            v.loadExternalSubtitles(rawTxt, syncMs);
+                        } else if (!subPath.isEmpty()) {
+                            activity.fileExecutor.execute(new Runnable() {
+                                @Override public void run() {
+                                    try (InputStream in = subPath.startsWith("content://")
+                                            ? activity.getContentResolver().openInputStream(Uri.parse(subPath))
+                                            : WebAttachmentStorage.openPlainStream(activity, subPath)) {
+                                        final String txt = in == null ? "" : readUtf8(in, 2 * 1024 * 1024);
+                                        activity.runOnUiThread(new Runnable() {
+                                            @Override public void run() {
+                                                NativeTheatreMediaView nv = activity.getNativeTheatreView();
+                                                if (nv != null) nv.loadExternalSubtitles(txt, syncMs);
+                                            }
+                                        });
+                                    } catch (Exception ignored) { }
+                                }
+                            });
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+        });
+    }
+
+    private Bitmap decodeAttachmentBitmap(String path) throws Exception {
+        if (path == null || path.trim().isEmpty()) throw new IllegalArgumentException("Image path missing.");
+        byte[] raw;
+        try (InputStream in = path.startsWith("content://")
+                ? activity.getContentResolver().openInputStream(Uri.parse(path))
+                : WebAttachmentStorage.openPlainStream(activity, safeAttachmentPathOrDevice(path))) {
+            if (in == null) throw new IllegalStateException("Cannot open image stream.");
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            copy(in, baos, 48 * 1024 * 1024);
+            raw = baos.toByteArray();
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        opts.inMutable = true;
+        Bitmap bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
+        if (bmp == null) throw new IllegalArgumentException("Unsupported image format.");
+        if (!bmp.isMutable()) {
+            Bitmap copyBmp = bmp.copy(Bitmap.Config.ARGB_8888, true);
+            bmp.recycle();
+            bmp = copyBmp;
+        }
+        return bmp;
+    }
+
+    private String safeAttachmentPathOrDevice(String path) throws Exception {
+        File dev = resolveReadableDeviceFile(path);
+        if (dev != null && dev.exists()) return dev.getAbsolutePath();
+        return safeAttachmentPath(path);
+    }
+
+    private JSONObject saveBitmapAsAttachment(Bitmap bmp, String prefix, boolean preferPng) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        boolean png = preferPng || bmp.hasAlpha();
+        bmp.compress(png ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, png ? 100 : 92, baos);
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        String mime = png ? "image/png" : "image/jpeg";
+        String stored = WebAttachmentStorage.saveBytes(activity, baos.toByteArray(), prefix);
+        return new JSONObject().put("ok", true).put("path", stored).put("mimeType", mime).put("width", w).put("height", h);
+    }
+
+    @JavascriptInterface
+    public String applyImageWatermark(final String imagePath, final String watermarkPath, final String optsJson) {
+        Bitmap base = null, logo = null;
+        try {
+            JSONObject opts = (optsJson == null || optsJson.isEmpty()) ? new JSONObject() : new JSONObject(optsJson);
+            base = decodeAttachmentBitmap(imagePath);
+            logo = decodeAttachmentBitmap(watermarkPath);
+            int opacityPct = Math.max(5, Math.min(100, opts.optInt("opacity", 75)));
+            int sizePct = Math.max(6, Math.min(85, opts.optInt("sizePct", 22)));
+            String pos = opts.optString("position", "br");
+            int bw = base.getWidth(), bh = base.getHeight();
+            int baseDim = Math.min(bw, bh);
+            int targetW = Math.max(16, Math.round((baseDim * sizePct) / 100f));
+            float logoRatio = (float) logo.getHeight() / Math.max(1f, (float) logo.getWidth());
+            int targetH = Math.max(12, Math.round(targetW * logoRatio));
+            int pad = Math.max(10, Math.round(baseDim * 0.03f));
+
+            Canvas canvas = new Canvas(base);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            paint.setAlpha(Math.round((opacityPct * 255f) / 100f));
+            Rect srcR = new Rect(0, 0, logo.getWidth(), logo.getHeight());
+            if ("tile".equals(pos)) {
+                int stepX = Math.max(targetW + pad * 2, bw / 3);
+                int stepY = Math.max(targetH + pad * 2, bh / 3);
+                for (int y = pad; y < bh; y += stepY) {
+                    for (int x = pad; x < bw; x += stepX) {
+                        canvas.drawBitmap(logo, srcR, new RectF(x, y, x + targetW, y + targetH), paint);
+                    }
+                }
+            } else {
+                float x, y;
+                if ("tl".equals(pos)) { x = pad; y = pad; }
+                else if ("tr".equals(pos)) { x = bw - targetW - pad; y = pad; }
+                else if ("bl".equals(pos)) { x = pad; y = bh - targetH - pad; }
+                else if ("center".equals(pos)) { x = (bw - targetW) * 0.5f; y = (bh - targetH) * 0.5f; }
+                else { x = bw - targetW - pad; y = bh - targetH - pad; }
+                canvas.drawBitmap(logo, srcR, new RectF(x, y, x + targetW, y + targetH), paint);
+            }
+            return saveBitmapAsAttachment(base, "note-wm", base.hasAlpha()).toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        } finally {
+            if (base != null && !base.isRecycled()) base.recycle();
+            if (logo != null && !logo.isRecycled()) logo.recycle();
+        }
+    }
+
+    @JavascriptInterface
+    public String cropAttachmentImage(final String imagePath, final String optsJson) {
+        Bitmap src = null, rotated = null, cropped = null;
+        try {
+            JSONObject opts = (optsJson == null || optsJson.isEmpty()) ? new JSONObject() : new JSONObject(optsJson);
+            src = decodeAttachmentBitmap(imagePath);
+            int rot = ((opts.optInt("rotateDeg", 0) % 360) + 360) % 360;
+            Bitmap work = src;
+            if (rot != 0) {
+                Matrix m = new Matrix();
+                m.postRotate(rot);
+                rotated = Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+                work = rotated;
+            }
+            int ww = work.getWidth(), wh = work.getHeight();
+            double nx = Math.max(0.0, Math.min(0.95, opts.optDouble("x", 0.0)));
+            double ny = Math.max(0.0, Math.min(0.95, opts.optDouble("y", 0.0)));
+            double nw = Math.max(0.05, Math.min(1.0 - nx, opts.optDouble("w", 1.0)));
+            double nh = Math.max(0.05, Math.min(1.0 - ny, opts.optDouble("h", 1.0)));
+            int cx = Math.max(0, Math.min(ww - 2, (int) Math.round(nx * ww)));
+            int cy = Math.max(0, Math.min(wh - 2, (int) Math.round(ny * wh)));
+            int cw = Math.max(2, Math.min(ww - cx, (int) Math.round(nw * ww)));
+            int ch = Math.max(2, Math.min(wh - cy, (int) Math.round(nh * wh)));
+            cropped = Bitmap.createBitmap(work, cx, cy, cw, ch);
+            return saveBitmapAsAttachment(cropped, "note-crop", cropped.hasAlpha()).toString();
+        } catch (Exception e) {
+            return errorJson(e);
+        } finally {
+            if (cropped != null && !cropped.isRecycled()) cropped.recycle();
+            if (rotated != null && !rotated.isRecycled()) rotated.recycle();
+            if (src != null && !src.isRecycled()) src.recycle();
         }
     }
 
