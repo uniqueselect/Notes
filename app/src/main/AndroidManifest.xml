@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.unique.select.notes"
-    android:versionCode="70"
-    android:versionName="3.0.14">
+    android:versionCode="71"
+    android:versionName="3.0.15">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="37" />
 
@@ -40,7 +40,7 @@
         android:icon="@mipmap/ic_notes_launcher"
         android:roundIcon="@mipmap/ic_notes_launcher_round"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="false"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Notes">
         <provider
             android:name=".NativeFileProvider"

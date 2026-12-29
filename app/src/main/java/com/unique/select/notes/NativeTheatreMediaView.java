@@ -130,6 +130,9 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private boolean userSeeking = false;
     private boolean isBufferingOrPreparing = false;
     private boolean didFallbackResolve = false;
+    private boolean awaitingSurfaceStart = false;
+    private ResolvedMedia pendingResolvedMedia = null;
+    private int loadGeneration = 0;
 
     // Engines: HW uses MediaPlayer; HW+ / SW / swAudio uses ExtractorCodecEngine
     private MediaPlayer hwPlayer;
@@ -603,12 +606,27 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         lp.gravity = Gravity.TOP | Gravity.START;
         if (changed) setLayoutParams(lp);
         if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+        if (!audioOnly && renderSurface == null && textureView != null && textureView.isAvailable()) {
+            SurfaceTexture st = textureView.getSurfaceTexture();
+            if (st != null) renderSurface = new Surface(st);
+        }
+        if (changed) {
+            post(new Runnable() {
+                @Override public void run() {
+                    applySurfaceAspect();
+                    maybeLaunchAwaitingSurface();
+                }
+            });
+        }
     }
 
     public void loadMedia(final String mediaKey, final String sourcePath, final String mimeType,
                           final String title, final boolean isAudio, final long resumeMs,
                           final String mode, final boolean swAud, final boolean isPinned,
                           final boolean isFloating, final float speedVal) {
+        loadGeneration++;
+        pendingResolvedMedia = null;
+        awaitingSurfaceStart = false;
         releasePlayer();
         currentKey = mediaKey == null ? "" : mediaKey;
         currentSource = sourcePath == null ? "" : sourcePath;
@@ -646,18 +664,32 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
 
     private void startPlaybackAsync() {
         isBufferingOrPreparing = true;
+        final int gen = loadGeneration;
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
                     final ResolvedMedia rm = resolvePlayableSource(currentSource, currentMime, currentTitle);
                     mainHandler.post(new Runnable() {
                         @Override public void run() {
-                            startResolvedEngine(rm);
+                            if (gen != loadGeneration) return;
+                            if (!audioOnly && (renderSurface == null || !renderSurface.isValid() || getWidth() <= 4 || getHeight() <= 4)) {
+                                if (renderSurface == null && textureView != null && textureView.isAvailable()) {
+                                    SurfaceTexture st = textureView.getSurfaceTexture();
+                                    if (st != null) renderSurface = new Surface(st);
+                                }
+                            }
+                            if (!audioOnly && (renderSurface == null || !renderSurface.isValid() || getWidth() <= 4 || getHeight() <= 4)) {
+                                pendingResolvedMedia = rm;
+                                awaitingSurfaceStart = true;
+                            } else {
+                                startResolvedEngine(rm);
+                            }
                         }
                     });
                 } catch (final Exception err) {
                     mainHandler.post(new Runnable() {
                         @Override public void run() {
+                            if (gen != loadGeneration) return;
                             isBufferingOrPreparing = false;
                             if (callback != null) callback.onError("Unable to open media: " + (err.getMessage() == null ? "unsupported source" : err.getMessage()));
                         }
@@ -667,14 +699,30 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         }).start();
     }
 
+    private void maybeLaunchAwaitingSurface() {
+        if (!awaitingSurfaceStart || pendingResolvedMedia == null) return;
+        if (audioOnly || (renderSurface != null && renderSurface.isValid() && getWidth() > 4 && getHeight() > 4)) {
+            ResolvedMedia rm = pendingResolvedMedia;
+            pendingResolvedMedia = null;
+            awaitingSurfaceStart = false;
+            startResolvedEngine(rm);
+        }
+    }
+
     private static final class ResolvedMedia {
         String localPath;
         Uri contentUri;
+        String remoteUrl;
     }
 
     private ResolvedMedia resolvePlayableSource(String raw, String mime, String title) throws Exception {
         ResolvedMedia rm = new ResolvedMedia();
         if (TextUtils.isEmpty(raw)) throw new IllegalArgumentException("Empty media source");
+        String low = raw.trim().toLowerCase(Locale.ROOT);
+        if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("rtsp://")) {
+            rm.remoteUrl = raw.trim();
+            return rm;
+        }
         if (raw.startsWith("content://")) {
             // Codec engines (HW+/SW) require seekable FileDescriptor or cached file if stream isn't file-backed
             if (!"HW".equals(decoderMode) || swAudio || didFallbackResolve) {
@@ -715,6 +763,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     private void startResolvedEngine(ResolvedMedia rm) {
+        if (rm.remoteUrl != null) {
+            startHwMediaPlayer(rm);
+            return;
+        }
         if ("HW+".equals(decoderMode) || "SW".equals(decoderMode) || swAudio) {
             startExtractorEngine(rm, "SW".equals(decoderMode));
         } else {
@@ -738,7 +790,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             if (!audioOnly && renderSurface != null && renderSurface.isValid()) {
                 mp.setSurface(renderSurface);
             }
-            if (rm.localPath != null) mp.setDataSource(rm.localPath);
+            if (rm.remoteUrl != null) mp.setDataSource(activity, Uri.parse(rm.remoteUrl));
+            else if (rm.localPath != null) mp.setDataSource(rm.localPath);
             else if (rm.contentUri != null) mp.setDataSource(activity, rm.contentUri);
             mp.setLooping(looping);
 
@@ -1135,22 +1188,36 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private void applySurfaceAspect() {
         if (textureView == null || audioOnly) return;
         int vw = getWidth(), vh = getHeight();
-        if (vw <= 0 || vh <= 0 || videoW <= 0 || videoH <= 0) return;
-        float sx = 1f, sy = 1f;
-        if (aspectMode != 2) {
-            float vRatio = (float) videoW / (float) videoH;
-            float sRatio = (float) vw / (float) vh;
-            if (aspectMode == 0) { // Fit
-                if (vRatio > sRatio) sy = sRatio / vRatio;
-                else sx = vRatio / sRatio;
-            } else { // Crop
-                if (vRatio > sRatio) sx = vRatio / sRatio;
-                else sy = sRatio / vRatio;
+        if (vw <= 4 || vh <= 4) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) textureView.getLayoutParams();
+        if (lp == null) lp = new FrameLayout.LayoutParams(vw, vh, Gravity.CENTER);
+        if (videoW <= 0 || videoH <= 0 || aspectMode == 2) {
+            if (lp.width != vw || lp.height != vh) {
+                lp.width = vw;
+                lp.height = vh;
+                lp.gravity = Gravity.CENTER;
+                textureView.setLayoutParams(lp);
             }
+            textureView.setTransform(new Matrix());
+            return;
         }
-        Matrix m = new Matrix();
-        m.setScale(sx, sy, vw * 0.5f, vh * 0.5f);
-        textureView.setTransform(m);
+        float vRatio = (float) videoW / (float) videoH;
+        float sRatio = (float) vw / (float) vh;
+        int targetW, targetH;
+        if (aspectMode == 0) { // Fit
+            if (vRatio > sRatio) { targetW = vw; targetH = Math.max(2, Math.round(vw / vRatio)); }
+            else { targetH = vh; targetW = Math.max(2, Math.round(vh * vRatio)); }
+        } else { // Crop
+            if (vRatio < sRatio) { targetW = vw; targetH = Math.max(2, Math.round(vw / vRatio)); }
+            else { targetH = vh; targetW = Math.max(2, Math.round(vh * vRatio)); }
+        }
+        if (lp.width != targetW || lp.height != targetH) {
+            lp.width = targetW;
+            lp.height = targetH;
+            lp.gravity = Gravity.CENTER;
+            textureView.setLayoutParams(lp);
+        }
+        textureView.setTransform(new Matrix());
     }
 
     public void releasePlayer() {
@@ -1190,10 +1257,12 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             codecEngine.attachSurface(renderSurface);
         }
         applySurfaceAspect();
+        maybeLaunchAwaitingSurface();
     }
 
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
         applySurfaceAspect();
+        maybeLaunchAwaitingSurface();
     }
 
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
@@ -1309,7 +1378,16 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             this.preferredAudioIdx = audTrackIdx;
         }
 
-        void attachSurface(Surface s) { this.outSurface = s; }
+        void attachSurface(Surface s) {
+            this.outSurface = s;
+            if (!stopFlag && !audioOnly && videoTrackIdx >= 0 && videoThread == null && s != null && s.isValid()) {
+                final long startAt = getCurrentPositionMs();
+                videoThread = new Thread(new Runnable() {
+                    @Override public void run() { runVideoLoop(startAt); }
+                }, "mt-codec-video");
+                videoThread.start();
+            }
+        }
 
         void start(final long startMs, float spd, boolean lp, boolean swAud) {
             this.basePosMs = startMs;

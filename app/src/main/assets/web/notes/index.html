@@ -29,7 +29,7 @@
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><img id="brandCustomIconImg" class="brand-custom-img hidden" alt=""></div>
         <div>
-          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.14</b></div>
+          <div class="brand-name"><span id="brandTitleText">NOTES</span> <b id="appVersionBadge">3.0.15</b></div>
           <div class="brand-sub" id="spaceSubtitle">Standard Space · On Device</div>
         </div>
       </div>
@@ -340,15 +340,15 @@
 
       <!-- Floating Selection Bubble (Auto-positioned clear of Keyboard Toolbar & Android Cut/Copy Popup) -->
       <div class="text-float-bar hidden" id="textFloatBar">
-        <button id="floatSelectAllBtn" type="button" title="Select All">All</button>
-        <button id="floatCopyBtn" type="button" title="Copy Selection">Copy</button>
+        <button id="floatLinkBtn" type="button" title="Hyperlink">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
+        </button>
         <button data-float-cmd="bold" type="button" title="Bold"><b>B</b></button>
         <button data-float-cmd="italic" type="button" title="Italic"><i>I</i></button>
         <button data-float-cmd="underline" type="button" title="Underline"><u>U</u></button>
         <button data-float-cmd="h2" type="button" title="Heading">H</button>
-        <button id="floatLinkBtn" type="button" title="Hyperlink">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
-        </button>
+        <button id="floatSelectAllBtn" type="button" title="Select All">All</button>
+        <button id="floatCopyBtn" type="button" title="Copy Selection">Copy</button>
       </div>
 
       <!-- Borderless Minimal Slideable Media & Format Icons Bar -->
@@ -404,7 +404,7 @@
               </button>
               <button class="act5-btn" id="editorAmbienceBtn" type="button" title="Note Background &amp; Ambience" aria-label="Note Background">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-                <span>Note Background</span>
+                <span>Note<br>Background</span>
               </button>
               <button class="act5-btn" id="editorFeatureBtn" type="button" title="Cover Art" aria-label="Cover Art">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>

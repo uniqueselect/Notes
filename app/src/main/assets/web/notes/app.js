@@ -2961,7 +2961,7 @@
         if (!!sfl.isPrivate === tagPriv && sfl.tags) { var tgs3 = splitTags(sfl.tags); for (var z3 = 0; z3 < tgs3.length; z3++) tagSetM[tgs3[z3].toLowerCase()] = true; }
       }
     }
-    sCnt.files = computeFilesItemsForSpace(flPriv, 'all').length;
+    sCnt.files = (fmMode !== 'off' || view === 'filemanager') ? (fmEntries ? fmEntries.length : 0) : computeFilesItemsForSpace(flPriv, 'all').length;
     var catMetaKeys = Object.keys((state.taxMeta && state.taxMeta[catPriv ? 'priv_cat' : 'std_cat']) || {});
     for (var cm = 0; cm < catMetaKeys.length; cm++) catSetM[catMetaKeys[cm].toLowerCase()] = true;
     var tagMetaKeys = Object.keys((state.taxMeta && state.taxMeta[tagPriv ? 'priv_tag' : 'std_tag']) || {});
@@ -6606,12 +6606,13 @@
     renderSlide();
   }
 
-  function queueArchiveEntriesCopy(arcSpec, relPaths, password) {
+  function queueArchiveEntriesCopy(arcSpec, relPaths, password, isCut) {
     if (!arcSpec || !relPaths || !relPaths.length) return;
     var lbl = relPaths.length === 1 ? (relPaths[0].split('/').pop() || relPaths[0]) : (relPaths.length + ' items from ' + arcSpec.name);
     clipboardTasks.push({
       id: 'task_' + uid(),
       op: 'unarchive_entries',
+      cutAfterExtract: !!isCut,
       sourceKind: 'archive',
       label: lbl,
       archive: clone(arcSpec),
@@ -6621,7 +6622,7 @@
       createdAt: now()
     });
     syncRightFloatOps();
-    showToast('Copied "' + lbl + '" to Clipboard. Go anywhere & tap Paste!');
+    showToast((isCut ? 'Cut "' : 'Copied "') + lbl + '" to Clipboard. Go anywhere & tap Paste!');
   }
 
   var archiveStack = [];
@@ -6861,10 +6862,13 @@
       var selKeys = Object.keys(selMap).filter(function (k) { return !!selMap[k]; });
       var copyableQueue = clipboardTasks.filter(function (t) { return t.op === 'copy' && t.sourceKind !== 'archive'; });
       if ($('#arcFsFooter')) $('#arcFsFooter').innerHTML =
-        '<button type="button" class="mini-pill" id="arcSelAllBtn">' + (selKeys.length ? ('Clear (' + selKeys.length + ')') : 'Select All') + '</button>' +
-        (selKeys.length ? '<button type="button" class="mini-pill active" id="arcCopySelBtn">&#128203; Copy (' + selKeys.length + ')</button>' : '') +
+        '<button type="button" class="mini-pill" id="arcSelAllBtn">Select All</button>' +
+        (selKeys.length ? '<button type="button" class="mini-pill" id="arcClearSelBtn">Clear (' + selKeys.length + ')</button>' : '') +
+        (selKeys.length ? '<button type="button" class="mini-pill active" id="arcCopySelBtn">&#128203; Copy</button>' : '') +
+        (writableZip && selKeys.length ? '<button type="button" class="mini-pill active" id="arcCutSelBtn">&#9986; Move</button>' : '') +
         (writableZip && copyableQueue.length ? '<button type="button" class="mini-pill active" id="arcPasteIntoBtn">&#128203; Paste Into ZIP</button>' : '') +
         (writableZip && selKeys.length ? '<button type="button" class="mini-pill danger" id="arcDelSelBtn">Delete (' + selKeys.length + ')</button>' : '') +
+        (writableZip && entries.length ? '<button type="button" class="mini-pill danger" id="arcDelAllBtn">Delete All</button>' : '') +
         '<button type="button" class="mini-pill" id="arcExtAllBtn">Extract All</button>';
 
       // Bind interactions
@@ -6901,14 +6905,24 @@
       };
 
       if ($('#arcSelAllBtn')) $('#arcSelAllBtn').onclick = function () {
-        if (selKeys.length) selMap = {};
-        else {
-          for (var d0 = 0; d0 < lvl.folders.length; d0++) selMap[lvl.folders[d0].path] = true;
-          for (var f0 = 0; f0 < lvl.files.length; f0++) selMap[lvl.files[f0].en.relPath] = true;
-        }
+        for (var d0 = 0; d0 < lvl.folders.length; d0++) selMap[lvl.folders[d0].path] = true;
+        for (var f0 = 0; f0 < lvl.files.length; f0++) selMap[lvl.files[f0].en.relPath] = true;
         renderArcBody();
       };
-      if ($('#arcCopySelBtn')) $('#arcCopySelBtn').onclick = function () { queueArchiveEntriesCopy(arcSpec, selKeys, pw); };
+      if ($('#arcClearSelBtn')) $('#arcClearSelBtn').onclick = function () { selMap = {}; renderArcBody(); };
+      if ($('#arcCopySelBtn')) $('#arcCopySelBtn').onclick = function () { queueArchiveEntriesCopy(arcSpec, selKeys, pw, false); };
+      if ($('#arcCutSelBtn')) $('#arcCutSelBtn').onclick = function () { queueArchiveEntriesCopy(arcSpec, selKeys, pw, true); };
+      if ($('#arcDelAllBtn')) $('#arcDelAllBtn').onclick = function () {
+        if (!writableZip || !window.NativeNotes.modifyZipArchiveEntries) return;
+        var allRels = entries.map(function (en) { return en.relPath; }).filter(Boolean);
+        var drAll = JSON.parse(window.NativeNotes.modifyZipArchiveEntries(srcType, srcPath, arcName, JSON.stringify({ action: 'delete', relPaths: allRels }), pw) || '{}');
+        if (drAll && drAll.ok) {
+          if (drAll.path && srcType === 'attachment') arcSpec.path = srcPath = drAll.path;
+          selMap = {};
+          showToast('All entries deleted from ZIP.');
+          openArchiveViewerDialog(arcSpec, pw);
+        } else showToast((drAll && drAll.error) || 'Delete all failed.');
+      };
       if ($('#arcPasteIntoBtn')) $('#arcPasteIntoBtn').onclick = function () {
         var tk = copyableQueue[copyableQueue.length - 1];
         if (!tk || !window.NativeNotes.modifyZipArchiveEntries) return;
@@ -7215,6 +7229,7 @@
       fmCurrentPath = fmVolumes[0].path;
       fmLoadDir(fmCurrentPath);
     }
+    if ($('#segCntFiles')) $('#segCntFiles').textContent = String(fmEntries ? fmEntries.length : 0);
 
     var filtered = buildFmFilteredEntries();
     var fmPool = filtered.map(function (pair) {
@@ -7560,9 +7575,9 @@
       ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.14']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.15']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.14</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.15</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -10079,8 +10094,16 @@
       if (br && br.ok) {
         var cnt = br.count || 0;
         if (!toDev) cnt = ingestExtractedEntriesIntoWorkspace(br.entries || [], task.archive.name || 'Archive', loc);
+        if (task.cutAfterExtract && window.NativeNotes.modifyZipArchiveEntries && /\.zip$/i.test(task.archive.name || task.archive.path || '')) {
+          try {
+            window.NativeNotes.modifyZipArchiveEntries(
+              task.archive.sourceType || 'attachment', task.archive.path, task.archive.name || 'Archive',
+              JSON.stringify({ action: 'delete', relPaths: task.relPaths }), task.password || ''
+            );
+          } catch (edCut) { }
+        }
         removeClipboardTask(task.id);
-        persist('Pasted ' + cnt + ' extracted item(s) into ' + loc.shortLabel + '.');
+        persist((task.cutAfterExtract ? 'Moved ' : 'Pasted ') + cnt + ' extracted item(s) into ' + loc.shortLabel + '.');
         if (doneCb) doneCb(cnt);
       } else {
         showToast((br && br.error) || 'Paste from archive failed.');
@@ -11614,10 +11637,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '3.0.14',
+      appVersion: '3.0.15',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v3.0.14 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel, Native TextureView/MediaCodec Mini Theatre Player (HW/HW+/SW, SW Audio, Audio/Sub Track & Sync, Pin, Floating), Image Watermarks & Cropper, Interactive Widgets, Live Backgrounds, Interactive Themes (behaviors), Full-Screen Archive Explorer & Image Slideshow, movable floating trackball, desktop cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.15 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel, Native TextureView/MediaCodec Mini Theatre Player (HW/HW+/SW, SW Audio, Audio/Sub Track & Sync, Pin, Floating), Image Watermarks & Cropper, Interactive Widgets, Live Backgrounds, Interactive Themes (behaviors), Full-Screen Archive Explorer & Image Slideshow, movable floating trackball, desktop cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, behaviors, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -11672,7 +11695,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 3.0.14 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.15 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -11713,8 +11736,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '3.0.14';
-    vis._documentation.guide = 'Unique Select Notes v3.0.14 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.15';
+    vis._documentation.guide = 'Unique Select Notes v3.0.15 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -11860,7 +11883,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, behaviors: Array.isArray(obj.behaviors || obj.interactive) ? (obj.behaviors || obj.interactive) : [], cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '3.0.14', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.15', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -12059,10 +12082,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '3.0.14',
+      appVersion: '3.0.15',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.14. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.15. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -12382,7 +12405,7 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.14', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.15', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
@@ -12511,9 +12534,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.14-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.15-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.14-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.15-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -12667,7 +12690,7 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.14', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.15', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -12760,9 +12783,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.14-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.15-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.14-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.15-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -12804,7 +12827,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '3.0.14', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.15', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -13002,7 +13025,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.14', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.15', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -13106,9 +13129,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.14-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.15-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.14-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.15-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -13154,7 +13177,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '3.0.14', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.15', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -13178,12 +13201,12 @@
 
     var body =
       '<div class="compact-form">' +
-      '<div class="stealth-block"><div class="five-action-dock" style="margin-bottom:4px">' +
+      '<div class="stealth-block"><div class="five-action-dock" style="margin-bottom:0">' +
           '<button class="act5-btn" id="openThemeSoundsBtn">' + SVG_BELL + '<span>UI Sounds</span></button>' +
           '<button class="act5-btn" id="openThemeStudioBtn">' + SVG_COVER + '<span>Themes</span></button>' +
           '<button class="act5-btn" id="openCombinedStudioBtn">' + SVG_CAT + '<span>Combined</span></button>' +
+          '<button class="act5-btn" id="openWatermarksStudioBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-7 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zm6 13H6v-1.2c0-2 4-3.1 6-3.1s6 1.1 6 3.1V19z"/></svg><span>Watermarks</span></button>' +
         '</div>' +
-        '<button type="button" class="tax-act-btn" id="openWatermarksStudioBtn" style="width:100%">Image Watermarks (' + (((state.prefs.watermarks && state.prefs.watermarks.items) || []).length) + ') &middot; ' + ((state.prefs.watermarks && state.prefs.watermarks.autoApply) ? 'Auto Apply ON' : 'Manual') + '</button>' +
       '</div>' +
       '<div class="stealth-block">' +
         '<div class="row-2"><div><label class="dialog-label">Language</label><select class="dialog-select" id="langSel">' + langOpts + '</select></div>' +
@@ -13193,7 +13216,7 @@
       '</div>' +
       '<div class="stealth-block" style="margin-bottom:0">' +
         '<div class="row-2" style="align-items:center">' +
-          '<div><label class="dialog-label">Accent HEX</label><div class="hex-row" style="margin:0"><div class="hex-swatch" id="hexSwatch" style="width:28px;height:28px;margin-right:5px;background:' + esc(curHex) + '"></div><input class="dialog-input" id="hexInput" maxlength="7" value="' + esc(curHex) + '" placeholder="#38BDF8"><button class="hex-btn" id="hexResetBtn" type="button" style="height:30px;padding:0 7px;margin-left:4px">Def</button></div></div>' +
+          '<div><label class="dialog-label">Accent HEX</label><div class="hex-row" style="margin:0"><div class="hex-swatch" id="hexSwatch" style="width:28px;height:28px;margin-right:5px;background:' + esc(curHex) + '"></div><input class="dialog-input" id="hexInput" maxlength="7" value="' + esc(curHex) + '" placeholder="#38BDF8"><button class="hex-btn" id="hexResetBtn" type="button" style="height:30px;padding:0 7px;margin-left:4px">Default</button></div></div>' +
           '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Opacity</span><b id="themeOpVal">' + curOp + '%</b></div><input id="themeOpRange" type="range" min="20" max="100" step="5" value="' + curOp + '"></div>' +
         '</div>' +
         '<div class="row-2" style="margin-top:4px">' +
@@ -13608,13 +13631,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + Live Background (v3.0.14)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio with 101+ distinct UI sounds & real imported audio playback, live animated backgrounds, interactive click effects, schedules, and clean full reset on theme deletion.'],
-      ['8. Native Mini Theatre, Image Watermarks, Cropper & Auth Combinations (v3.0.14)', 'Play any video or audio via the in-app TextureView/MediaCodec Mini Theatre Player (HW, HW+/SW decoder, SW Audio PCM, Audio Tracks, Subtitles & Sync, Pin, Floating window across the app), apply manual/auto image watermarks & crop images in Notepad, and lock Notes, Articles, Folders, and sections with Biometric/PIN/Password combinations.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + Live Background (v3.0.15)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio with 101+ distinct UI sounds & real imported audio playback, live animated backgrounds, interactive click effects, schedules, and clean full reset on theme deletion.'],
+      ['8. Native Mini Theatre, Image Watermarks, Cropper & Auth Combinations (v3.0.15)', 'Play any video or audio via the in-app TextureView/MediaCodec Mini Theatre Player (HW, HW+/SW decoder, SW Audio PCM, Audio Tracks, Subtitles & Sync, Pin, Floating window across the app), apply manual/auto image watermarks & crop images in Notepad, and lock Notes, Articles, Folders, and sections with Biometric/PIN/Password combinations.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.14', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.15', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -13630,7 +13653,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.14</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.15</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -14039,14 +14062,17 @@
     return asset;
   }
 
-  function buildWatermarkPickerHtml(st, selId) {
-    var list = st.items || [];
-    if (!list.length) return '<p class="dialog-copy">No watermark logos saved yet. Add a transparent PNG or logo below.</p>';
+  function buildWatermarkPickerHtml(st, selId, queryStr, showDelBtns) {
+    var rawList = st.items || [], q = String(queryStr || '').trim().toLowerCase();
+    var list = q ? rawList.filter(function (w) { return String(w.name || '').toLowerCase().indexOf(q) >= 0; }) : rawList;
+    if (!rawList.length) return '<p class="dialog-copy">No watermark logos saved yet. Add a transparent PNG or logo below.</p>';
+    if (!list.length) return '<p class="dialog-copy">No watermarks match "' + esc(queryStr) + '".</p>';
     if (list.length <= 3) {
       var cards = '<div class="wm-card-grid">';
       for (var i = 0; i < list.length; i++) {
         var w = list[i], active = (w.id === selId);
         cards += '<div class="wm-card' + (active ? ' active' : '') + '" data-wm-pick="' + esc(w.id) + '">' +
+          (showDelBtns ? '<button type="button" class="wm-card-del" data-wm-del="' + esc(w.id) + '" title="Delete">&times;</button>' : '') +
           '<img src="' + esc(attachmentUrl({ path: w.path, mimeType: w.mimeType || 'image/png' })) + '" alt="">' +
           '<span>' + esc(w.name || ('Logo ' + (i + 1))) + '</span>' +
         '</div>';
@@ -14059,27 +14085,66 @@
     }
     var cur = null;
     for (var k = 0; k < list.length; k++) if (list[k].id === selId) { cur = list[k]; break; }
+    if (!cur) cur = list[0];
     var prevUrl = cur ? attachmentUrl({ path: cur.path, mimeType: cur.mimeType || 'image/png' }) : '';
     return '<div style="display:flex;align-items:center;gap:8px;margin:6px 0">' +
       (prevUrl ? '<img src="' + esc(prevUrl) + '" style="width:44px;height:44px;object-fit:contain;border-radius:8px;background:rgba(255,255,255,0.06)">' : '') +
-      '<select class="dialog-select" id="wmPickSel" style="margin:0;flex:1">' + opts + '</select></div>';
+      '<select class="dialog-select" id="wmPickSel" style="margin:0;flex:1">' + opts + '</select>' +
+      (showDelBtns && cur ? '<button type="button" class="tax-act-btn danger" data-wm-del="' + esc(cur.id) + '">Del</button>' : '') +
+      '</div>';
+  }
+
+  function applyLiveWmPreviewStyles(boxEl, logoUrl, op, sz, pos) {
+    if (!boxEl) return;
+    if (!logoUrl) {
+      boxEl.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;font-size:11px;opacity:0.65">Add a watermark logo for live preview</div>';
+      return;
+    }
+    var opCss = (Math.max(5, Math.min(100, op || 75)) / 100).toFixed(2);
+    var szPct = Math.max(8, Math.min(80, sz || 22));
+    var bgBg = boxEl.getAttribute('data-bg-url') || '';
+    var baseHtml = bgBg ? '<img class="wm-live-bg" src="' + esc(bgBg) + '" alt="">' : '<div style="position:absolute;inset:0;background:radial-gradient(circle at 30% 30%, rgba(56,189,248,0.22), transparent 65%)"></div>';
+    if (pos === 'tile') {
+      var tiles = '';
+      var cols = ['10%', '42%', '74%'], rows = ['12%', '56%'];
+      for (var r = 0; r < rows.length; r++) for (var c = 0; c < cols.length; c++) {
+        tiles += '<img class="wm-live-overlay" src="' + esc(logoUrl) + '" style="left:' + cols[c] + ';top:' + rows[r] + ';width:' + Math.max(12, Math.round(szPct * 0.65)) + '%;opacity:' + opCss + ';max-height:36%">';
+      }
+      boxEl.innerHTML = baseHtml + tiles;
+      return;
+    }
+    var posStyle = 'right:6px;bottom:6px;';
+    if (pos === 'bl') posStyle = 'left:6px;bottom:6px;';
+    else if (pos === 'tr') posStyle = 'right:6px;top:6px;';
+    else if (pos === 'tl') posStyle = 'left:6px;top:6px;';
+    else if (pos === 'center') posStyle = 'left:50%;top:50%;transform:translate(-50%,-50%);';
+    boxEl.innerHTML = baseHtml + '<img class="wm-live-overlay" src="' + esc(logoUrl) + '" style="' + posStyle + 'width:' + szPct + '%;max-height:78%;opacity:' + opCss + '">';
   }
 
   function openWatermarksDialog() {
     var st = ensureWatermarksStore();
     if (!st.activeId && st.items.length) st.activeId = st.items[0].id;
+    var wmSearchQ = '', curOp = st.opacity || 75, curSz = st.sizePct || 22, curPos = st.position || 'br';
+
+    function currentActiveLogoUrl() {
+      var cur = activeWatermarkItem();
+      return cur ? attachmentUrl({ path: cur.path, mimeType: cur.mimeType || 'image/png' }) : '';
+    }
+
     var body =
       '<div class="compact-form">' +
-      '<div class="row-2" style="margin-bottom:6px">' +
-        '<button type="button" class="mt-pill-btn active" id="wmAddLogoBtn" style="height:34px;width:100%">+ Add Watermark Logo</button>' +
-        (st.items.length ? '<button type="button" class="mt-pill-btn danger" id="wmDelLogoBtn" style="height:34px;width:100%">Remove Selected</button>' : '<span></span>') +
+      '<div style="display:flex;gap:5px;margin-bottom:6px">' +
+        '<button type="button" class="mt-pill-btn active" id="wmAddLogoBtn" style="height:32px;flex:1">+ Add Logo</button>' +
+        (st.items.length ? '<button type="button" class="mt-pill-btn danger" id="wmDelLogoBtn" style="height:32px">Delete Selected</button><button type="button" class="mt-pill-btn danger" id="wmDelAllBtn" style="height:32px">Delete All</button>' : '') +
       '</div>' +
-      '<label class="dialog-label">Saved Watermarks (' + st.items.length + ')</label>' +
-      buildWatermarkPickerHtml(st, st.activeId) +
-      '<label class="toggle-row" style="margin-top:6px"><span>Auto Apply to New Images</span><input type="checkbox" id="wmAutoChk"' + (st.autoApply ? ' checked' : '') + '></label>' +
+      '<input class="dialog-input" id="wmSearchInp" placeholder="Search saved watermarks..." autocomplete="off" style="margin-bottom:6px">' +
+      '<label class="dialog-label">Saved Watermarks (<span id="wmTotalCnt">' + st.items.length + '</span>)</label>' +
+      '<div id="wmPickerHost">' + buildWatermarkPickerHtml(st, st.activeId, wmSearchQ, true) + '</div>' +
+      '<div class="wm-live-stage" id="wmStudioLiveBox"></div>' +
+      '<label class="toggle-row" style="margin-top:4px"><span>Auto Apply to New Images</span><input type="checkbox" id="wmAutoChk"' + (st.autoApply ? ' checked' : '') + '></label>' +
       '<div class="row-2" style="margin-top:4px">' +
-        '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Opacity</span><b id="wmOpVal">' + (st.opacity || 75) + '%</b></div><input id="wmOpRng" type="range" min="10" max="100" step="5" value="' + (st.opacity || 75) + '"></div>' +
-        '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Size</span><b id="wmSzVal">' + (st.sizePct || 22) + '%</b></div><input id="wmSzRng" type="range" min="8" max="80" step="2" value="' + (st.sizePct || 22) + '"></div>' +
+        '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Opacity</span><b id="wmOpVal">' + curOp + '%</b></div><input id="wmOpRng" type="range" min="10" max="100" step="5" value="' + curOp + '"></div>' +
+        '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Size</span><b id="wmSzVal">' + curSz + '%</b></div><input id="wmSzRng" type="range" min="8" max="80" step="2" value="' + curSz + '"></div>' +
       '</div>' +
       '<label class="dialog-label" style="margin-top:6px">Position</label>' +
       '<select class="dialog-select" id="wmPosSel">' +
@@ -14093,16 +14158,57 @@
         { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Save', primary: true, onClick: function () {
           st.autoApply = !!($('#wmAutoChk') && $('#wmAutoChk').checked);
-          st.opacity = parseInt($('#wmOpRng').value, 10) || 75;
-          st.sizePct = parseInt($('#wmSzRng').value, 10) || 22;
-          st.position = $('#wmPosSel').value || 'br';
+          st.opacity = curOp;
+          st.sizePct = curSz;
+          st.position = curPos;
           closeDialog(); persist('Watermark settings saved.');
         } }
       ]
     });
-    if ($('#wmPosSel')) $('#wmPosSel').value = st.position || 'br';
-    if ($('#wmOpRng')) $('#wmOpRng').oninput = function () { $('#wmOpVal').textContent = this.value + '%'; };
-    if ($('#wmSzRng')) $('#wmSzRng').oninput = function () { $('#wmSzVal').textContent = this.value + '%'; };
+
+    function refreshStudioPreview() {
+      applyLiveWmPreviewStyles($('#wmStudioLiveBox'), currentActiveLogoUrl(), curOp, curSz, curPos);
+    }
+    function bindPickerEvents() {
+      var cards = $$('[data-wm-pick]', $('#wmPickerHost'));
+      for (var ci = 0; ci < cards.length; ci++) cards[ci].onclick = function (ev) {
+        if (ev && ev.target && ev.target.getAttribute && ev.target.getAttribute('data-wm-del')) return;
+        st.activeId = this.getAttribute('data-wm-pick');
+        writeWorkspace();
+        $('#wmPickerHost').innerHTML = buildWatermarkPickerHtml(st, st.activeId, wmSearchQ, true);
+        bindPickerEvents();
+        refreshStudioPreview();
+      };
+      var dels = $$('[data-wm-del]', $('#wmPickerHost'));
+      for (var di = 0; di < dels.length; di++) dels[di].onclick = function (ev) {
+        ev.stopPropagation();
+        var did = this.getAttribute('data-wm-del');
+        st.items = st.items.filter(function (x) { return x.id !== did; });
+        if (st.activeId === did) st.activeId = st.items[0] ? st.items[0].id : '';
+        writeWorkspace();
+        openWatermarksDialog();
+        showToast('Watermark deleted.');
+      };
+      if ($('#wmPickSel')) $('#wmPickSel').onchange = function () {
+        st.activeId = this.value;
+        writeWorkspace();
+        $('#wmPickerHost').innerHTML = buildWatermarkPickerHtml(st, st.activeId, wmSearchQ, true);
+        bindPickerEvents();
+        refreshStudioPreview();
+      };
+    }
+
+    if ($('#wmPosSel')) {
+      $('#wmPosSel').value = curPos;
+      $('#wmPosSel').onchange = function () { curPos = this.value; refreshStudioPreview(); };
+    }
+    if ($('#wmOpRng')) $('#wmOpRng').oninput = function () { curOp = parseInt(this.value, 10) || 75; $('#wmOpVal').textContent = curOp + '%'; refreshStudioPreview(); };
+    if ($('#wmSzRng')) $('#wmSzRng').oninput = function () { curSz = parseInt(this.value, 10) || 22; $('#wmSzVal').textContent = curSz + '%'; refreshStudioPreview(); };
+    if ($('#wmSearchInp')) $('#wmSearchInp').oninput = function () {
+      wmSearchQ = this.value || '';
+      $('#wmPickerHost').innerHTML = buildWatermarkPickerHtml(st, st.activeId, wmSearchQ, true);
+      bindPickerEvents();
+    };
     if ($('#wmAddLogoBtn')) $('#wmAddLogoBtn').onclick = function () {
       pendingWmReturnTarget = null;
       pendingAttachmentKind = 'watermark-logo';
@@ -14116,17 +14222,15 @@
       openWatermarksDialog();
       showToast('Watermark removed.');
     };
-    var cards = $$('[data-wm-pick]');
-    for (var ci = 0; ci < cards.length; ci++) cards[ci].onclick = function () {
-      st.activeId = this.getAttribute('data-wm-pick');
+    if ($('#wmDelAllBtn')) $('#wmDelAllBtn').onclick = function () {
+      st.items = [];
+      st.activeId = '';
       writeWorkspace();
       openWatermarksDialog();
+      showToast('All watermarks deleted.');
     };
-    if ($('#wmPickSel')) $('#wmPickSel').onchange = function () {
-      st.activeId = this.value;
-      writeWorkspace();
-      openWatermarksDialog();
-    };
+    bindPickerEvents();
+    refreshStudioPreview();
   }
 
   function openManualImageWatermarkDialog(imgEl) {
@@ -14135,59 +14239,92 @@
     var st = ensureWatermarksStore();
     if (!st.activeId && st.items.length) st.activeId = st.items[0].id;
     var chosenId = st.activeId || (st.items[0] ? st.items[0].id : '');
-    var curOp = st.opacity || 75, curSz = st.sizePct || 22, curPos = st.position || 'br';
+    var curOp = st.opacity || 75, curSz = st.sizePct || 22, curPos = st.position || 'br', mSearchQ = '';
 
-    function renderWmDlg() {
-      var body =
-        '<div class="compact-form">' +
-        '<button type="button" class="mt-pill-btn" id="mWmAddBtn" style="width:100%;height:32px;margin-bottom:6px">+ Add New Watermark Logo</button>' +
-        buildWatermarkPickerHtml(st, chosenId) +
-        '<div class="row-2" style="margin-top:4px">' +
-          '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Opacity</span><b id="mWmOpVal">' + curOp + '%</b></div><input id="mWmOpRng" type="range" min="10" max="100" step="5" value="' + curOp + '"></div>' +
-          '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Size</span><b id="mWmSzVal">' + curSz + '%</b></div><input id="mWmSzRng" type="range" min="8" max="80" step="2" value="' + curSz + '"></div>' +
-        '</div>' +
-        '<label class="dialog-label" style="margin-top:6px">Position</label>' +
-        '<select class="dialog-select" id="mWmPosSel">' +
-          '<option value="br">Bottom Right</option><option value="bl">Bottom Left</option><option value="tr">Top Right</option><option value="tl">Top Left</option><option value="center">Center</option><option value="tile">Tiled Pattern</option>' +
-        '</select>' +
-        '</div>';
-      showDialog({
-        dialogId: 'img-wm-apply', icon: '&#9635;', eyebrow: 'MANUAL WATERMARK', title: 'Apply Watermark', body: body,
-        actions: [
-          { label: 'Cancel', onClick: closeDialog },
-          { label: 'Apply', primary: true, onClick: function () {
-            if (!chosenId) { showToast('Select or add a watermark logo first.'); return; }
-            var logo = null;
-            for (var x = 0; x < st.items.length; x++) if (st.items[x].id === chosenId) { logo = st.items[x]; break; }
-            if (!logo || !hasNative() || !window.NativeNotes.applyImageWatermark) { showToast('Watermark engine unavailable.'); return; }
-            var srcPath = asset.rawOriginalPath || asset.path;
-            var res = JSON.parse(window.NativeNotes.applyImageWatermark(srcPath, logo.path, JSON.stringify({ opacity: curOp, sizePct: curSz, position: curPos })) || '{}');
-            if (!res || !res.ok || !res.path) { showToast((res && res.error) || 'Failed to apply watermark.'); return; }
-            if (!asset.rawOriginalPath) asset.rawOriginalPath = asset.path;
-            asset.path = res.path;
-            asset.mimeType = res.mimeType || asset.mimeType || 'image/png';
-            asset.watermarked = true;
-            imgEl.src = attachmentUrl(asset);
-            closeDialog();
-            updateEditorCount();
-            showToast('Watermark applied.');
-          } }
-        ]
-      });
-      if ($('#mWmPosSel')) { $('#mWmPosSel').value = curPos; $('#mWmPosSel').onchange = function () { curPos = this.value; }; }
-      if ($('#mWmOpRng')) $('#mWmOpRng').oninput = function () { curOp = parseInt(this.value, 10) || 75; $('#mWmOpVal').textContent = curOp + '%'; };
-      if ($('#mWmSzRng')) $('#mWmSzRng').oninput = function () { curSz = parseInt(this.value, 10) || 22; $('#mWmSzVal').textContent = curSz + '%'; };
-      if ($('#mWmAddBtn')) $('#mWmAddBtn').onclick = function () {
-        pendingWmReturnTarget = imgEl;
-        pendingAttachmentKind = 'watermark-logo';
-        if (hasNative()) window.NativeNotes.chooseAttachment('watermark-logo');
-        else showToast('Native file picker unavailable.');
-      };
-      var cs = $$('[data-wm-pick]');
-      for (var c = 0; c < cs.length; c++) cs[c].onclick = function () { chosenId = this.getAttribute('data-wm-pick'); renderWmDlg(); };
-      if ($('#wmPickSel')) $('#wmPickSel').onchange = function () { chosenId = this.value; renderWmDlg(); };
+    function chosenLogoUrl() {
+      for (var i = 0; i < st.items.length; i++) if (st.items[i].id === chosenId) return attachmentUrl({ path: st.items[i].path, mimeType: st.items[i].mimeType || 'image/png' });
+      return '';
     }
-    renderWmDlg();
+    function refreshManualPreview() {
+      var box = $('#mWmLiveBox');
+      if (box) {
+        box.setAttribute('data-bg-url', attachmentUrl({ path: asset.rawOriginalPath || asset.path, mimeType: asset.mimeType || 'image/png' }));
+        applyLiveWmPreviewStyles(box, chosenLogoUrl(), curOp, curSz, curPos);
+      }
+    }
+
+    var body =
+      '<div class="compact-form">' +
+      '<button type="button" class="mt-pill-btn" id="mWmAddBtn" style="width:100%;height:32px;margin-bottom:6px">+ Add New Watermark Logo</button>' +
+      '<input class="dialog-input" id="mWmSearchInp" placeholder="Search saved watermarks..." autocomplete="off" style="margin-bottom:6px">' +
+      '<div id="mWmPickerHost">' + buildWatermarkPickerHtml(st, chosenId, mSearchQ, false) + '</div>' +
+      '<div class="wm-live-stage" id="mWmLiveBox"></div>' +
+      '<div class="row-2" style="margin-top:4px">' +
+        '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Opacity</span><b id="mWmOpVal">' + curOp + '%</b></div><input id="mWmOpRng" type="range" min="10" max="100" step="5" value="' + curOp + '"></div>' +
+        '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Size</span><b id="mWmSzVal">' + curSz + '%</b></div><input id="mWmSzRng" type="range" min="8" max="80" step="2" value="' + curSz + '"></div>' +
+      '</div>' +
+      '<label class="dialog-label" style="margin-top:6px">Position</label>' +
+      '<select class="dialog-select" id="mWmPosSel">' +
+        '<option value="br">Bottom Right</option><option value="bl">Bottom Left</option><option value="tr">Top Right</option><option value="tl">Top Left</option><option value="center">Center</option><option value="tile">Tiled Pattern</option>' +
+      '</select>' +
+      '</div>';
+
+    showDialog({
+      dialogId: 'img-wm-apply', icon: '&#9635;', eyebrow: 'MANUAL WATERMARK', title: 'Apply Watermark', body: body,
+      actions: [
+        { label: 'Cancel', onClick: closeDialog },
+        { label: 'Apply', primary: true, onClick: function () {
+          if (!chosenId) { showToast('Select or add a watermark logo first.'); return; }
+          var logo = null;
+          for (var x = 0; x < st.items.length; x++) if (st.items[x].id === chosenId) { logo = st.items[x]; break; }
+          if (!logo || !hasNative() || !window.NativeNotes.applyImageWatermark) { showToast('Watermark engine unavailable.'); return; }
+          var srcPath = asset.rawOriginalPath || asset.path;
+          var res = JSON.parse(window.NativeNotes.applyImageWatermark(srcPath, logo.path, JSON.stringify({ opacity: curOp, sizePct: curSz, position: curPos })) || '{}');
+          if (!res || !res.ok || !res.path) { showToast((res && res.error) || 'Failed to apply watermark.'); return; }
+          if (!asset.rawOriginalPath) asset.rawOriginalPath = asset.path;
+          asset.path = res.path;
+          asset.mimeType = res.mimeType || asset.mimeType || 'image/png';
+          asset.watermarked = true;
+          imgEl.src = attachmentUrl(asset);
+          closeDialog();
+          updateEditorCount();
+          showToast('Watermark applied.');
+        } }
+      ]
+    });
+
+    function bindManualPicker() {
+      var cs = $$('[data-wm-pick]', $('#mWmPickerHost'));
+      for (var c = 0; c < cs.length; c++) cs[c].onclick = function () {
+        chosenId = this.getAttribute('data-wm-pick');
+        $('#mWmPickerHost').innerHTML = buildWatermarkPickerHtml(st, chosenId, mSearchQ, false);
+        bindManualPicker();
+        refreshManualPreview();
+      };
+      if ($('#wmPickSel')) $('#wmPickSel').onchange = function () {
+        chosenId = this.value;
+        $('#mWmPickerHost').innerHTML = buildWatermarkPickerHtml(st, chosenId, mSearchQ, false);
+        bindManualPicker();
+        refreshManualPreview();
+      };
+    }
+
+    if ($('#mWmPosSel')) { $('#mWmPosSel').value = curPos; $('#mWmPosSel').onchange = function () { curPos = this.value; refreshManualPreview(); }; }
+    if ($('#mWmOpRng')) $('#mWmOpRng').oninput = function () { curOp = parseInt(this.value, 10) || 75; $('#mWmOpVal').textContent = curOp + '%'; refreshManualPreview(); };
+    if ($('#mWmSzRng')) $('#mWmSzRng').oninput = function () { curSz = parseInt(this.value, 10) || 22; $('#mWmSzVal').textContent = curSz + '%'; refreshManualPreview(); };
+    if ($('#mWmSearchInp')) $('#mWmSearchInp').oninput = function () {
+      mSearchQ = this.value || '';
+      $('#mWmPickerHost').innerHTML = buildWatermarkPickerHtml(st, chosenId, mSearchQ, false);
+      bindManualPicker();
+    };
+    if ($('#mWmAddBtn')) $('#mWmAddBtn').onclick = function () {
+      pendingWmReturnTarget = imgEl;
+      pendingAttachmentKind = 'watermark-logo';
+      if (hasNative()) window.NativeNotes.chooseAttachment('watermark-logo');
+      else showToast('Native file picker unavailable.');
+    };
+    bindManualPicker();
+    refreshManualPreview();
   }
 
   function openInNotepadImageCropper(imgEl) {
@@ -15685,7 +15822,7 @@
       var el = $(ids[i]);
       if (el && !el.classList.contains('hidden')) return true;
     }
-    if (topEdgeOpen || homeDrawerOpen || editorToolsOpen || (mtTopOpen && miniTheatreFullscreen)) return true;
+    if (topDrawerOpen || homeDrawerOpen || editorToolsOpen || (mtTopOpen && miniTheatreFullscreen)) return true;
     return false;
   }
 
@@ -15730,6 +15867,7 @@
     if (!nativeMtActive || nativeMtMediaKey !== nextKey) {
       nativeMtActive = true;
       nativeMtMediaKey = nextKey;
+      syncNativeMtBounds();
       var resumeMs = mtLoadResumeMs(nextKey, mc);
       var pinOn = mtIsPinnedForCurrent(mc);
       if ($('#mtPinBtn')) $('#mtPinBtn').classList.toggle('active', pinOn);
@@ -16187,6 +16325,7 @@
       '<button type="button" class="action-hub-btn" data-mtp="img">' + SVG_COVER + '<span>Pick Image / GIF</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="vid">' + SVG_PLAY + '<span>Pick Video</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="aud">' + SVG_ART + '<span>Pick Audio</span></button>' +
+      '<button type="button" class="action-hub-btn" data-mtp="streamurl">' + SVG_PLAY + '<span>Stream URL</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="widget">' + SVG_PLAY + '<span>+ Widget</span></button>' +
       '<button type="button" class="action-hub-btn" data-mtp="records">' + SVG_CAT + '<span>Saved Records (' + recCnt + ')</span></button>' +
       '<button type="button" class="action-hub-btn danger" data-mtp="clear">' + SVG_DEL + '<span>Clear Theatre</span></button>' +
@@ -16207,6 +16346,35 @@
         return;
       }
       if (k === 'records') { openMtRecordsModal(); return; }
+      if (k === 'streamurl') {
+        var sBody =
+          '<div class="compact-form">' +
+          '<input class="dialog-input" id="mtStreamUrlInp" type="url" placeholder="https://example.com/video.mp4 or .m3u8">' +
+          '<input class="dialog-input" id="mtStreamTtlInp" maxlength="80" placeholder="Stream Title (optional)">' +
+          '<select class="tax-select" id="mtStreamKindSel" style="width:100%"><option value="video">Video Stream</option><option value="audio">Audio Stream</option></select>' +
+          '</div>';
+        showDialog({
+          dialogId: 'mt-stream-url', icon: '&#9654;', eyebrow: 'STREAM URL', title: 'Stream Video / Audio URL', body: sBody,
+          actions: [
+            { label: 'Cancel', onClick: closeDialog },
+            { label: 'Play Stream', primary: true, onClick: function () {
+              var uVal = ($('#mtStreamUrlInp').value || '').trim();
+              if (!/^(https?|rtsp):\/\//i.test(uVal)) { showToast('Enter a valid http://, https://, or rtsp:// URL.'); return; }
+              var kVal = $('#mtStreamKindSel') ? $('#mtStreamKindSel').value : 'video';
+              var ttl = ($('#mtStreamTtlInp').value || '').trim() || uVal.split('/').pop().split('?')[0] || 'Network Stream';
+              var rec = { kind: kVal, title: ttl, text: '', path: uVal, sourceType: 'url', mimeType: kVal === 'audio' ? 'audio/*' : 'video/mp4', isReference: true };
+              upsertMtRecord(rec, 'url:' + uVal);
+              miniTheatreContent = rec;
+              miniTheatreOpen = true;
+              miniTheatreMinimized = false;
+              closeDialog();
+              syncMiniTheatreUi();
+              showToast('Streaming ' + ttl);
+            } }
+          ]
+        });
+        return;
+      }
       if (k === 'widget') {
         var wBody =
           '<div class="compact-form">' +
@@ -19175,6 +19343,23 @@
       var left = Math.max(10, Math.min(window.innerWidth - bw - 10, rect.left + (rect.width - bw) / 2));
       bar.style.top = Math.round(chosenTop) + 'px';
       bar.style.left = Math.round(left) + 'px';
+
+      var isCmdOn = function (c) { try { return !!document.queryCommandState(c); } catch (ec) { return false; } };
+      var fbFmt = '';
+      try { fbFmt = String(document.queryCommandValue('formatBlock') || '').toLowerCase(); } catch (ef) { }
+      var inLink = false;
+      var curN = sel.anchorNode;
+      while (curN && curN !== ed) { if (curN.tagName === 'A') { inLink = true; break; } curN = curN.parentNode; }
+      var edTxt = String(ed.innerText || ed.textContent || '').trim();
+      var selTxt = String(sel.toString() || '').trim();
+      var allSel = !!(edTxt && selTxt && selTxt.length >= edTxt.length);
+      var cmdEls = $$('[data-float-cmd]', bar);
+      for (var ci = 0; ci < cmdEls.length; ci++) {
+        var cmdName = cmdEls[ci].getAttribute('data-float-cmd');
+        cmdEls[ci].classList.toggle('active', cmdName === 'h2' ? (fbFmt === 'h2') : isCmdOn(cmdName));
+      }
+      if ($('#floatLinkBtn')) $('#floatLinkBtn').classList.toggle('active', inLink);
+      if ($('#floatSelectAllBtn')) $('#floatSelectAllBtn').classList.toggle('active', allSel);
     }
     if (window.visualViewport) window.visualViewport.addEventListener('resize', syncTextFloatBar);
     document.addEventListener('selectionchange', syncTextFloatBar);

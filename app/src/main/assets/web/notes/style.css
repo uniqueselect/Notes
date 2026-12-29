@@ -3618,6 +3618,7 @@ body[data-theme="light"] .card-menu { color: #0369a1; background: #f0f9ff; borde
   margin: 0 1.5px;
   padding: 0 6px;
   border-radius: 8px;
+  border: 1px solid transparent;
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;
   font-size: 11px;
@@ -3631,6 +3632,12 @@ body[data-theme="light"] .card-menu { color: #0369a1; background: #f0f9ff; borde
   align-items: center;
   -webkit-justify-content: center;
   justify-content: center;
+}
+.text-float-bar button.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.85), rgba(37, 99, 235, 0.92)) !important;
+  border-color: rgba(186, 230, 253, 0.9) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
 }
 .text-float-bar button svg { width: 15px; height: 15px; fill: currentColor; }
 
@@ -4266,10 +4273,19 @@ body[data-theme="light"] .space-card.space-priv .space-card-head { color: #92400
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#editorAmbienceBtn span {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  font-size: 7.7px;
+  line-height: 1.05;
+}
 #editorMtFsBtn span {
   white-space: nowrap !important;
-  font-size: 8.1px;
-  letter-spacing: -0.02em;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  font-size: 7.6px;
+  letter-spacing: -0.025em;
 }
 .act5-btn:active {
   -webkit-transform: scale(0.95);
@@ -5460,11 +5476,13 @@ body.editor-ime-active #editorPanel #editorDockSlot {
 .mini-theatre-bar {
   display: -webkit-flex;
   display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
   -webkit-align-items: center;
   align-items: center;
   -webkit-justify-content: space-between;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 6px;
   padding: 5px 8px;
   border-bottom: 1px solid rgba(125, 211, 252, 0.16);
   background: rgba(15, 31, 54, 0.72);
@@ -5477,10 +5495,9 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   -webkit-align-items: center;
   align-items: center;
   gap: 6px;
-  -webkit-flex: 1 1 auto;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  min-width: max-content;
 }
 .mt-title {
   font-size: 10.5px;
@@ -5489,11 +5506,10 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   text-transform: uppercase;
   opacity: 0.94;
   white-space: nowrap !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  -webkit-flex: 1 1 auto;
-  flex: 1 1 auto;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
 }
 .mt-bar-btns {
   display: -webkit-flex;
@@ -5611,6 +5627,7 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   margin: 6px 0;
 }
 .wm-card {
+  position: relative;
   -webkit-flex: 1 1 0;
   flex: 1 1 0;
   min-width: 0;
@@ -5620,6 +5637,43 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   background: rgba(15, 31, 54, 0.72);
   text-align: center;
   cursor: pointer;
+}
+.wm-card-del {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.85);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  padding: 0;
+  border: 0;
+}
+.wm-live-stage {
+  position: relative;
+  width: 100%;
+  height: 92px;
+  margin: 6px 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 58, 138, 0.55));
+}
+.wm-live-bg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.wm-live-overlay {
+  position: absolute;
+  pointer-events: none;
+  object-fit: contain;
 }
 .wm-card.active {
   border-color: #38BDF8;
