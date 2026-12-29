@@ -9,16 +9,16 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.14`** *(Latest)*: `v3.0.14` (`versionCode 70`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.14)
-> * **Prior Versions**: `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.15`** *(Latest)*: `v3.0.15` (`versionCode 71`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.15)
+> * **Prior Versions**: `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Native Mini Theatre & Floating Player**: Embedded `TextureView` + `MediaCodec` / `AudioTrack` engine for Video & Audio (`HW`, `HW+`, `SW` decoders + `SW Audio` PCM), Audio Track & Subtitle (`.srt`/`.vtt`/`.ass` + sync offset) pickers, swipe gestures (brightness, volume, seek, double-tap, `2.0x` hold), draggable app-wide **Floating** window, **Pin**, and per-Note resume.
-* **Image Watermarks & In-Notepad Cropper**: Settings Watermark Studio (`<= 3` visual cards / `> 3` dropdown, auto-apply on new images, manual per-image overlay, revert original) plus interactive aspect crop & `90°` rotate via long-press inside Notepad.
-* **Full-Screen Archive Explorer & Auth Combinations**: Browse archives full-screen with multi-select copy/paste across Files +, Lock Notes/Articles/Folders/Mini Theatre with multi-factor `Bio`/`PIN`/`Password` combinations, Calculator Disguise, Notification Tile, and Home Widget.
+* **Native Mini Theatre, Stream URL & Floating Player**: Embedded `TextureView` + `MediaCodec` / `AudioTrack` engine for Video, Audio & Stream URLs (`HW`, `HW+`, `SW`, `SW Audio` PCM), Audio Track & Subtitle (`.srt`/`.vtt`/`.ass` + live sync) pickers, swipe gestures, draggable app-wide **Floating** window, **Pin**, and per-Note resume.
+* **Image Watermarks & In-Notepad Cropper**: Watermark Studio with search, per-item/bulk delete, live opacity/size/position preview, manual/auto apply, revert original, plus interactive aspect crop & `90°` rotate via long-press inside Notepad.
+* **Archive Explorer, Files + & Auth Combinations**: Full-screen archive browsing (`Move`, `Copy`, `Clear`, `Delete All`, `Extract All`), live `Files +` storage counter, multi-factor `Bio`/`PIN`/`Password` locks, active formatting selection bar, Calculator Disguise, Notification Tile & Widget.
 
 ---
 
@@ -27,18 +27,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.14` (`versionCode 70`) |
+| **Current Release** | `v3.0.15` (`versionCode 71`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB, Scoped Storage & Keystore Multi-Factor Biometric/PIN/Password Locks |
-| **Download APK** | [`Unique-Select-Notes-v3.0.14.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.14) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.15.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.15) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.14`)
+## Build From Source (`3.0.15`)
 
 ```bash
-git clone -b 3.0.14 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.15 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
