@@ -99,6 +99,34 @@ public class MainActivity extends Activity {
         }
     }
 
+    static void handleMediaNotificationAction(final Context ctx, final String action) {
+        final MainActivity act = liveRef.get();
+        if (act == null || act.isFinishing()) {
+            if (NoteNotificationHelper.ACTION_MEDIA_STOP.equals(action)) {
+                NoteNotificationHelper.cancelMediaNotification(ctx);
+            }
+            return;
+        }
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                NativeTheatreMediaView v = act.getNativeTheatreView();
+                if (v == null || NoteNotificationHelper.ACTION_MEDIA_STOP.equals(action)) {
+                    if (v != null) v.releasePlayer();
+                    NoteNotificationHelper.cancelMediaNotification(ctx);
+                    act.evalJs("window.onNativeMtEvent&&window.onNativeMtEvent('{\"type\":\"action\",\"action\":\"notif-stop\"}')");
+                    return;
+                }
+                if (NoteNotificationHelper.ACTION_MEDIA_REW.equals(action)) {
+                    v.seekBy(-10000L);
+                } else if (NoteNotificationHelper.ACTION_MEDIA_FWD.equals(action)) {
+                    v.seekBy(10000L);
+                } else if (NoteNotificationHelper.ACTION_MEDIA_TOGGLE.equals(action)) {
+                    v.togglePlayPause();
+                }
+            }
+        });
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -514,6 +542,7 @@ public class MainActivity extends Activity {
 
     void chooseBackup(String password) {
         pickerKind = "backup";
+        NoteNotificationHelper.cancelMediaNotification(this);
         if (nativeTheatreView != null) {
             nativeTheatreView.destroyCompletely();
             nativeTheatreView = null;
@@ -786,7 +815,8 @@ public class MainActivity extends Activity {
         }
         if (requestCode != REQUEST_ATTACHMENT && requestCode != REQUEST_BACKUP) return;
         if (resultCode != RESULT_OK || data == null) {
-            if (nativeTheatreView != null) {
+            NoteNotificationHelper.cancelMediaNotification(this);
+        if (nativeTheatreView != null) {
             nativeTheatreView.destroyCompletely();
             nativeTheatreView = null;
         }
@@ -805,7 +835,8 @@ public class MainActivity extends Activity {
             uris.add(data.getData());
         }
         if (uris.isEmpty()) {
-            if (nativeTheatreView != null) {
+            NoteNotificationHelper.cancelMediaNotification(this);
+        if (nativeTheatreView != null) {
             nativeTheatreView.destroyCompletely();
             nativeTheatreView = null;
         }
@@ -876,6 +907,19 @@ public class MainActivity extends Activity {
             getIntent().removeExtra("open_reminder_id");
             getIntent().removeExtra("open_reminder_kind");
             getIntent().removeExtra("open_reminder_priv");
+            return;
+        }
+        String openMtNoteId = getIntent().getStringExtra("open_mt_note_id");
+        if (openMtNoteId != null) {
+            String mtKind = getIntent().getStringExtra("open_mt_kind");
+            boolean mtPriv = getIntent().getBooleanExtra("open_mt_priv", false);
+            evalJs("window.openNoteFromMediaNotif&&window.openNoteFromMediaNotif("
+                    + JSONObject.quote(openMtNoteId) + ","
+                    + JSONObject.quote(mtKind == null ? "note" : mtKind) + ","
+                    + mtPriv + ")");
+            getIntent().removeExtra("open_mt_note_id");
+            getIntent().removeExtra("open_mt_kind");
+            getIntent().removeExtra("open_mt_priv");
             return;
         }
         String openNoteId = getIntent().getStringExtra("open_note_id");
@@ -1359,6 +1403,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        NoteNotificationHelper.cancelMediaNotification(this);
         if (nativeTheatreView != null) {
             nativeTheatreView.destroyCompletely();
             nativeTheatreView = null;

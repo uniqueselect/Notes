@@ -29,6 +29,14 @@ final class NoteNotificationHelper {
     static final String CHANNEL_REMINDERS = "usn_reminders_v1";
     static final String CHANNEL_PROGRESS = "usn_transfer_progress_v1";
     static final String CHANNEL_PROGRESS_DONE = "usn_transfer_done_v1";
+    static final String CHANNEL_MEDIA_PLAYBACK = "usn_media_playback_v1";
+
+    static final String ACTION_MEDIA_REW = "com.unique.select.notes.MEDIA_REW";
+    static final String ACTION_MEDIA_TOGGLE = "com.unique.select.notes.MEDIA_TOGGLE";
+    static final String ACTION_MEDIA_FWD = "com.unique.select.notes.MEDIA_FWD";
+    static final String ACTION_MEDIA_STOP = "com.unique.select.notes.MEDIA_STOP";
+    static final int ID_MEDIA_PLAYBACK = 4199;
+    static final String KEY_MEDIA_STATE_JSON = "active_media_notif_json";
 
     static final String ACTION_STAGE_TITLE = "com.unique.select.notes.STAGE_TITLE";
     static final String ACTION_STAGE_CONTENT = "com.unique.select.notes.STAGE_CONTENT";
@@ -644,6 +652,13 @@ final class NoteNotificationHelper {
             NotificationChannel progDone = new NotificationChannel(CHANNEL_PROGRESS_DONE, "Transfer Completed", NotificationManager.IMPORTANCE_HIGH);
             progDone.setDescription("Notifications when Copy, Move, Archive, or Unarchive finishes or fails.");
             nm.createNotificationChannel(progDone);
+
+            NotificationChannel mediaCh = new NotificationChannel(CHANNEL_MEDIA_PLAYBACK, "Mini Theatre Playback", NotificationManager.IMPORTANCE_LOW);
+            mediaCh.setDescription("Playback controls and direct jump back to active Note or Article video/audio.");
+            mediaCh.setSound(null, null);
+            mediaCh.enableVibration(false);
+            mediaCh.setShowBadge(false);
+            nm.createNotificationChannel(mediaCh);
         }
     }
 
@@ -914,6 +929,12 @@ final class NoteNotificationHelper {
                     safeToast(context, "Copied to clipboard.");
                 } catch (Exception ignored) { }
             }
+            return;
+        }
+
+        if (ACTION_MEDIA_REW.equals(action) || ACTION_MEDIA_TOGGLE.equals(action)
+                || ACTION_MEDIA_FWD.equals(action) || ACTION_MEDIA_STOP.equals(action)) {
+            MainActivity.handleMediaNotificationAction(context, action);
             return;
         }
 
@@ -1332,6 +1353,100 @@ final class NoteNotificationHelper {
         String raw = prefs.getString(KEY_PENDING_UNPINS, "[]");
         prefs.edit().putString(KEY_PENDING_UNPINS, "[]").commit();
         return raw;
+    }
+
+    @SuppressWarnings("deprecation")
+    static void showOrUpdateMediaNotification(Context context, String noteId, String noteKind,
+                                              String noteTitle, String mediaTitle, boolean isAudio,
+                                              boolean playing, boolean isPrivate) {
+        if (context == null) return;
+        try {
+            if (NotesStealthManager.isWidgetsSuppressed(context)) return;
+            ensureChannels(context);
+            String nId = noteId == null ? "" : noteId;
+            String nKind = (noteKind == null || noteKind.trim().isEmpty()) ? "note" : noteKind;
+            String nTitle = (noteTitle == null || noteTitle.trim().isEmpty())
+                    ? (isPrivate ? "Private Item" : (nKind.equals("article") ? "Article" : "Note"))
+                    : noteTitle.trim();
+            String mTitle = (mediaTitle == null || mediaTitle.trim().isEmpty())
+                    ? (isAudio ? "Audio" : "Video")
+                    : mediaTitle.trim();
+
+            JSONObject snap = new JSONObject()
+                    .put("noteId", nId)
+                    .put("noteKind", nKind)
+                    .put("noteTitle", nTitle)
+                    .put("mediaTitle", mTitle)
+                    .put("isAudio", isAudio)
+                    .put("playing", playing)
+                    .put("isPrivate", isPrivate);
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_MEDIA_STATE_JSON, snap.toString()).commit();
+
+            String modeWord = isAudio ? "Audio" : "Video";
+            String stateWord = playing ? "Playing" : "Paused";
+            String kindTag = "article".equals(nKind) ? "Article" : ("folder".equals(nKind) ? "Folder" : "Note");
+            String titleLine = isPrivate
+                    ? (stateWord + " " + modeWord + " · Private")
+                    : (stateWord + " " + modeWord + " · " + kindTag + ": " + nTitle);
+            String bodyLine = isPrivate ? "Tap to return & unlock Mini Theatre" : (mTitle + " · Tap to open in " + kindTag);
+
+            Intent openIntent = new Intent(context, MainActivity.class)
+                    .putExtra("open_mt_note_id", nId)
+                    .putExtra("open_mt_kind", nKind)
+                    .putExtra("open_mt_priv", isPrivate)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent openPi = PendingIntent.getActivity(context, ID_MEDIA_PLAYBACK + 10, openIntent, immutableFlags());
+
+            PendingIntent rewPi = PendingIntent.getBroadcast(context, ID_MEDIA_PLAYBACK + 1, fgBroadcastIntent(context, ACTION_MEDIA_REW), immutableFlags());
+            PendingIntent togPi = PendingIntent.getBroadcast(context, ID_MEDIA_PLAYBACK + 2, fgBroadcastIntent(context, ACTION_MEDIA_TOGGLE), immutableFlags());
+            PendingIntent fwdPi = PendingIntent.getBroadcast(context, ID_MEDIA_PLAYBACK + 3, fgBroadcastIntent(context, ACTION_MEDIA_FWD), immutableFlags());
+            PendingIntent stopPi = PendingIntent.getBroadcast(context, ID_MEDIA_PLAYBACK + 4, fgBroadcastIntent(context, ACTION_MEDIA_STOP), immutableFlags());
+
+            Notification.Builder b = builderFor(context, CHANNEL_MEDIA_PLAYBACK)
+                    .setSmallIcon(isAudio ? android.R.drawable.ic_lock_silent_mode_off : android.R.drawable.ic_media_play)
+                    .setContentTitle(titleLine)
+                    .setContentText(bodyLine)
+                    .setContentIntent(openPi)
+                    .setOngoing(playing)
+                    .setOnlyAlertOnce(true)
+                    .setAutoCancel(false);
+            if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_LOW);
+            if (Build.VERSION.SDK_INT >= 21) {
+                b.setVisibility(isPrivate ? Notification.VISIBILITY_SECRET : Notification.VISIBILITY_PUBLIC);
+            }
+            if (Build.VERSION.SDK_INT >= 20) {
+                b.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_rew, "-10s", rewPi).build());
+                b.addAction(new Notification.Action.Builder(
+                        playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                        playing ? "Pause" : "Play", togPi).build());
+                b.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_ff, "+10s", fwdPi).build());
+                b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Close", stopPi).build());
+            }
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(ID_MEDIA_PLAYBACK, b.build());
+        } catch (Exception ignored) { }
+    }
+
+    static void refreshMediaNotificationPlaying(Context context, boolean playing) {
+        if (context == null) return;
+        try {
+            String raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MEDIA_STATE_JSON, "");
+            if (raw.isEmpty()) return;
+            JSONObject obj = new JSONObject(raw);
+            showOrUpdateMediaNotification(context, obj.optString("noteId", ""), obj.optString("noteKind", "note"),
+                    obj.optString("noteTitle", "Note"), obj.optString("mediaTitle", "Media"),
+                    obj.optBoolean("isAudio", false), playing, obj.optBoolean("isPrivate", false));
+        } catch (Exception ignored) { }
+    }
+
+    static void cancelMediaNotification(Context context) {
+        if (context == null) return;
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_MEDIA_STATE_JSON).commit();
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(ID_MEDIA_PLAYBACK);
+        } catch (Exception ignored) { }
     }
 
     @SuppressWarnings("deprecation")
