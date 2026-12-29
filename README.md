@@ -9,16 +9,16 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.15`** *(Latest)*: `v3.0.15` (`versionCode 71`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.15)
-> * **Prior Versions**: `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.16`** *(Latest)*: `v3.0.16` (`versionCode 72`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.16)
+> * **Prior Versions**: `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Native Mini Theatre, Stream URL & Floating Player**: Embedded `TextureView` + `MediaCodec` / `AudioTrack` engine for Video, Audio & Stream URLs (`HW`, `HW+`, `SW`, `SW Audio` PCM), Audio Track & Subtitle (`.srt`/`.vtt`/`.ass` + live sync) pickers, swipe gestures, draggable app-wide **Floating** window, **Pin**, and per-Note resume.
-* **Image Watermarks & In-Notepad Cropper**: Watermark Studio with search, per-item/bulk delete, live opacity/size/position preview, manual/auto apply, revert original, plus interactive aspect crop & `90°` rotate via long-press inside Notepad.
-* **Archive Explorer, Files + & Auth Combinations**: Full-screen archive browsing (`Move`, `Copy`, `Clear`, `Delete All`, `Extract All`), live `Files +` storage counter, multi-factor `Bio`/`PIN`/`Password` locks, active formatting selection bar, Calculator Disguise, Notification Tile & Widget.
+* **Native Mini Theatre, Stream URL & Floating Player**: Embedded `TextureView` + `MediaCodec` / `AudioTrack` engine for Video, Audio & Stream URLs (`HW`, `HW+`, `SW`), sleek icon controls with active highlight states, pinch/button zoom (`−`/`+`), aspect-preserving resize bar, `📷` frame capture, `0%–100%` per-note video brightness, draggable **Floating** PIP window, playback Notification Tile with direct jump back to Note/Article, and per-Note resume.
+* **Image Watermarks, Cropper & Floating Trackball Plugins**: Watermark Studio (search, single/all delete, live preview, manual/auto apply, revert), interactive aspect crop & `90°` rotate inside Notepad, plus draggable **Floating** HTML5 plugins/games controllable via Trackball cursor/keys.
+* **Archive Explorer, Files + & Auth Combinations**: Full-screen archive explorer (`Move`, `Copy`, `Clear`, `Delete All`, `Extract All`), live `Files +` count, `Note BG`, active text selection bubble, multi-factor `Bio`/`PIN`/`Password` locks, Calculator Disguise, Notification Tile & Home Widget.
 
 ---
 
@@ -27,18 +27,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.15` (`versionCode 71`) |
+| **Current Release** | `v3.0.16` (`versionCode 72`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB, Scoped Storage & Keystore Multi-Factor Biometric/PIN/Password Locks |
-| **Download APK** | [`Unique-Select-Notes-v3.0.15.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.15) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.16.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.16) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.15`)
+## Build From Source (`3.0.16`)
 
 ```bash
-git clone -b 3.0.15 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.16 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
