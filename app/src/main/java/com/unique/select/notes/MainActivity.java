@@ -116,12 +116,29 @@ public class MainActivity extends Activity {
                     act.evalJs("window.onNativeMtEvent&&window.onNativeMtEvent('{\"type\":\"action\",\"action\":\"notif-stop\"}')");
                     return;
                 }
-                if (NoteNotificationHelper.ACTION_MEDIA_REW.equals(action)) {
+                if (NoteNotificationHelper.ACTION_MEDIA_PREV.equals(action)) {
+                    act.evalJs("window.onNativeMtEvent&&window.onNativeMtEvent('{\"type\":\"action\",\"action\":\"notif-prev\"}')");
+                } else if (NoteNotificationHelper.ACTION_MEDIA_NEXT.equals(action)) {
+                    act.evalJs("window.onNativeMtEvent&&window.onNativeMtEvent('{\"type\":\"action\",\"action\":\"notif-next\"}')");
+                } else if (NoteNotificationHelper.ACTION_MEDIA_REW.equals(action)) {
                     v.seekBy(-10000L);
                 } else if (NoteNotificationHelper.ACTION_MEDIA_FWD.equals(action)) {
                     v.seekBy(10000L);
                 } else if (NoteNotificationHelper.ACTION_MEDIA_TOGGLE.equals(action)) {
                     v.togglePlayPause();
+                }
+            }
+        });
+    }
+
+    static void handleMediaNotificationSeek(final Context ctx, final long posMs) {
+        final MainActivity act = liveRef.get();
+        if (act == null || act.isFinishing()) return;
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                NativeTheatreMediaView v = act.getNativeTheatreView();
+                if (v != null) {
+                    v.seekTo(posMs);
                 }
             }
         });

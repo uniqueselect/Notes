@@ -3,8 +3,14 @@ package com.unique.select.notes;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -17,8 +23,10 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.TimedText;
+import android.media.audiofx.LoudnessEnhancer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -35,8 +43,11 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -85,8 +96,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
 
     private TextureView textureView;
     private Surface renderSurface;
+    private SurfaceTexture activeSurfaceTexture;
     private View darkVeil;
     private LinearLayout audioStageBadge;
+    private ImageView audioCoverView;
     private TextView audioTitleView;
     private TextView audioMetaView;
 
@@ -94,12 +107,20 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private LinearLayout bottomStrip;
     private LinearLayout gesturePill;
     private TextView gestureTextView;
+    private ProgressBar gestureMeterBar;
     private TextView subtitleView;
-    private TextView unlockCornerBtn;
+    private HudButton unlockCornerBtn;
 
-    private TextView btnPin, btnDecoder, btnAudioTrack, btnSub, btnSpeed, btnZoomOut, btnZoomIn, btnSnap, btnFloat;
-    private TextView btnPlayPause, btnRew, btnFwd, btnAspect, btnLoop, btnLock, timeText;
+    private HudButton btnPin, btnStream, btnDecoder, btnAudioTrack, btnSub, btnSpeed, btnZoomOut, btnZoomIn, btnSnap, btnFloat;
+    private HudButton btnPlayPause, btnRew, btnFwd, btnAspect, btnLoop, btnLock;
+    private TextView timeText;
     private SeekBar seekBar;
+    private int lastLayoutCompact = -1;
+
+    // Explicit user-click tracking so no button starts precoloured
+    private boolean userToggledDecoder = false;
+    private boolean userToggledAudio = false;
+    private boolean userToggledSub = false;
 
     // Playback state
     private String currentKey = "";
@@ -108,6 +129,12 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private String currentTitle = "Media";
     private boolean audioOnly = false;
     private String decoderMode = "HW"; // HW, HW+, SW
+    private boolean swAudioBoostEnabled = false;
+    private volatile float volGainBoost = 1.0f; // 1.0x..2.0x linear software gain
+    private int virtualVolStep = 0;
+    private LoudnessEnhancer hwLoudnessEnhancer;
+    private Bitmap currentCoverArt;
+    private int coverLoadGen = 0;
     private float playSpeed = 1.0f;
     private float userZoom = 1.0f;
     private int aspectMode = 0; // 0=Fit, 1=Crop, 2=Stretch
@@ -208,66 +235,339 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         return d;
     }
 
-    private TextView makeBtn(String label, OnClickListener listener) {
-        TextView tv = new TextView(activity);
-        tv.setText(label);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setSingleLine(true);
-        tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(5), dp(2), dp(5), dp(2));
-        tv.setBackground(pillBg(Color.argb(120, 14, 20, 30), Color.argb(65, 255, 255, 255), 7));
-        tv.setOnClickListener(listener);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(3);
-        tv.setLayoutParams(lp);
-        return tv;
+    /**
+     * Standalone Canvas Drawable rendering crisp vector HUD icons through ImageView (API 19-37 safe).
+     */
+    private final class VectorIconDrawable extends android.graphics.drawable.Drawable {
+        final String kind;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rf = new RectF();
+
+        VectorIconDrawable(String kind) {
+            this.kind = kind == null ? "" : kind;
+            p.setColor(Color.WHITE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        @Override public int getIntrinsicWidth() { return dp(16); }
+        @Override public int getIntrinsicHeight() { return dp(16); }
+        @Override public void setAlpha(int alpha) { p.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); invalidateSelf(); }
+        @SuppressWarnings("deprecation")
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+
+        @Override
+        public void draw(Canvas c) {
+            android.graphics.Rect b = getBounds();
+            int bw = b.width(), bh = b.height();
+            if (bw <= 2 || bh <= 2 || TextUtils.isEmpty(kind)) return;
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float sz = Math.max(dp(10), Math.min(bw, bh) * 0.84f);
+            float r = sz * 0.5f;
+            float sw = Math.max(1.8f, sz * 0.12f);
+            p.setColor(Color.WHITE);
+            p.setStrokeWidth(sw);
+            path.reset();
+
+            if ("play".equals(kind)) {
+                p.setStyle(Paint.Style.FILL);
+                path.moveTo(cx - r * 0.42f, cy - r * 0.72f);
+                path.lineTo(cx + r * 0.70f, cy);
+                path.lineTo(cx - r * 0.42f, cy + r * 0.72f);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("pause".equals(kind)) {
+                p.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(new RectF(cx - r * 0.58f, cy - r * 0.68f, cx - r * 0.14f, cy + r * 0.68f), 2f, 2f, p);
+                c.drawRoundRect(new RectF(cx + r * 0.14f, cy - r * 0.68f, cx + r * 0.58f, cy + r * 0.68f), 2f, 2f, p);
+            } else if ("rew".equals(kind)) {
+                p.setStyle(Paint.Style.FILL);
+                path.moveTo(cx, cy - r * 0.60f);
+                path.lineTo(cx - r * 0.78f, cy);
+                path.lineTo(cx, cy + r * 0.60f);
+                path.close();
+                c.drawPath(path, p);
+                path.reset();
+                path.moveTo(cx + r * 0.78f, cy - r * 0.60f);
+                path.lineTo(cx + r * 0.02f, cy);
+                path.lineTo(cx + r * 0.78f, cy + r * 0.60f);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("fwd".equals(kind)) {
+                p.setStyle(Paint.Style.FILL);
+                path.moveTo(cx, cy - r * 0.60f);
+                path.lineTo(cx + r * 0.78f, cy);
+                path.lineTo(cx, cy + r * 0.60f);
+                path.close();
+                c.drawPath(path, p);
+                path.reset();
+                path.moveTo(cx - r * 0.78f, cy - r * 0.60f);
+                path.lineTo(cx - r * 0.02f, cy);
+                path.lineTo(cx - r * 0.78f, cy + r * 0.60f);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("pin".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                c.drawLine(cx - r * 0.44f, cy - r * 0.72f, cx + r * 0.44f, cy - r * 0.72f, p);
+                path.moveTo(cx - r * 0.30f, cy - r * 0.72f);
+                path.lineTo(cx - r * 0.50f, cy + r * 0.12f);
+                path.lineTo(cx + r * 0.50f, cy + r * 0.12f);
+                path.lineTo(cx + r * 0.30f, cy - r * 0.72f);
+                c.drawPath(path, p);
+                c.drawLine(cx, cy + r * 0.12f, cx, cy + r * 0.82f, p);
+            } else if ("stream".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                c.drawCircle(cx, cy, r * 0.78f, p);
+                rf.set(cx - r * 0.38f, cy - r * 0.78f, cx + r * 0.38f, cy + r * 0.78f);
+                c.drawOval(rf, p);
+                c.drawLine(cx - r * 0.78f, cy, cx + r * 0.78f, cy, p);
+            } else if ("audio".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                path.moveTo(cx - r * 0.24f, cy + r * 0.42f);
+                path.lineTo(cx - r * 0.24f, cy - r * 0.58f);
+                path.lineTo(cx + r * 0.56f, cy - r * 0.74f);
+                path.lineTo(cx + r * 0.56f, cy + r * 0.28f);
+                c.drawPath(path, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx - r * 0.46f, cy + r * 0.46f, r * 0.26f, p);
+                c.drawCircle(cx + r * 0.34f, cy + r * 0.32f, r * 0.26f, p);
+            } else if ("zoom_out".equals(kind) || "zoom_in".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                c.drawCircle(cx - r * 0.16f, cy - r * 0.16f, r * 0.54f, p);
+                c.drawLine(cx + r * 0.24f, cy + r * 0.24f, cx + r * 0.78f, cy + r * 0.78f, p);
+                c.drawLine(cx - r * 0.42f, cy - r * 0.16f, cx + r * 0.10f, cy - r * 0.16f, p);
+                if ("zoom_in".equals(kind)) {
+                    c.drawLine(cx - r * 0.16f, cy - r * 0.42f, cx - r * 0.16f, cy + r * 0.10f, p);
+                }
+            } else if ("snap".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                rf.set(cx - r * 0.80f, cy - r * 0.44f, cx + r * 0.80f, cy + r * 0.64f);
+                c.drawRoundRect(rf, 3f, 3f, p);
+                c.drawCircle(cx, cy + r * 0.10f, r * 0.30f, p);
+                c.drawLine(cx - r * 0.30f, cy - r * 0.44f, cx - r * 0.16f, cy - r * 0.68f, p);
+                c.drawLine(cx - r * 0.16f, cy - r * 0.68f, cx + r * 0.16f, cy - r * 0.68f, p);
+                c.drawLine(cx + r * 0.16f, cy - r * 0.68f, cx + r * 0.30f, cy - r * 0.44f, p);
+            } else if ("float".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                rf.set(cx - r * 0.80f, cy - r * 0.60f, cx + r * 0.80f, cy + r * 0.60f);
+                c.drawRoundRect(rf, 2.5f, 2.5f, p);
+                p.setStyle(Paint.Style.FILL);
+                rf.set(cx - r * 0.02f, cy - r * 0.02f, cx + r * 0.58f, cy + r * 0.42f);
+                c.drawRoundRect(rf, 1.5f, 1.5f, p);
+            } else if ("aspect".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                float d = r * 0.76f, k = r * 0.34f;
+                c.drawLine(cx - d, cy - d, cx - k, cy - d, p);
+                c.drawLine(cx - d, cy - d, cx - d, cy - k, p);
+                c.drawLine(cx + d, cy - d, cx + k, cy - d, p);
+                c.drawLine(cx + d, cy - d, cx + d, cy - k, p);
+                c.drawLine(cx - d, cy + d, cx - k, cy + d, p);
+                c.drawLine(cx - d, cy + d, cx - d, cy + k, p);
+                c.drawLine(cx + d, cy + d, cx + k, cy + d, p);
+                c.drawLine(cx + d, cy + d, cx + d, cy + k, p);
+            } else if ("loop".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                rf.set(cx - r * 0.70f, cy - r * 0.48f, cx + r * 0.70f, cy + r * 0.48f);
+                c.drawArc(rf, 185f, 145f, false, p);
+                c.drawArc(rf, 5f, 145f, false, p);
+                c.drawLine(cx + r * 0.52f, cy - r * 0.62f, cx + r * 0.74f, cy - r * 0.14f, p);
+                c.drawLine(cx + r * 0.28f, cy - r * 0.22f, cx + r * 0.74f, cy - r * 0.14f, p);
+                c.drawLine(cx - r * 0.52f, cy + r * 0.62f, cx - r * 0.74f, cy + r * 0.14f, p);
+                c.drawLine(cx - r * 0.28f, cy + r * 0.22f, cx - r * 0.74f, cy + r * 0.14f, p);
+            } else if ("lock".equals(kind) || "unlock".equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                rf.set(cx - r * 0.60f, cy - r * 0.12f, cx + r * 0.60f, cy + r * 0.72f);
+                c.drawRoundRect(rf, 2.5f, 2.5f, p);
+                float sl = "unlock".equals(kind) ? (cx - r * 0.14f) : (cx - r * 0.38f);
+                float sr = "unlock".equals(kind) ? (cx + r * 0.60f) : (cx + r * 0.38f);
+                rf.set(sl, cy - r * 0.74f, sr, cy + r * 0.12f);
+                c.drawArc(rf, 180f, 180f, false, p);
+                c.drawLine(sl, cy - r * 0.32f, sl, cy - r * 0.12f, p);
+                if ("lock".equals(kind)) {
+                    c.drawLine(sr, cy - r * 0.32f, sr, cy - r * 0.12f, p);
+                }
+            }
+        }
+    }
+
+    /**
+     * Genuine composite ImageView + TextView button so vector icons render reliably across all Android builds.
+     */
+    private final class HudButton extends LinearLayout {
+        final ImageView iconView;
+        final TextView labelView;
+        boolean selectedState = false;
+
+        HudButton(Context ctx, String iconKind, String label) {
+            super(ctx);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER);
+            setPadding(dp(4), dp(2), dp(4), dp(2));
+
+            iconView = new ImageView(ctx);
+            iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LayoutParams iLp = new LayoutParams(dp(15), dp(15));
+            addView(iconView, iLp);
+
+            labelView = new TextView(ctx);
+            labelView.setTextColor(Color.WHITE);
+            labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            labelView.setTypeface(Typeface.DEFAULT_BOLD);
+            labelView.setSingleLine(true);
+            labelView.setEllipsize(TextUtils.TruncateAt.END);
+            labelView.setGravity(Gravity.CENTER);
+            labelView.setIncludeFontPadding(false);
+            LayoutParams tLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            addView(labelView, tLp);
+
+            setIconKind(iconKind);
+            setText(label);
+        }
+
+        void setIconKind(String k) {
+            if (!TextUtils.isEmpty(k)) {
+                iconView.setImageDrawable(new VectorIconDrawable(k));
+                iconView.setVisibility(VISIBLE);
+            } else {
+                iconView.setImageDrawable(null);
+                iconView.setVisibility(GONE);
+            }
+            syncGap();
+        }
+
+        void setText(String s) {
+            if (!TextUtils.isEmpty(s)) {
+                labelView.setText(s);
+                labelView.setVisibility(VISIBLE);
+            } else {
+                labelView.setText("");
+                labelView.setVisibility(GONE);
+            }
+            syncGap();
+        }
+
+        void setTextSizeSp(float sp) {
+            labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        }
+
+        private void syncGap() {
+            LayoutParams tLp = (LayoutParams) labelView.getLayoutParams();
+            int gap = (iconView.getVisibility() == VISIBLE && labelView.getVisibility() == VISIBLE) ? dp(3) : 0;
+            if (tLp.leftMargin != gap) {
+                tLp.leftMargin = gap;
+                labelView.setLayoutParams(tLp);
+            }
+        }
+    }
+
+    private void animateBtnTap(View v) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.setScaleX(0.84f);
+        v.setScaleY(0.84f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(170)
+                .setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    private void flashMomentaryBtn(final HudButton btn) {
+        if (btn == null) return;
+        syncBtnHighlight(btn, true);
+        mainHandler.postDelayed(new Runnable() {
+            @Override public void run() { syncBtnHighlight(btn, false); }
+        }, 190);
+    }
+
+    private HudButton makeBtn(String iconKind, String label, final OnClickListener listener) {
+        final HudButton hb = new HudButton(activity, iconKind, label);
+        hb.setBackground(pillBg(Color.argb(140, 15, 28, 48), Color.argb(85, 148, 163, 184), 8));
+        hb.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                animateBtnTap(v);
+                if (listener != null) listener.onClick(v);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+        lp.leftMargin = dp(2);
+        lp.rightMargin = dp(2);
+        hb.setLayoutParams(lp);
+        return hb;
+    }
+
+    private void rebuildTextureView(boolean forVideo) {
+        if (renderSurface != null) {
+            try { renderSurface.release(); } catch (Exception ignored) { }
+            renderSurface = null;
+        }
+        if (textureView != null) {
+            try { removeView(textureView); } catch (Exception ignored) { }
+            textureView = null;
+        }
+        if (forVideo) {
+            textureView = new TextureView(activity);
+            textureView.setSurfaceTextureListener(this);
+            FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER);
+            addView(textureView, 0, tLp);
+        }
     }
 
     private void buildUi() {
-        textureView = new TextureView(activity);
-        textureView.setSurfaceTextureListener(this);
-        FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER);
-        addView(textureView, tLp);
+        rebuildTextureView(true);
 
         darkVeil = new View(activity);
         darkVeil.setBackgroundColor(Color.BLACK);
         darkVeil.setAlpha(0f);
         addView(darkVeil, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        // Audio-only clean stage card (center)
+        // Audio-only clean stage card with embedded album cover art
         audioStageBadge = new LinearLayout(activity);
-        audioStageBadge.setOrientation(LinearLayout.VERTICAL);
-        audioStageBadge.setGravity(Gravity.CENTER);
-        audioStageBadge.setPadding(dp(12), dp(8), dp(12), dp(8));
-        audioStageBadge.setBackground(pillBg(Color.argb(190, 18, 25, 36), Color.argb(110, 96, 165, 250), 12));
+        audioStageBadge.setOrientation(LinearLayout.HORIZONTAL);
+        audioStageBadge.setGravity(Gravity.CENTER_VERTICAL);
+        audioStageBadge.setPadding(dp(10), dp(7), dp(12), dp(7));
+        audioStageBadge.setBackground(pillBg(Color.argb(235, 16, 30, 52), Color.argb(175, 96, 165, 250), 12));
+
+        audioCoverView = new ImageView(activity);
+        audioCoverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        audioCoverView.setBackground(pillBg(Color.argb(220, 30, 58, 138), Color.argb(165, 147, 197, 253), 10));
+        audioCoverView.setImageDrawable(new VectorIconDrawable("audio"));
+        audioCoverView.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams covLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        covLp.rightMargin = dp(10);
+        audioStageBadge.addView(audioCoverView, covLp);
+
+        LinearLayout audioTextCol = new LinearLayout(activity);
+        audioTextCol.setOrientation(LinearLayout.VERTICAL);
+        audioTextCol.setGravity(Gravity.CENTER_VERTICAL);
         audioTitleView = new TextView(activity);
         audioTitleView.setTextColor(Color.WHITE);
-        audioTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        audioTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         audioTitleView.setTypeface(Typeface.DEFAULT_BOLD);
-        audioTitleView.setMaxLines(1);
+        audioTitleView.setMaxLines(2);
         audioTitleView.setEllipsize(TextUtils.TruncateAt.END);
         audioMetaView = new TextView(activity);
         audioMetaView.setTextColor(Color.rgb(147, 197, 253));
         audioMetaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        audioStageBadge.addView(audioTitleView);
-        audioStageBadge.addView(audioMetaView);
+        audioTextCol.addView(audioTitleView);
+        audioTextCol.addView(audioMetaView);
+        audioStageBadge.addView(audioTextCol, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         audioStageBadge.setVisibility(GONE);
         FrameLayout.LayoutParams aLp = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        aLp.leftMargin = dp(16);
-        aLp.rightMargin = dp(16);
+        aLp.leftMargin = dp(14);
+        aLp.rightMargin = dp(14);
+        aLp.bottomMargin = dp(12);
         addView(audioStageBadge, aLp);
 
-        // Top overlay control strip (sleek icons: Pin, Decoder, Aud, Sub, Speed, Zoom-, Zoom+, Snap, Float)
+        // Top overlay control strip: full-width equal weighted buttons with vector icons
         topStrip = new LinearLayout(activity);
         topStrip.setOrientation(LinearLayout.HORIZONTAL);
         topStrip.setGravity(Gravity.CENTER_VERTICAL);
-        topStrip.setPadding(dp(5), dp(3), dp(3), dp(3));
+        topStrip.setPadding(dp(4), dp(4), dp(4), dp(4));
         topStrip.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.argb(185, 8, 11, 16), Color.argb(25, 8, 11, 16), Color.TRANSPARENT}));
+                new int[]{Color.argb(195, 8, 11, 16), Color.argb(30, 8, 11, 16), Color.TRANSPARENT}));
 
-        btnPin = makeBtn("\uD83D\uDCCC", new OnClickListener() {
+        btnPin = makeBtn("pin", "", new OnClickListener() {
             @Override public void onClick(View v) {
                 pinned = !pinned;
                 syncBtnHighlight(btnPin, pinned);
@@ -275,56 +575,72 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 emitAction("pin", null);
             }
         });
-        btnDecoder = makeBtn("HW", new OnClickListener() {
+        btnStream = makeBtn("stream", "", new OnClickListener() {
             @Override public void onClick(View v) {
+                flashMomentaryBtn(btnStream);
+                scheduleAutoHide();
+                emitAction("streamurl", null);
+            }
+        });
+        btnDecoder = makeBtn("", "HW", new OnClickListener() {
+            @Override public void onClick(View v) {
+                userToggledDecoder = true;
+                flashMomentaryBtn(btnDecoder);
                 scheduleAutoHide();
                 emitAction("decoder", null);
             }
         });
-        btnAudioTrack = makeBtn("\uD83C\uDFB5", new OnClickListener() {
+        btnAudioTrack = makeBtn("audio", "", new OnClickListener() {
             @Override public void onClick(View v) {
+                userToggledAudio = true;
+                flashMomentaryBtn(btnAudioTrack);
                 scheduleAutoHide();
                 emitAction("audio-track", null);
             }
         });
-        btnSub = makeBtn("CC", new OnClickListener() {
+        btnSub = makeBtn("", "CC", new OnClickListener() {
             @Override public void onClick(View v) {
+                userToggledSub = true;
+                flashMomentaryBtn(btnSub);
                 scheduleAutoHide();
                 emitAction("subtitle", null);
             }
         });
-        btnSpeed = makeBtn("1.0x", new OnClickListener() {
+        btnSpeed = makeBtn("", "1.0x", new OnClickListener() {
             @Override public void onClick(View v) {
                 scheduleAutoHide();
                 cycleSpeed();
                 emitAction("speed-changed", null);
             }
         });
-        btnZoomOut = makeBtn("\u2212", new OnClickListener() {
+        btnZoomOut = makeBtn("zoom_out", "", new OnClickListener() {
             @Override public void onClick(View v) {
+                flashMomentaryBtn(btnZoomOut);
                 scheduleAutoHide();
                 adjustZoom(-0.25f);
             }
         });
-        btnZoomIn = makeBtn("+", new OnClickListener() {
+        btnZoomIn = makeBtn("zoom_in", "", new OnClickListener() {
             @Override public void onClick(View v) {
+                flashMomentaryBtn(btnZoomIn);
                 scheduleAutoHide();
                 adjustZoom(0.25f);
             }
         });
-        btnSnap = makeBtn("\uD83D\uDCF7", new OnClickListener() {
+        btnSnap = makeBtn("snap", "", new OnClickListener() {
             @Override public void onClick(View v) {
                 scheduleAutoHide();
                 captureVideoSnapshot();
             }
         });
-        btnFloat = makeBtn("\u29C9", new OnClickListener() {
+        btnFloat = makeBtn("float", "", new OnClickListener() {
             @Override public void onClick(View v) {
                 scheduleAutoHide();
                 emitAction("float", null);
             }
         });
         topStrip.addView(btnPin);
+        topStrip.addView(btnStream);
         topStrip.addView(btnDecoder);
         topStrip.addView(btnAudioTrack);
         topStrip.addView(btnSub);
@@ -351,26 +667,39 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         subLp.rightMargin = dp(12);
         addView(subtitleView, subLp);
 
-        // Center gesture HUD pill
+        // Center animated gesture HUD pill + progress meter
         gesturePill = new LinearLayout(activity);
-        gesturePill.setOrientation(LinearLayout.HORIZONTAL);
+        gesturePill.setOrientation(LinearLayout.VERTICAL);
         gesturePill.setGravity(Gravity.CENTER);
-        gesturePill.setPadding(dp(12), dp(6), dp(12), dp(6));
-        gesturePill.setBackground(pillBg(Color.argb(215, 14, 18, 26), Color.argb(140, 147, 197, 253), 14));
+        gesturePill.setPadding(dp(14), dp(7), dp(14), dp(7));
+        gesturePill.setBackground(pillBg(Color.argb(225, 12, 17, 26), Color.argb(165, 147, 197, 253), 14));
         gestureTextView = new TextView(activity);
         gestureTextView.setTextColor(Color.WHITE);
         gestureTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         gestureTextView.setTypeface(Typeface.DEFAULT_BOLD);
+        gestureTextView.setGravity(Gravity.CENTER);
         gesturePill.addView(gestureTextView);
+
+        gestureMeterBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        gestureMeterBar.setMax(100);
+        gestureMeterBar.setProgress(50);
+        if (gestureMeterBar.getProgressDrawable() != null) {
+            gestureMeterBar.getProgressDrawable().setColorFilter(Color.rgb(96, 165, 250), PorterDuff.Mode.SRC_IN);
+        }
+        LinearLayout.LayoutParams gmLp = new LinearLayout.LayoutParams(dp(106), dp(5));
+        gmLp.topMargin = dp(5);
+        gestureMeterBar.setVisibility(GONE);
+        gesturePill.addView(gestureMeterBar, gmLp);
+
         gesturePill.setVisibility(GONE);
         addView(gesturePill, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // Bottom overlay strip (SeekBar + compact buttons)
+        // Bottom overlay strip (SeekBar + full-width weighted action buttons)
         bottomStrip = new LinearLayout(activity);
         bottomStrip.setOrientation(LinearLayout.VERTICAL);
-        bottomStrip.setPadding(dp(6), dp(4), dp(6), dp(5));
+        bottomStrip.setPadding(dp(5), dp(4), dp(5), dp(5));
         bottomStrip.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{Color.argb(215, 8, 11, 16), Color.argb(60, 8, 11, 16), Color.TRANSPARENT}));
+                new int[]{Color.argb(215, 8, 11, 16), Color.argb(65, 8, 11, 16), Color.TRANSPARENT}));
 
         LinearLayout seekRow = new LinearLayout(activity);
         seekRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -382,7 +711,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 if (fromUser && durationMs > 0) {
                     long t = (durationMs * p) / 1000L;
                     timeText.setText(formatMs(t) + " / " + formatMs(durationMs));
-                    showGestureHud(formatMs(t));
+                    showGestureHud(formatMs(t), p, 1000);
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {
@@ -411,19 +740,19 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         actRow.setGravity(Gravity.CENTER_VERTICAL);
         actRow.setPadding(0, dp(2), 0, 0);
 
-        btnPlayPause = makeBtn("\u25B6", new OnClickListener() {
-            @Override public void onClick(View v) { togglePlayPause(); scheduleAutoHide(); }
+        btnPlayPause = makeBtn("play", "", new OnClickListener() {
+            @Override public void onClick(View v) { togglePlayPause(); flashMomentaryBtn(btnPlayPause); scheduleAutoHide(); }
         });
-        btnRew = makeBtn("\u23EA", new OnClickListener() {
-            @Override public void onClick(View v) { seekBy(-10000L); scheduleAutoHide(); }
+        btnRew = makeBtn("rew", "", new OnClickListener() {
+            @Override public void onClick(View v) { seekBy(-10000L); flashMomentaryBtn(btnRew); showGestureHud("-10s"); scheduleAutoHide(); }
         });
-        btnFwd = makeBtn("\u23E9", new OnClickListener() {
-            @Override public void onClick(View v) { seekBy(10000L); scheduleAutoHide(); }
+        btnFwd = makeBtn("fwd", "", new OnClickListener() {
+            @Override public void onClick(View v) { seekBy(10000L); flashMomentaryBtn(btnFwd); showGestureHud("+10s"); scheduleAutoHide(); }
         });
-        btnAspect = makeBtn("\u26F6", new OnClickListener() {
+        btnAspect = makeBtn("aspect", "", new OnClickListener() {
             @Override public void onClick(View v) { cycleAspect(); scheduleAutoHide(); }
         });
-        btnLoop = makeBtn("\uD83D\uDD01", new OnClickListener() {
+        btnLoop = makeBtn("loop", "", new OnClickListener() {
             @Override public void onClick(View v) {
                 looping = !looping;
                 syncBtnHighlight(btnLoop, looping);
@@ -431,7 +760,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 scheduleAutoHide();
             }
         });
-        btnLock = makeBtn("\uD83D\uDD12", new OnClickListener() {
+        btnLock = makeBtn("lock", "", new OnClickListener() {
             @Override public void onClick(View v) { setLocked(true); }
         });
         actRow.addView(btnPlayPause);
@@ -443,9 +772,12 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         bottomStrip.addView(actRow);
         addView(bottomStrip, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-        unlockCornerBtn = makeBtn("\uD83D\uDD13 Unlock", new OnClickListener() {
+        unlockCornerBtn = makeBtn("unlock", "Unlock", new OnClickListener() {
             @Override public void onClick(View v) { setLocked(false); }
         });
+        LinearLayout.LayoutParams ulLp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(29));
+        unlockCornerBtn.setLayoutParams(ulLp);
+        unlockCornerBtn.setPadding(dp(10), dp(3), dp(10), dp(3));
         unlockCornerBtn.setVisibility(GONE);
         FrameLayout.LayoutParams uLp = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
         uLp.leftMargin = dp(8);
@@ -453,25 +785,28 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         addView(unlockCornerBtn, uLp);
     }
 
-    private void syncBtnHighlight(TextView btn, boolean on) {
+    private void syncBtnHighlight(HudButton btn, boolean on) {
         if (btn == null) return;
+        btn.selectedState = on;
         btn.setBackground(pillBg(
-                on ? Color.argb(225, 37, 99, 235) : Color.argb(120, 14, 20, 30),
-                on ? Color.argb(235, 147, 197, 253) : Color.argb(65, 255, 255, 255),
-                7));
-        btn.setTextColor(Color.WHITE);
+                on ? Color.argb(235, 37, 99, 235) : Color.argb(140, 15, 28, 48),
+                on ? Color.argb(245, 186, 230, 253) : Color.argb(85, 148, 163, 184),
+                8));
     }
 
     private void syncAllHudHighlights() {
         syncBtnHighlight(btnPin, pinned);
-        syncBtnHighlight(btnDecoder, !"HW".equals(decoderMode));
-        syncBtnHighlight(btnAudioTrack, audioTracksJson.length() > 1);
+        syncBtnHighlight(btnStream, false);
+        syncBtnHighlight(btnDecoder, userToggledDecoder && !"HW".equals(decoderMode));
+        syncBtnHighlight(btnAudioTrack, userToggledAudio && swAudioBoostEnabled);
         syncBtnHighlight(btnSub, !externalSubCues.isEmpty() || selectedSubTrack >= 0);
         syncBtnHighlight(btnSpeed, Math.abs(playSpeed - 1.0f) > 0.05f);
         syncBtnHighlight(btnZoomOut, userZoom < 0.98f);
         syncBtnHighlight(btnZoomIn, userZoom > 1.02f);
         syncBtnHighlight(btnFloat, floating);
-        syncBtnHighlight(btnPlayPause, isPlayingSafe());
+        boolean playingNow = isPlayingSafe();
+        btnPlayPause.setIconKind(playingNow ? "pause" : "play");
+        syncBtnHighlight(btnPlayPause, false);
         syncBtnHighlight(btnAspect, aspectMode != 0);
         syncBtnHighlight(btnLoop, looping);
         syncBtnHighlight(btnLock, locked);
@@ -510,7 +845,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 applySurfaceAspect();
                 syncBtnHighlight(btnZoomOut, userZoom < 0.98f);
                 syncBtnHighlight(btnZoomIn, userZoom > 1.02f);
-                showGestureHud("Zoom " + Math.round(userZoom * 100f) + "%");
+                showGestureHud("Zoom " + Math.round(userZoom * 100f) + "%", Math.round(userZoom * 100f), 300);
                 return true;
             }
         });
@@ -580,7 +915,16 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             WindowManager.LayoutParams lp = activity.getWindow().getAttributes();
             if (!scope.isEmpty() && noteBrightnessMap.containsKey(scope)) downBrightness = noteBrightnessMap.get(scope);
             else downBrightness = lp.screenBrightness < 0f ? readSystemBrightnessNorm() : lp.screenBrightness;
-            if (audioManager != null) startVolumeFloat = (float) audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (audioManager != null) {
+                int curSys = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+                if (curSys < maxMusicVol) {
+                    virtualVolStep = curSys;
+                    volGainBoost = 1.0f;
+                } else {
+                    virtualVolStep = Math.max(maxMusicVol, virtualVolStep);
+                }
+                startVolumeFloat = (float) virtualVolStep;
+            }
             mainHandler.postDelayed(longPressBoostTask, 460);
             return true;
         }
@@ -614,19 +958,29 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 lp.screenBrightness = nextB;
                 activity.getWindow().setAttributes(lp);
                 darkVeil.setAlpha(nextB <= 0.005f ? 0.58f : (nextB < 0.16f ? (0.16f - nextB) * 3.0f : 0f));
-                showGestureHud("\u2600 " + Math.round(nextB * 100f) + "%");
+                int bPct = Math.round(nextB * 100f);
+                showGestureHud("Brightness " + bPct + "%", bPct, 100);
             } else if (gestureMode == 2 && audioManager != null) {
-                float delta = (-dy / Math.max(dp(110), getHeight() * 0.85f)) * maxMusicVol;
-                int nextV = Math.max(0, Math.min(maxMusicVol, Math.round(startVolumeFloat + delta)));
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextV, 0);
-                int pct = Math.round((nextV * 100f) / maxMusicVol);
-                showGestureHud("Vol " + pct + "%");
+                boolean allowBoost = swAudioBoostEnabled || "SW".equals(decoderMode);
+                int maxStep = allowBoost ? (maxMusicVol * 2) : maxMusicVol;
+                float delta = (-dy / Math.max(dp(110), getHeight() * 0.85f)) * maxStep;
+                int nextStep = Math.max(0, Math.min(maxStep, Math.round(startVolumeFloat + delta)));
+                virtualVolStep = nextStep;
+                int sysVol = Math.min(maxMusicVol, nextStep);
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, sysVol, 0);
+                volGainBoost = (allowBoost && nextStep > maxMusicVol)
+                        ? (1.0f + ((float) (nextStep - maxMusicVol) / (float) maxMusicVol))
+                        : 1.0f;
+                applyHwLoudnessGain();
+                int pct = Math.round((nextStep * 100f) / maxMusicVol);
+                showGestureHud("Vol " + pct + "%", pct, allowBoost ? 200 : 100);
             } else if (gestureMode == 3 && durationMs > 0) {
                 long cur = getCurrentPositionSafe();
                 long offset = (long) ((dx / Math.max(dp(120), getWidth())) * Math.min(120000L, Math.max(30000L, durationMs / 3L)));
                 gestureSeekTargetMs = Math.max(0L, Math.min(durationMs, cur + offset));
                 String sign = offset >= 0 ? "+" : "";
-                showGestureHud(formatMs(gestureSeekTargetMs) + " (" + sign + (offset / 1000L) + "s)");
+                int sPct = durationMs > 0 ? (int) Math.min(1000L, (gestureSeekTargetMs * 1000L) / durationMs) : 0;
+                showGestureHud(formatMs(gestureSeekTargetMs) + " (" + sign + (offset / 1000L) + "s)", sPct, 1000);
             }
             return true;
         }
@@ -655,25 +1009,41 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         super.onLayout(changed, left, top, right, bottom);
         int w = right - left;
         int h = bottom - top;
-        boolean compact = (w < dp(320) || h < dp(200));
-        float sp = compact ? 8.2f : 9.5f;
-        int padH = compact ? dp(4) : dp(5);
-        int padV = compact ? dp(2) : dp(2);
-        TextView[] all = {btnPin, btnDecoder, btnAudioTrack, btnSub, btnSpeed, btnZoomOut, btnZoomIn, btnSnap, btnFloat,
-                btnPlayPause, btnRew, btnFwd, btnAspect, btnLoop, btnLock};
-        for (TextView b : all) {
-            if (b != null) {
-                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-                b.setPadding(padH, padV, padH, padV);
-            }
+        int compactFlag = (w < dp(320) || h < dp(200)) ? 1 : 0;
+        if (lastLayoutCompact != compactFlag) {
+            lastLayoutCompact = compactFlag;
+            final boolean compact = (compactFlag == 1);
+            post(new Runnable() {
+                @Override public void run() {
+                    float sp = compact ? 8.2f : 9.5f;
+                    int btnH = compact ? dp(26) : dp(30);
+                    HudButton[] all = {btnPin, btnStream, btnDecoder, btnAudioTrack, btnSub, btnSpeed, btnZoomOut, btnZoomIn, btnSnap, btnFloat,
+                            btnPlayPause, btnRew, btnFwd, btnAspect, btnLoop, btnLock};
+                    for (HudButton b : all) {
+                        if (b != null) {
+                            b.setTextSizeSp(sp);
+                            if (b.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                                LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) b.getLayoutParams();
+                                if (blp.height != btnH) {
+                                    blp.height = btnH;
+                                    b.setLayoutParams(blp);
+                                }
+                            }
+                        }
+                    }
+                    if (subtitleView != null) {
+                        FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) subtitleView.getLayoutParams();
+                        int bm = compact ? dp(42) : dp(56);
+                        if (slp.bottomMargin != bm) {
+                            slp.bottomMargin = bm;
+                            subtitleView.setLayoutParams(slp);
+                        }
+                        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 10.5f : 12.5f);
+                    }
+                    applySurfaceAspect();
+                }
+            });
         }
-        if (subtitleView != null) {
-            FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) subtitleView.getLayoutParams();
-            slp.bottomMargin = compact ? dp(42) : dp(56);
-            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 10.5f : 12.5f);
-            subtitleView.setLayoutParams(slp);
-        }
-        applySurfaceAspect();
     }
 
     public void setSuppressedByOverlay(boolean suppressed) {
@@ -729,10 +1099,21 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         audioOnly = isAudio;
         pendingResumeMs = Math.max(0L, resumeMs);
         decoderMode = TextUtils.isEmpty(mode) ? "HW" : mode.toUpperCase(Locale.ROOT);
+        swAudioBoostEnabled = swAud || "SW".equals(decoderMode);
+        if (!swAudioBoostEnabled) {
+            virtualVolStep = Math.min(virtualVolStep, maxMusicVol);
+            volGainBoost = 1.0f;
+        }
         pinned = isPinned;
         floating = isFloating;
         playSpeed = speedVal > 0.1f ? speedVal : 1.0f;
         userZoom = 1.0f;
+        videoW = 0;
+        videoH = 0;
+        aspectMode = 0;
+        userToggledDecoder = false;
+        userToggledAudio = false;
+        userToggledSub = false;
         didFallbackResolve = false;
         internalTimedText = "";
         durationMs = 0L;
@@ -741,17 +1122,21 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
 
         btnDecoder.setText(decoderMode);
         btnSpeed.setText(formatSpeed(playSpeed));
+        btnAspect.setText("");
         btnZoomOut.setVisibility(audioOnly ? GONE : VISIBLE);
         btnZoomIn.setVisibility(audioOnly ? GONE : VISIBLE);
         btnSnap.setVisibility(audioOnly ? GONE : VISIBLE);
         btnAspect.setVisibility(audioOnly ? GONE : VISIBLE);
         syncAllHudHighlights();
 
+        rebuildTextureView(!audioOnly);
+        setBackgroundColor(audioOnly ? Color.rgb(12, 22, 38) : Color.rgb(8, 11, 16));
+        if (darkVeil != null) darkVeil.setVisibility(audioOnly ? GONE : VISIBLE);
         audioStageBadge.setVisibility(audioOnly ? VISIBLE : GONE);
-        textureView.setVisibility(audioOnly ? INVISIBLE : VISIBLE);
         if (audioOnly) {
             audioTitleView.setText(currentTitle);
-            audioMetaView.setText(decoderMode + " • Native Audio");
+            audioMetaView.setText(decoderMode + (swAudioBoostEnabled ? " • SW Audio (0-200%)" : " • Native Audio"));
+            loadAudioCoverArtAsync(currentSource);
         }
         syncWindowBrightness();
         setHudVisible(true);
@@ -921,8 +1306,9 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                         p.seekTo((int) pendingResumeMs);
                     }
                     applySpeedInternal(playSpeed, true);
+                    attachHwLoudness(p.getAudioSessionId());
                     p.start();
-                    btnPlayPause.setText("\u23F8");
+                    btnPlayPause.setIconKind("pause");
                     syncAllHudHighlights();
                     syncWindowBrightness();
                     emitAction("state-changed", null);
@@ -934,7 +1320,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override public void onCompletion(MediaPlayer p) {
                     if (!looping) {
-                        btnPlayPause.setText("\u25B6");
+                        btnPlayPause.setIconKind("play");
                         syncAllHudHighlights();
                         emitAction("state-changed", null);
                         setHudVisible(true);
@@ -1031,9 +1417,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         if (!"HW".equals(m) && !"HW+".equals(m) && !"SW".equals(m)) m = "HW";
         boolean changed = !m.equals(decoderMode);
         decoderMode = m;
+        if ("SW".equals(m)) swAudioBoostEnabled = true;
         btnDecoder.setText(m);
-        syncBtnHighlight(btnDecoder, !"HW".equals(m));
-        if (audioOnly) audioMetaView.setText(decoderMode + " • Native Audio");
+        syncBtnHighlight(btnDecoder, userToggledDecoder && !"HW".equals(m));
+        if (audioOnly) audioMetaView.setText(decoderMode + (swAudioBoostEnabled ? " • SW Audio (0-200%)" : " • Native Audio"));
         if ((changed || forceReload) && !TextUtils.isEmpty(currentSource)) {
             long resumeAt = getCurrentPositionSafe();
             releasePlayer();
@@ -1044,7 +1431,90 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     public void setSwAudio(boolean enabled) {
-        // Default native audio pipeline used; no cosmetic boost.
+        swAudioBoostEnabled = enabled || "SW".equals(decoderMode);
+        if (!swAudioBoostEnabled) {
+            virtualVolStep = Math.min(virtualVolStep, maxMusicVol);
+            volGainBoost = 1.0f;
+            if (audioManager != null && virtualVolStep < maxMusicVol) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, virtualVolStep, 0);
+            }
+        }
+        applyHwLoudnessGain();
+        if (audioOnly) audioMetaView.setText(decoderMode + (swAudioBoostEnabled ? " • SW Audio (0-200%)" : " • Native Audio"));
+        syncAllHudHighlights();
+        showGestureHud(swAudioBoostEnabled ? "SW Audio 200% Ready" : "Native Audio");
+    }
+
+    private void attachHwLoudness(int sessionId) {
+        try {
+            if (hwLoudnessEnhancer != null) {
+                try { hwLoudnessEnhancer.release(); } catch (Exception ignored) { }
+                hwLoudnessEnhancer = null;
+            }
+            if (Build.VERSION.SDK_INT >= 19 && sessionId > 0) {
+                hwLoudnessEnhancer = new LoudnessEnhancer(sessionId);
+                applyHwLoudnessGain();
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void applyHwLoudnessGain() {
+        if (Build.VERSION.SDK_INT < 19 || hwLoudnessEnhancer == null) return;
+        try {
+            boolean active = (swAudioBoostEnabled || "SW".equals(decoderMode)) && volGainBoost > 1.01f;
+            hwLoudnessEnhancer.setTargetGain(active ? Math.round((volGainBoost - 1.0f) * 1400f) : 0);
+            hwLoudnessEnhancer.setEnabled(active);
+        } catch (Exception ignored) { }
+    }
+
+    private void loadAudioCoverArtAsync(final String rawSrc) {
+        final int artGen = ++coverLoadGen;
+        if (audioCoverView != null) {
+            audioCoverView.setPadding(dp(10), dp(10), dp(10), dp(10));
+            audioCoverView.setImageDrawable(new VectorIconDrawable("audio"));
+        }
+        if (TextUtils.isEmpty(rawSrc) || rawSrc.startsWith("http://") || rawSrc.startsWith("https://")) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                Bitmap artBmp = null;
+                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                try {
+                    if (rawSrc.startsWith("content://")) {
+                        mmr.setDataSource(activity, Uri.parse(rawSrc));
+                    } else if (rawSrc.startsWith("file://")) {
+                        mmr.setDataSource(Uri.parse(rawSrc).getPath());
+                    } else {
+                        ResolvedMedia rm = resolvePlayableSource(rawSrc, currentMime, currentTitle);
+                        if (rm.localPath != null) mmr.setDataSource(rm.localPath);
+                    }
+                    byte[] art = mmr.getEmbeddedPicture();
+                    if (art != null && art.length > 0) {
+                        BitmapFactory.Options opts = new BitmapFactory.Options();
+                        opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                        artBmp = BitmapFactory.decodeByteArray(art, 0, art.length, opts);
+                    }
+                } catch (Exception ignored) { } finally {
+                    try { mmr.release(); } catch (Exception ignored) { }
+                }
+                final Bitmap finalBmp = artBmp;
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (artGen != coverLoadGen || audioCoverView == null) {
+                            if (finalBmp != null && !finalBmp.isRecycled()) finalBmp.recycle();
+                            return;
+                        }
+                        if (currentCoverArt != null && !currentCoverArt.isRecycled()) {
+                            currentCoverArt.recycle();
+                        }
+                        currentCoverArt = finalBmp;
+                        if (finalBmp != null) {
+                            audioCoverView.setPadding(0, 0, 0, 0);
+                            audioCoverView.setImageBitmap(finalBmp);
+                        }
+                    }
+                });
+            }
+        }, "mt-cover-art").start();
     }
 
     public void selectAudioTrack(int trackIndex) {
@@ -1100,19 +1570,16 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         if (hwPlayer != null && hwPrepared) {
             if (isPlayingSafe()) {
                 hwPlayer.pause();
-                btnPlayPause.setText("\u25B6");
-                syncBtnHighlight(btnPlayPause, false);
+                btnPlayPause.setIconKind("play");
                 emitAction("state-changed", null);
             } else {
                 hwPlayer.start();
-                btnPlayPause.setText("\u23F8");
-                syncBtnHighlight(btnPlayPause, true);
+                btnPlayPause.setIconKind("pause");
                 emitAction("state-changed", null);
             }
         } else if (codecEngine != null) {
             boolean nowPlaying = codecEngine.togglePause();
-            btnPlayPause.setText(nowPlaying ? "\u23F8" : "\u25B6");
-            syncBtnHighlight(btnPlayPause, nowPlaying);
+            btnPlayPause.setIconKind(nowPlaying ? "pause" : "play");
             emitAction("state-changed", null);
         }
     }
@@ -1130,6 +1597,9 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             codecEngine.seekTo(p);
         }
         updateProgressAndSubtitles();
+        if (callback != null && !TextUtils.isEmpty(currentKey)) {
+            callback.onProgress(currentKey, p, durationMs, isPlayingSafe());
+        }
     }
 
     private void cycleSpeed() {
@@ -1169,7 +1639,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         applySurfaceAspect();
         syncBtnHighlight(btnZoomOut, userZoom < 0.98f);
         syncBtnHighlight(btnZoomIn, userZoom > 1.02f);
-        showGestureHud("Zoom " + Math.round(userZoom * 100f) + "%");
+        showGestureHud("Zoom " + Math.round(userZoom * 100f) + "%", Math.round(userZoom * 100f), 300);
     }
 
     private void captureVideoSnapshot() {
@@ -1195,7 +1665,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                     final String path = WebAttachmentStorage.saveBytes(activity, baos.toByteArray(), "mt-snap");
                     mainHandler.post(new Runnable() {
                         @Override public void run() {
-                            showGestureHud("\uD83D\uDCF7 Captured");
+                            showGestureHud("Captured");
                             try {
                                 JSONObject p = new JSONObject()
                                         .put("path", path)
@@ -1220,7 +1690,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
 
     private void cycleAspect() {
         aspectMode = (aspectMode + 1) % 3;
-        String[] labels = {"\u26F6", "\u26F6 Crop", "\u26F6 Full"};
+        String[] labels = {"", "Crop", "Full"};
         String[] fullNames = {"Fit", "Crop", "Stretch"};
         btnAspect.setText(labels[aspectMode]);
         syncBtnHighlight(btnAspect, aspectMode != 0);
@@ -1257,9 +1727,33 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     private void showGestureHud(String msg) {
+        showGestureHud(msg, -1, 100);
+    }
+
+    private void showGestureHud(String msg, int progressVal, int progressMax) {
         if (gestureTextView == null || gesturePill == null) return;
         gestureTextView.setText(msg);
-        gesturePill.setVisibility(VISIBLE);
+        if (gestureMeterBar != null) {
+            if (progressVal >= 0 && progressMax > 0) {
+                gestureMeterBar.setMax(progressMax);
+                gestureMeterBar.setProgress(Math.max(0, Math.min(progressMax, progressVal)));
+                gestureMeterBar.setVisibility(VISIBLE);
+            } else {
+                gestureMeterBar.setVisibility(GONE);
+            }
+        }
+        if (gesturePill.getVisibility() != VISIBLE) {
+            gesturePill.setAlpha(0f);
+            gesturePill.setScaleX(0.9f);
+            gesturePill.setScaleY(0.9f);
+            gesturePill.setVisibility(VISIBLE);
+            gesturePill.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(130)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        } else {
+            gesturePill.setAlpha(1f);
+            gesturePill.setScaleX(1f);
+            gesturePill.setScaleY(1f);
+        }
     }
 
     private void emitAction(String action, JSONObject extra) {
@@ -1378,6 +1872,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         mainHandler.removeCallbacks(hideHudTask);
         mainHandler.removeCallbacks(longPressBoostTask);
         hwPrepared = false;
+        if (hwLoudnessEnhancer != null) {
+            try { hwLoudnessEnhancer.release(); } catch (Exception ignored) { }
+            hwLoudnessEnhancer = null;
+        }
         if (hwPlayer != null) {
             try { hwPlayer.stop(); } catch (Exception ignored) { }
             try { hwPlayer.release(); } catch (Exception ignored) { }
@@ -1390,6 +1888,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         syncWindowBrightness();
     }
 
+    public long getDurationMs() { return durationMs; }
+    public long getCurrentPositionMsPublic() { return getCurrentPositionSafe(); }
+    public boolean isMediaPlaying() { return isPlayingSafe(); }
+
     public void destroyCompletely() {
         releasePlayer();
         if (tempSeekFile != null) {
@@ -1399,6 +1901,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     @Override public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+        activeSurfaceTexture = surface;
+        if (renderSurface != null) {
+            try { renderSurface.release(); } catch (Exception ignored) { }
+        }
         renderSurface = new Surface(surface);
         if (hwPlayer != null && !audioOnly) {
             try { hwPlayer.setSurface(renderSurface); } catch (Exception ignored) { }
@@ -1411,17 +1917,21 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+        activeSurfaceTexture = surface;
         applySurfaceAspect();
         maybeLaunchAwaitingSurface();
     }
 
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
-        if (hwPlayer != null) {
-            try { hwPlayer.setSurface(null); } catch (Exception ignored) { }
-        }
-        if (renderSurface != null) {
-            renderSurface.release();
-            renderSurface = null;
+        if (surface == activeSurfaceTexture) {
+            if (hwPlayer != null) {
+                try { hwPlayer.setSurface(null); } catch (Exception ignored) { }
+            }
+            if (renderSurface != null) {
+                try { renderSurface.release(); } catch (Exception ignored) { }
+                renderSurface = null;
+            }
+            activeSurfaceTexture = null;
         }
         return true;
     }
@@ -1598,8 +2108,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                     isBufferingOrPreparing = false;
                     applySurfaceAspect();
                     notifyTracksReady();
-                    btnPlayPause.setText("\u23F8");
-                    syncBtnHighlight(btnPlayPause, true);
+                    btnPlayPause.setIconKind("pause");
+                    syncAllHudHighlights();
                     emitAction("state-changed", null);
                     mainHandler.removeCallbacks(progressTask);
                     mainHandler.post(progressTask);
@@ -1726,6 +2236,21 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                             byte[] pcm = new byte[info.size];
                             outBuf.position(info.offset);
                             outBuf.get(pcm);
+                            float g = (swAudioBoostEnabled || "SW".equals(decoderMode)) ? volGainBoost : 1.0f;
+                            if (g > 1.01f) {
+                                for (int i = 0; i + 1 < pcm.length; i += 2) {
+                                    int sample = (short) ((pcm[i] & 0xFF) | (pcm[i + 1] << 8));
+                                    float norm = (sample / 32768f) * g;
+                                    if (norm > 0.85f) {
+                                        norm = 0.85f + 0.15f * (float) Math.tanh((norm - 0.85f) / 0.35f);
+                                    } else if (norm < -0.85f) {
+                                        norm = -0.85f - 0.15f * (float) Math.tanh((-norm - 0.85f) / 0.35f);
+                                    }
+                                    int out = Math.max(-32768, Math.min(32767, Math.round(norm * 32767f)));
+                                    pcm[i] = (byte) (out & 0xFF);
+                                    pcm[i + 1] = (byte) ((out >> 8) & 0xFF);
+                                }
+                            }
                             audioClockMs = info.presentationTimeUs / 1000L;
                             track.write(pcm, 0, pcm.length);
                         }
@@ -1737,7 +2262,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                                 paused = true;
                                 mainHandler.post(new Runnable() {
                                     @Override public void run() {
-                                        btnPlayPause.setText("\u25B6");
+                                        btnPlayPause.setIconKind("play");
                                         syncBtnHighlight(btnPlayPause, false);
                                         emitAction("state-changed", null);
                                         setHudVisible(true);

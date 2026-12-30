@@ -196,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.16")
+                    .put("versionName", "3.0.18")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -3814,11 +3814,12 @@ public final class NotesBridge {
     @JavascriptInterface
     public void syncMediaNotification(final boolean active, final String noteId, final String noteKind,
                                       final String noteTitle, final String mediaTitle,
-                                      final boolean isAudio, final boolean playing, final boolean isPrivate) {
+                                      final boolean isAudio, final boolean playing, final boolean isPrivate,
+                                      final long posMs, final long durMs) {
         if (!active) {
             NoteNotificationHelper.cancelMediaNotification(activity);
         } else {
-            NoteNotificationHelper.showOrUpdateMediaNotification(activity, noteId, noteKind, noteTitle, mediaTitle, isAudio, playing, isPrivate);
+            NoteNotificationHelper.showOrUpdateMediaNotification(activity, noteId, noteKind, noteTitle, mediaTitle, isAudio, playing, isPrivate, posMs, durMs);
         }
     }
 
