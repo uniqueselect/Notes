@@ -9,16 +9,16 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.16`** *(Latest)*: `v3.0.16` (`versionCode 72`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.16)
-> * **Prior Versions**: `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.18`** *(Latest)*: `v3.0.18` (`versionCode 74`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.18)
+> * **Prior Versions**: `3.0.16` · `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Native Mini Theatre, Stream URL & Floating Player**: Embedded `TextureView` + `MediaCodec` / `AudioTrack` engine for Video, Audio & Stream URLs (`HW`, `HW+`, `SW`), sleek icon controls with active highlight states, pinch/button zoom (`−`/`+`), aspect-preserving resize bar, `📷` frame capture, `0%–100%` per-note video brightness, draggable **Floating** PIP window, playback Notification Tile with direct jump back to Note/Article, and per-Note resume.
-* **Image Watermarks, Cropper & Floating Trackball Plugins**: Watermark Studio (search, single/all delete, live preview, manual/auto apply, revert), interactive aspect crop & `90°` rotate inside Notepad, plus draggable **Floating** HTML5 plugins/games controllable via Trackball cursor/keys.
-* **Archive Explorer, Files + & Auth Combinations**: Full-screen archive explorer (`Move`, `Copy`, `Clear`, `Delete All`, `Extract All`), live `Files +` count, `Note BG`, active text selection bubble, multi-factor `Bio`/`PIN`/`Password` locks, Calculator Disguise, Notification Tile & Home Widget.
+* **Native Mini Theatre (Video, Audio & Stream URL)**: Embedded `TextureView` + `MediaCodec`/`AudioTrack` (`HW`, `HW+`, `SW`), **0%–200% SW Audio Gain**, async embedded **Album Art**, crisp **Vector Canvas HUD**, animated gesture bars, **Stream URL**, interactive frame capture destination prompt, floating PIP & `MediaSession` lockscreen/notification seekbar (`Prev`, `-10s`, `Play/Pause`, `+10s`, `Next`).
+* **Notepad, Watermarks, Cropper & Floating Plugins**: Rich editor with clean clipboard spacing, Watermark Studio, image crop/rotate, `Note BG`, plus movable floating Trackball + HTML5 plugins/games.
+* **Archive Explorer, Files + & Multi-Factor Locks**: Bottom slide panel with Filter & Sort, Mini Theatre launch, nested-archive `Extract Here` & `Extract To`, Archive Gallery `Move`/`Copy`, sequential `Files +` indexing, Biometric/PIN/Password combination locks, Notification Tile & Home Widget.
 
 ---
 
@@ -27,18 +27,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.16` (`versionCode 72`) |
+| **Current Release** | `v3.0.18` (`versionCode 74`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB, Scoped Storage & Keystore Multi-Factor Biometric/PIN/Password Locks |
-| **Download APK** | [`Unique-Select-Notes-v3.0.16.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.16) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.18.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.18) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.16`)
+## Build From Source (`3.0.18`)
 
 ```bash
-git clone -b 3.0.16 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.18 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
@@ -91,5 +91,5 @@ Any additional rights must be expressly granted in writing by the copyright hold
 
 6. NO WARRANTY
 
-The software is provided "AS IS", without warranty of any kind, to the extent permitted by law.
+The software is provided "as IS", without warranty of any kind, to the extent permitted by law.
 ```
