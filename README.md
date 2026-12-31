@@ -9,16 +9,16 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.21`** *(Latest)*: `v3.0.21` (`versionCode 77`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.21)
-> * **Prior Versions**: `3.0.20` · `3.0.19` · `3.0.18` · `3.0.16` · `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.24`** *(Latest)*: `v3.0.24` (`versionCode 80`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.24)
+> * **Prior Versions**: `3.0.21` · `3.0.20` · `3.0.19` · `3.0.18` · `3.0.16` · `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Native Mini Theatre**: Real on-device `MediaCodec` (`HW`, `HW+`, `SW` Video + `HW`/`SW` Audio) decoders, lag-free pipelined SW decoding, zero-scroll balanced translucent blue-ice interior panels, true `0°/90°/180°/270°` rotation, edge-hugging aspect fit, Stream URL, `.srt`/`.vtt` sync, floating PIP, & `MediaSession` controls.
+* **Native Mini Theatre**: On-device `MediaCodec` (`HW`, `HW+`, `SW` Video + tickable `SW Audio Decoder`), fullscreen dual-pane (`Records` slide rail + search on top, stage/player below), borderless transparent aspect scaling (`Fit` / `Crop` / `Stretch`), true `0°/90°/180°/270°` rotation, unlimited-size custom audio tracks, editable `+/-` sync sliders (`.srt`/`.vtt`/audio), Stream URL, floating PIP, & `MediaSession` controls.
 * **Notepad, Cropper, Trackball & Plugins**: Unboxed rich editor, Watermark Studio, full-frame Crop & Rotate, movable floating Trackball + cursor, HTML5 plugins/games, & dynamic theme/sound studios.
-* **Archive Explorer, Files + & Locks**: Ordered 10-button Archive Explorer & Gallery slide panels (`Crop`, `Share`, `Rename`, `Properties`, `Extract To`, `Mini Theatre`), direct selected archive entry sharing, header-safe encrypted ZIP/`7z` inspection, `Files +` storage mode, & Biometric/PIN/Password locks.
+* **Archive Explorer, Files + & Locks**: Ordered 10-button Archive Explorer & Gallery slide panels, direct entry sharing, encrypted ZIP/`7z` inspection, `Files +` storage mode, & Biometric/PIN/Password locks.
 
 ---
 
@@ -27,18 +27,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.21` (`versionCode 77`) |
+| **Current Release** | `v3.0.24` (`versionCode 80`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB, Scoped Storage & Keystore Multi-Factor Biometric/PIN/Password Locks |
-| **Download APK** | [`Unique-Select-Notes-v3.0.21.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.21) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.24.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.24) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.21`)
+## Build From Source (`3.0.24`)
 
 ```bash
-git clone -b 3.0.21 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.24 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
