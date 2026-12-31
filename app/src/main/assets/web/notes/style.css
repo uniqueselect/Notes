@@ -5468,12 +5468,18 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   position: fixed;
   inset: 0;
   height: var(--usn-stable-vh, 100vh);
-  z-index: 64;
+  z-index: 90;
   border-radius: 0;
   border: 0;
   overflow: visible;
   background: rgba(7, 16, 30, 0.98);
   padding: 6px 8px max(6px, env(safe-area-inset-bottom, 0px));
+}
+body.mt-fullscreen-active #topDrawer {
+  display: none !important;
+}
+body.mt-fullscreen-active .mini-theatre-drawer {
+  z-index: 90 !important;
 }
 .mini-theatre-bar {
   display: -webkit-flex;
@@ -6234,9 +6240,12 @@ body[data-theme="bw"] .mini-pill.danger {
   color: #fecaca;
 }
 .mini-theatre-panel.fullscreen .mt-fs-top-drawer {
+  position: relative;
+  z-index: 92;
   margin-bottom: 4px;
 }
 .mini-theatre-panel.fullscreen #miniTheatreTopReplica {
+  z-index: 94;
   max-height: calc(var(--usn-stable-vh, 100vh) - 120px);
   overflow-y: auto;
   padding: 6px 8px;
@@ -6412,7 +6421,8 @@ body[data-theme="bw"] .prop-tile {
 .home-mt-slot {
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
-  padding: 0 12px 2px;
+  padding: 0;
+  margin: 0 -10px 2px;
 }
 .home-mt-slot .mini-theatre-drawer {
   margin: 0;

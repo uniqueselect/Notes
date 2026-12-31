@@ -196,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.24")
+                    .put("versionName", "3.0.25")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -3727,6 +3727,7 @@ public final class NotesBridge {
                     if (v == null) return;
                     JSONObject obj = new JSONObject(json == null ? "{}" : json);
                     v.setAccentHex(obj.optString("themeHex", "#38BDF8"));
+                    v.setFullscreenState(obj.optBoolean("fullscreen", false));
                     v.loadMedia(
                             obj.optString("mediaKey", ""),
                             obj.optString("source", ""),
@@ -3793,6 +3794,7 @@ public final class NotesBridge {
                     else if ("speed".equals(cmd)) v.setSpeed((float) obj.optDouble("speed", 1.0));
                     else if ("pin".equals(cmd)) v.setPinned(obj.optBoolean("pinned", false));
                     else if ("float".equals(cmd)) v.setFloating(obj.optBoolean("floating", false));
+                    else if ("fullscreen-state".equals(cmd)) v.setFullscreenState(obj.optBoolean("fullscreen", false));
                     else if ("suppressed".equals(cmd)) v.setSuppressedByOverlay(obj.optBoolean("suppressed", false));
                     else if ("accent".equals(cmd)) v.setAccentHex(obj.optString("themeHex", "#38BDF8"));
                     else if ("sub-load".equals(cmd)) {
