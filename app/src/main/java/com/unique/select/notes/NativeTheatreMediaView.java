@@ -26,7 +26,6 @@ import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.TimedText;
-import android.media.audiofx.LoudnessEnhancer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -129,10 +128,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private String currentTitle = "Media";
     private boolean audioOnly = false;
     private String decoderMode = "HW"; // HW, HW+, SW
-    private boolean swAudioBoostEnabled = false;
-    private volatile float volGainBoost = 1.0f; // 1.0x..2.0x linear software gain
-    private int virtualVolStep = 0;
-    private LoudnessEnhancer hwLoudnessEnhancer;
+    private boolean swAudioEnabled = false;
+    private int themeAccentColor = Color.rgb(56, 189, 248);
     private Bitmap currentCoverArt;
     private int coverLoadGen = 0;
     private float playSpeed = 1.0f;
@@ -711,12 +708,12 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 if (fromUser && durationMs > 0) {
                     long t = (durationMs * p) / 1000L;
                     timeText.setText(formatMs(t) + " / " + formatMs(durationMs));
-                    showGestureHud(formatMs(t), p, 1000);
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {
                 userSeeking = true;
                 mainHandler.removeCallbacks(hideHudTask);
+                if (gesturePill != null) gesturePill.setVisibility(GONE);
             }
             @Override public void onStopTrackingTouch(SeekBar sb) {
                 userSeeking = false;
@@ -788,17 +785,26 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private void syncBtnHighlight(HudButton btn, boolean on) {
         if (btn == null) return;
         btn.selectedState = on;
+        int accentFill = Color.argb(235, Color.red(themeAccentColor), Color.green(themeAccentColor), Color.blue(themeAccentColor));
         btn.setBackground(pillBg(
-                on ? Color.argb(235, 37, 99, 235) : Color.argb(140, 15, 28, 48),
-                on ? Color.argb(245, 186, 230, 253) : Color.argb(85, 148, 163, 184),
+                on ? accentFill : Color.argb(140, 15, 28, 48),
+                on ? Color.argb(245, 255, 255, 255) : Color.argb(85, 148, 163, 184),
                 8));
+    }
+
+    public void setAccentHex(String hex) {
+        if (TextUtils.isEmpty(hex)) return;
+        try {
+            themeAccentColor = Color.parseColor(hex.trim());
+            syncAllHudHighlights();
+        } catch (Exception ignored) { }
     }
 
     private void syncAllHudHighlights() {
         syncBtnHighlight(btnPin, pinned);
         syncBtnHighlight(btnStream, false);
         syncBtnHighlight(btnDecoder, userToggledDecoder && !"HW".equals(decoderMode));
-        syncBtnHighlight(btnAudioTrack, userToggledAudio && swAudioBoostEnabled);
+        syncBtnHighlight(btnAudioTrack, userToggledAudio && swAudioEnabled);
         syncBtnHighlight(btnSub, !externalSubCues.isEmpty() || selectedSubTrack >= 0);
         syncBtnHighlight(btnSpeed, Math.abs(playSpeed - 1.0f) > 0.05f);
         syncBtnHighlight(btnZoomOut, userZoom < 0.98f);
@@ -916,14 +922,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             if (!scope.isEmpty() && noteBrightnessMap.containsKey(scope)) downBrightness = noteBrightnessMap.get(scope);
             else downBrightness = lp.screenBrightness < 0f ? readSystemBrightnessNorm() : lp.screenBrightness;
             if (audioManager != null) {
-                int curSys = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
-                if (curSys < maxMusicVol) {
-                    virtualVolStep = curSys;
-                    volGainBoost = 1.0f;
-                } else {
-                    virtualVolStep = Math.max(maxMusicVol, virtualVolStep);
-                }
-                startVolumeFloat = (float) virtualVolStep;
+                startVolumeFloat = (float) audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
             }
             mainHandler.postDelayed(longPressBoostTask, 460);
             return true;
@@ -961,19 +960,11 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 int bPct = Math.round(nextB * 100f);
                 showGestureHud("Brightness " + bPct + "%", bPct, 100);
             } else if (gestureMode == 2 && audioManager != null) {
-                boolean allowBoost = swAudioBoostEnabled || "SW".equals(decoderMode);
-                int maxStep = allowBoost ? (maxMusicVol * 2) : maxMusicVol;
-                float delta = (-dy / Math.max(dp(110), getHeight() * 0.85f)) * maxStep;
-                int nextStep = Math.max(0, Math.min(maxStep, Math.round(startVolumeFloat + delta)));
-                virtualVolStep = nextStep;
-                int sysVol = Math.min(maxMusicVol, nextStep);
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, sysVol, 0);
-                volGainBoost = (allowBoost && nextStep > maxMusicVol)
-                        ? (1.0f + ((float) (nextStep - maxMusicVol) / (float) maxMusicVol))
-                        : 1.0f;
-                applyHwLoudnessGain();
-                int pct = Math.round((nextStep * 100f) / maxMusicVol);
-                showGestureHud("Vol " + pct + "%", pct, allowBoost ? 200 : 100);
+                float delta = (-dy / Math.max(dp(110), getHeight() * 0.85f)) * maxMusicVol;
+                int nextV = Math.max(0, Math.min(maxMusicVol, Math.round(startVolumeFloat + delta)));
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextV, 0);
+                int pct = Math.round((nextV * 100f) / maxMusicVol);
+                showGestureHud("Vol " + pct + "%", pct, 100);
             } else if (gestureMode == 3 && durationMs > 0) {
                 long cur = getCurrentPositionSafe();
                 long offset = (long) ((dx / Math.max(dp(120), getWidth())) * Math.min(120000L, Math.max(30000L, durationMs / 3L)));
@@ -1099,11 +1090,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         audioOnly = isAudio;
         pendingResumeMs = Math.max(0L, resumeMs);
         decoderMode = TextUtils.isEmpty(mode) ? "HW" : mode.toUpperCase(Locale.ROOT);
-        swAudioBoostEnabled = swAud || "SW".equals(decoderMode);
-        if (!swAudioBoostEnabled) {
-            virtualVolStep = Math.min(virtualVolStep, maxMusicVol);
-            volGainBoost = 1.0f;
-        }
+        swAudioEnabled = swAud;
         pinned = isPinned;
         floating = isFloating;
         playSpeed = speedVal > 0.1f ? speedVal : 1.0f;
@@ -1135,7 +1122,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         audioStageBadge.setVisibility(audioOnly ? VISIBLE : GONE);
         if (audioOnly) {
             audioTitleView.setText(currentTitle);
-            audioMetaView.setText(decoderMode + (swAudioBoostEnabled ? " • SW Audio (0-200%)" : " • Native Audio"));
+            audioMetaView.setText(decoderMode + (swAudioEnabled ? " · SW Audio" : " · HW Audio"));
             loadAudioCoverArtAsync(currentSource);
         }
         syncWindowBrightness();
@@ -1248,8 +1235,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             startHwMediaPlayer(rm);
             return;
         }
-        if ("HW+".equals(decoderMode) || "SW".equals(decoderMode)) {
-            startExtractorEngine(rm, "SW".equals(decoderMode));
+        if ("HW+".equals(decoderMode) || "SW".equals(decoderMode) || swAudioEnabled) {
+            startExtractorEngine(rm, "SW".equals(decoderMode), swAudioEnabled);
         } else {
             startHwMediaPlayer(rm);
         }
@@ -1306,7 +1293,6 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                         p.seekTo((int) pendingResumeMs);
                     }
                     applySpeedInternal(playSpeed, true);
-                    attachHwLoudness(p.getAudioSessionId());
                     p.start();
                     btnPlayPause.setIconKind("pause");
                     syncAllHudHighlights();
@@ -1363,7 +1349,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         }
     }
 
-    private void startExtractorEngine(ResolvedMedia rm, boolean forceSw) {
+    private void startExtractorEngine(ResolvedMedia rm, boolean forceSwVideo, boolean forceSwAudio) {
         if (rm.localPath == null) {
             if (!didFallbackResolve) {
                 didFallbackResolve = true;
@@ -1371,7 +1357,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             }
             return;
         }
-        codecEngine = new ExtractorCodecEngine(rm.localPath, audioOnly ? null : renderSurface, forceSw, selectedAudioTrack);
+        codecEngine = new ExtractorCodecEngine(rm.localPath, audioOnly ? null : renderSurface, forceSwVideo, forceSwAudio, selectedAudioTrack, loadGeneration);
         codecEngine.start(pendingResumeMs, playSpeed, looping);
     }
 
@@ -1417,13 +1403,16 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         if (!"HW".equals(m) && !"HW+".equals(m) && !"SW".equals(m)) m = "HW";
         boolean changed = !m.equals(decoderMode);
         decoderMode = m;
-        if ("SW".equals(m)) swAudioBoostEnabled = true;
         btnDecoder.setText(m);
         syncBtnHighlight(btnDecoder, userToggledDecoder && !"HW".equals(m));
-        if (audioOnly) audioMetaView.setText(decoderMode + (swAudioBoostEnabled ? " • SW Audio (0-200%)" : " • Native Audio"));
+        if (audioOnly) audioMetaView.setText(decoderMode + (swAudioEnabled ? " · SW Audio" : " · HW Audio"));
         if ((changed || forceReload) && !TextUtils.isEmpty(currentSource)) {
             long resumeAt = getCurrentPositionSafe();
+            loadGeneration++;
+            pendingResolvedMedia = null;
+            awaitingSurfaceStart = false;
             releasePlayer();
+            if (!audioOnly) rebuildTextureView(true);
             pendingResumeMs = resumeAt;
             didFallbackResolve = false;
             startPlaybackAsync();
@@ -1431,40 +1420,14 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     public void setSwAudio(boolean enabled) {
-        swAudioBoostEnabled = enabled || "SW".equals(decoderMode);
-        if (!swAudioBoostEnabled) {
-            virtualVolStep = Math.min(virtualVolStep, maxMusicVol);
-            volGainBoost = 1.0f;
-            if (audioManager != null && virtualVolStep < maxMusicVol) {
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, virtualVolStep, 0);
-            }
-        }
-        applyHwLoudnessGain();
-        if (audioOnly) audioMetaView.setText(decoderMode + (swAudioBoostEnabled ? " • SW Audio (0-200%)" : " • Native Audio"));
+        boolean changed = (swAudioEnabled != enabled);
+        swAudioEnabled = enabled;
+        if (audioOnly) audioMetaView.setText(decoderMode + (swAudioEnabled ? " · SW Audio" : " · HW Audio"));
         syncAllHudHighlights();
-        showGestureHud(swAudioBoostEnabled ? "SW Audio 200% Ready" : "Native Audio");
-    }
-
-    private void attachHwLoudness(int sessionId) {
-        try {
-            if (hwLoudnessEnhancer != null) {
-                try { hwLoudnessEnhancer.release(); } catch (Exception ignored) { }
-                hwLoudnessEnhancer = null;
-            }
-            if (Build.VERSION.SDK_INT >= 19 && sessionId > 0) {
-                hwLoudnessEnhancer = new LoudnessEnhancer(sessionId);
-                applyHwLoudnessGain();
-            }
-        } catch (Exception ignored) { }
-    }
-
-    private void applyHwLoudnessGain() {
-        if (Build.VERSION.SDK_INT < 19 || hwLoudnessEnhancer == null) return;
-        try {
-            boolean active = (swAudioBoostEnabled || "SW".equals(decoderMode)) && volGainBoost > 1.01f;
-            hwLoudnessEnhancer.setTargetGain(active ? Math.round((volGainBoost - 1.0f) * 1400f) : 0);
-            hwLoudnessEnhancer.setEnabled(active);
-        } catch (Exception ignored) { }
+        showGestureHud(swAudioEnabled ? "SW Audio" : "HW Audio");
+        if (changed && !TextUtils.isEmpty(currentSource)) {
+            setDecoderMode(decoderMode, true);
+        }
     }
 
     private void loadAudioCoverArtAsync(final String rawSrc) {
@@ -1872,11 +1835,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         mainHandler.removeCallbacks(hideHudTask);
         mainHandler.removeCallbacks(longPressBoostTask);
         hwPrepared = false;
-        if (hwLoudnessEnhancer != null) {
-            try { hwLoudnessEnhancer.release(); } catch (Exception ignored) { }
-            hwLoudnessEnhancer = null;
-        }
         if (hwPlayer != null) {
+            try { hwPlayer.setSurface(null); } catch (Exception ignored) { }
             try { hwPlayer.stop(); } catch (Exception ignored) { }
             try { hwPlayer.release(); } catch (Exception ignored) { }
             hwPlayer = null;
@@ -2014,12 +1974,13 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private final class ExtractorCodecEngine {
         private final String filePath;
         private volatile Surface outSurface;
-        private final boolean forceSwCodec;
+        private final boolean forceSwVideo;
+        private final boolean forceSwAudio;
         private final int preferredAudioIdx;
+        private final int engineGen;
         private volatile boolean stopFlag = false;
         private volatile boolean paused = false;
         private volatile boolean loop = false;
-        private volatile boolean boostSwAudio = false;
         private volatile float speed = 1.0f;
         private volatile long basePosMs = 0L;
         private volatile long seekRequestMs = -1L;
@@ -2031,16 +1992,18 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         private int videoTrackIdx = -1;
         private int audioTrackIdx = -1;
 
-        ExtractorCodecEngine(String path, Surface surface, boolean sw, int audTrackIdx) {
+        ExtractorCodecEngine(String path, Surface surface, boolean swVideo, boolean swAudio, int audTrackIdx, int gen) {
             this.filePath = path;
             this.outSurface = surface;
-            this.forceSwCodec = sw;
+            this.forceSwVideo = swVideo;
+            this.forceSwAudio = swAudio;
             this.preferredAudioIdx = audTrackIdx;
+            this.engineGen = gen;
         }
 
         void attachSurface(Surface s) {
             this.outSurface = s;
-            if (!stopFlag && !audioOnly && videoTrackIdx >= 0 && videoThread == null && s != null && s.isValid()) {
+            if (!stopFlag && engineGen == loadGeneration && !audioOnly && videoTrackIdx >= 0 && videoThread == null && s != null && s.isValid()) {
                 final long startAt = getCurrentPositionMs();
                 videoThread = new Thread(new Runnable() {
                     @Override public void run() { runVideoLoop(startAt); }
@@ -2053,7 +2016,6 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             this.basePosMs = startMs;
             this.speed = spd;
             this.loop = lp;
-            this.boostSwAudio = false;
             new Thread(new Runnable() {
                 @Override public void run() {
                     probeAndLaunch(startMs);
@@ -2062,6 +2024,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         }
 
         private void probeAndLaunch(long startMs) {
+            if (stopFlag || engineGen != loadGeneration) return;
             MediaExtractor probe = new MediaExtractor();
             try {
                 probe.setDataSource(filePath);
@@ -2096,15 +2059,18 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 try { probe.release(); } catch (Exception ignored) { }
                 mainHandler.post(new Runnable() {
                     @Override public void run() {
+                        if (engineGen != loadGeneration) return;
                         isBufferingOrPreparing = false;
                         if (callback != null) callback.onError("Extractor failed: " + e.getMessage());
                     }
                 });
                 return;
             }
+            if (stopFlag || engineGen != loadGeneration) return;
 
             mainHandler.post(new Runnable() {
                 @Override public void run() {
+                    if (stopFlag || engineGen != loadGeneration) return;
                     isBufferingOrPreparing = false;
                     applySurfaceAspect();
                     notifyTracksReady();
@@ -2120,10 +2086,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             if (audioTrackIdx >= 0) {
                 audioThread = new Thread(new Runnable() {
                     @Override public void run() { runAudioLoop(startMs); }
-                }, "mt-sw-audio");
+                }, "mt-codec-audio");
                 audioThread.start();
             }
-            if (videoTrackIdx >= 0 && outSurface != null) {
+            if (videoTrackIdx >= 0 && outSurface != null && outSurface.isValid()) {
                 videoThread = new Thread(new Runnable() {
                     @Override public void run() { runVideoLoop(startMs); }
                 }, "mt-codec-video");
@@ -2131,22 +2097,36 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             }
         }
 
-        private MediaCodec createBestCodec(String mime, boolean preferSoftware) throws Exception {
-            if (preferSoftware && Build.VERSION.SDK_INT >= 21) {
+        private MediaCodec openConfiguredDecoder(MediaFormat fmt, String mime, Surface s, boolean preferSoftware) throws Exception {
+            String chosenName = null;
+            if (Build.VERSION.SDK_INT >= 21) {
                 MediaCodecList list = new MediaCodecList(MediaCodecList.ALL_CODECS);
                 for (MediaCodecInfo info : list.getCodecInfos()) {
                     if (info.isEncoder()) continue;
                     boolean isSw = (Build.VERSION.SDK_INT >= 29) ? info.isSoftwareOnly()
                             : (info.getName().startsWith("OMX.google.") || info.getName().startsWith("c2.android."));
-                    if (!isSw) continue;
+                    if (preferSoftware != isSw) continue;
                     for (String t : info.getSupportedTypes()) {
                         if (t.equalsIgnoreCase(mime)) {
-                            return MediaCodec.createByCodecName(info.getName());
+                            chosenName = info.getName();
+                            break;
                         }
                     }
+                    if (chosenName != null) break;
                 }
             }
-            return MediaCodec.createDecoderByType(mime);
+            if (chosenName != null) {
+                try {
+                    MediaCodec mc = MediaCodec.createByCodecName(chosenName);
+                    mc.configure(fmt, s, null, 0);
+                    mc.start();
+                    return mc;
+                } catch (Exception ignored) { }
+            }
+            MediaCodec fb = MediaCodec.createDecoderByType(mime);
+            fb.configure(fmt, s, null, 0);
+            fb.start();
+            return fb;
         }
 
         private void runAudioLoop(long initialSeekMs) {
@@ -2165,9 +2145,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 track = new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate, chConfig,
                         AudioFormat.ENCODING_PCM_16BIT, Math.max(minBuf * 2, 16384), AudioTrack.MODE_STREAM);
                 track.play();
-                dec = createBestCodec(mime, forceSwCodec);
-                dec.configure(fmt, null, null, 0);
-                dec.start();
+                dec = openConfiguredDecoder(fmt, mime, null, forceSwAudio);
                 if (initialSeekMs > 0) ex.seekTo(initialSeekMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                 audioClockMs = initialSeekMs;
 
@@ -2236,21 +2214,6 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                             byte[] pcm = new byte[info.size];
                             outBuf.position(info.offset);
                             outBuf.get(pcm);
-                            float g = (swAudioBoostEnabled || "SW".equals(decoderMode)) ? volGainBoost : 1.0f;
-                            if (g > 1.01f) {
-                                for (int i = 0; i + 1 < pcm.length; i += 2) {
-                                    int sample = (short) ((pcm[i] & 0xFF) | (pcm[i + 1] << 8));
-                                    float norm = (sample / 32768f) * g;
-                                    if (norm > 0.85f) {
-                                        norm = 0.85f + 0.15f * (float) Math.tanh((norm - 0.85f) / 0.35f);
-                                    } else if (norm < -0.85f) {
-                                        norm = -0.85f - 0.15f * (float) Math.tanh((-norm - 0.85f) / 0.35f);
-                                    }
-                                    int out = Math.max(-32768, Math.min(32767, Math.round(norm * 32767f)));
-                                    pcm[i] = (byte) (out & 0xFF);
-                                    pcm[i + 1] = (byte) ((out >> 8) & 0xFF);
-                                }
-                            }
                             audioClockMs = info.presentationTimeUs / 1000L;
                             track.write(pcm, 0, pcm.length);
                         }
@@ -2293,36 +2256,42 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 ex.selectTrack(videoTrackIdx);
                 MediaFormat fmt = ex.getTrackFormat(videoTrackIdx);
                 String mime = fmt.getString(MediaFormat.KEY_MIME);
-                dec = createBestCodec(mime, forceSwCodec);
-                dec.configure(fmt, outSurface, null, 0);
-                dec.start();
+                dec = openConfiguredDecoder(fmt, mime, outSurface, forceSwVideo);
                 if (initialSeekMs > 0) ex.seekTo(initialSeekMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
 
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
                 boolean eos = false;
                 long lastVideoSyncMs = -1L;
+                long lastDriftSeekWallMs = System.currentTimeMillis();
                 long startWallMs = System.currentTimeMillis();
                 long startPtsMs = initialSeekMs;
-                while (!stopFlag) {
+                while (!stopFlag && engineGen == loadGeneration) {
                     synchronized (pauseLock) {
-                        while (paused && !stopFlag) {
+                        while (paused && videoSeekPendingMs < 0 && !stopFlag && engineGen == loadGeneration) {
                             try { pauseLock.wait(80); } catch (InterruptedException ignored) { }
                             startWallMs = System.currentTimeMillis();
                             startPtsMs = audioTrackIdx >= 0 ? audioClockMs : lastVideoSyncMs;
                         }
                     }
-                    if (stopFlag) break;
+                    if (stopFlag || engineGen != loadGeneration) break;
                     long vSeek = videoSeekPendingMs;
+                    long nowWall = System.currentTimeMillis();
                     if (vSeek >= 0) {
                         videoSeekPendingMs = -1L;
                         ex.seekTo(vSeek * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                         dec.flush();
-                        startWallMs = System.currentTimeMillis();
+                        lastVideoSyncMs = -1L;
+                        lastDriftSeekWallMs = nowWall;
+                        startWallMs = nowWall;
                         startPtsMs = vSeek;
                         eos = false;
-                    } else if (audioTrackIdx >= 0 && Math.abs(audioClockMs - lastVideoSyncMs) > 900 && lastVideoSyncMs >= 0) {
+                    } else if (audioTrackIdx >= 0 && !paused && lastVideoSyncMs >= 0
+                            && Math.abs(audioClockMs - lastVideoSyncMs) > 2200
+                            && (nowWall - lastDriftSeekWallMs) > 1500) {
                         ex.seekTo(audioClockMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                         dec.flush();
+                        lastVideoSyncMs = -1L;
+                        lastDriftSeekWallMs = nowWall;
                         eos = false;
                     }
                     if (!eos) {
@@ -2398,6 +2367,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             seekRequestMs = posMs;
             videoSeekPendingMs = posMs;
             audioClockMs = posMs;
+            synchronized (pauseLock) { pauseLock.notifyAll(); }
         }
         void setSpeed(float s) { speed = s; }
         void setLooping(boolean l) { loop = l; }
@@ -2406,8 +2376,14 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             stopFlag = true;
             paused = false;
             synchronized (pauseLock) { pauseLock.notifyAll(); }
-            if (audioThread != null) try { audioThread.join(250); } catch (Exception ignored) { }
-            if (videoThread != null) try { videoThread.join(250); } catch (Exception ignored) { }
+            if (audioThread != null) {
+                audioThread.interrupt();
+                try { audioThread.join(600); } catch (Exception ignored) { }
+            }
+            if (videoThread != null) {
+                videoThread.interrupt();
+                try { videoThread.join(600); } catch (Exception ignored) { }
+            }
         }
     }
 }

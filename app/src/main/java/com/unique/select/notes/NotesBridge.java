@@ -196,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.18")
+                    .put("versionName", "3.0.19")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -3597,6 +3597,7 @@ public final class NotesBridge {
                     NativeTheatreMediaView v = activity.getNativeTheatreView();
                     if (v == null) return;
                     JSONObject obj = new JSONObject(json == null ? "{}" : json);
+                    v.setAccentHex(obj.optString("themeHex", "#38BDF8"));
                     v.loadMedia(
                             obj.optString("mediaKey", ""),
                             obj.optString("source", ""),
@@ -3661,6 +3662,7 @@ public final class NotesBridge {
                     else if ("pin".equals(cmd)) v.setPinned(obj.optBoolean("pinned", false));
                     else if ("float".equals(cmd)) v.setFloating(obj.optBoolean("floating", false));
                     else if ("suppressed".equals(cmd)) v.setSuppressedByOverlay(obj.optBoolean("suppressed", false));
+                    else if ("accent".equals(cmd)) v.setAccentHex(obj.optString("themeHex", "#38BDF8"));
                     else if ("sub-load".equals(cmd)) {
                         String rawTxt = obj.optString("text", "");
                         final String subPath = obj.optString("path", "");
