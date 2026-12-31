@@ -196,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.19")
+                    .put("versionName", "3.0.20")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -3202,20 +3202,65 @@ public final class NotesBridge {
             JSONArray arr = new JSONArray();
             boolean writableZip = false;
             if (lower.endsWith(".7z")) {
+                boolean hasEncrypted7z = false;
+                String smallest7zEnc = "";
+                long smallest7zSize = Long.MAX_VALUE;
                 try (SevenZFile archive = (pw == null) ? new SevenZFile(srcFile) : new SevenZFile(srcFile, pw)) {
                     SevenZArchiveEntry e;
                     while ((e = archive.getNextEntry()) != null) {
                         if (e.isDirectory()) continue;
                         String rel = normalizeArchiveRelPath(e.getName());
                         if (rel.isEmpty()) continue;
+                        boolean entryEnc = false;
+                        try {
+                            if (e.getContentMethods() != null) {
+                                for (org.apache.commons.compress.archivers.sevenz.SevenZMethodConfiguration mc : e.getContentMethods()) {
+                                    if (mc != null && org.apache.commons.compress.archivers.sevenz.SevenZMethod.AES256SHA256.equals(mc.getMethod())) {
+                                        entryEnc = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        } catch (Exception ignored) { }
+                        if (entryEnc) {
+                            hasEncrypted7z = true;
+                            long es = Math.max(0L, e.getSize());
+                            if (smallest7zEnc.isEmpty() || (es > 0 && es < smallest7zSize)) {
+                                smallest7zEnc = rel;
+                                smallest7zSize = es;
+                            }
+                        }
                         String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
                         arr.put(new JSONObject().put("relPath", rel).put("name", baseName)
                                 .put("size", Math.max(0L, e.getSize()))
                                 .put("compressedSize", -1L)
                                 .put("crc", e.getHasCrc() ? String.format("%08X", e.getCrcValue()) : "")
-                                .put("method", "7z")
+                                .put("method", entryEnc ? "7z-AES" : "7z")
+                                .put("encrypted", entryEnc)
                                 .put("modifiedAt", e.getHasLastModifiedDate() ? e.getLastModifiedDate().getTime() : 0L)
                                 .put("isDir", false).put("mimeType", guessMimeFromName(baseName)));
+                    }
+                }
+                if (hasEncrypted7z) {
+                    if (pw == null || pw.length == 0) {
+                        return new JSONObject().put("ok", false).put("needPassword", true)
+                                .put("error", "This 7z archive is password-protected. Enter password to inspect.").toString();
+                    }
+                    if (!smallest7zEnc.isEmpty()) {
+                        try (SevenZFile chk = new SevenZFile(srcFile, pw)) {
+                            SevenZArchiveEntry ce;
+                            byte[] probe = new byte[4096];
+                            while ((ce = chk.getNextEntry()) != null) {
+                                if (ce.isDirectory()) continue;
+                                if (smallest7zEnc.equals(normalizeArchiveRelPath(ce.getName()))) {
+                                    while (chk.read(probe) > 0) { /* verify stream & CRC if small, or at least header+key */ break; }
+                                    break;
+                                }
+                            }
+                        } catch (Exception err7z) {
+                            return new JSONObject().put("ok", false).put("needPassword", true)
+                                    .put("error", "Incorrect 7z password.").toString();
+                        }
                     }
                 }
             } else if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".tar")) {
@@ -3247,7 +3292,8 @@ public final class NotesBridge {
                         .put("isDir", false).put("mimeType", guessMimeFromName(stripped)));
             } else {
                 boolean hasEncryptedEntry = false;
-                String firstEncRel = "";
+                String smallestEncRel = "";
+                long smallestEncSize = Long.MAX_VALUE;
                 try (org.apache.commons.compress.archivers.zip.ZipFile zf = new org.apache.commons.compress.archivers.zip.ZipFile(srcFile)) {
                     Enumeration<org.apache.commons.compress.archivers.zip.ZipArchiveEntry> en = zf.getEntries();
                     while (en.hasMoreElements()) {
@@ -3257,7 +3303,11 @@ public final class NotesBridge {
                         if (rel.isEmpty()) continue;
                         if (ze.getGeneralPurposeBit().usesEncryption()) {
                             hasEncryptedEntry = true;
-                            if (firstEncRel.isEmpty()) firstEncRel = ze.getName().replace('\\', '/').replaceAll("^/+", "");
+                            long esz = Math.max(0L, ze.getCompressedSize() >= 0 ? ze.getCompressedSize() : ze.getSize());
+                            if (smallestEncRel.isEmpty() || esz < smallestEncSize) {
+                                smallestEncRel = ze.getName().replace('\\', '/').replaceAll("^/+", "");
+                                smallestEncSize = esz;
+                            }
                         }
                         String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
                         String mStr = ze.getMethod() == ZipEntry.STORED ? "Store" : (ze.getMethod() == 99 ? "AES" : "Deflate");
@@ -3276,8 +3326,8 @@ public final class NotesBridge {
                         return new JSONObject().put("ok", false).put("needPassword", true)
                                 .put("error", "This archive is password-protected. Enter password to inspect.").toString();
                     }
-                    if (!firstEncRel.isEmpty()) {
-                        ArchiveExporter.extractSingleZipEntry(srcFile, firstEncRel, pw);
+                    if (!smallestEncRel.isEmpty()) {
+                        ArchiveExporter.verifyZipEntryPassword(srcFile, smallestEncRel, pw);
                     }
                 }
                 writableZip = !hasEncryptedEntry && ("device".equals(sourceType) || "attachment".equals(sourceType));
@@ -3287,8 +3337,12 @@ public final class NotesBridge {
                     .put("count", arr.length()).put("entries", arr).toString();
         } catch (Exception e) {
             String msg = e.getMessage() == null ? "Could not read archive." : e.getMessage();
-            boolean needPw = msg.toLowerCase().contains("password") || msg.toLowerCase().contains("encrypted")
+            String lowMsg = msg.toLowerCase(java.util.Locale.ROOT);
+            boolean needPw = lowMsg.contains("password") || lowMsg.contains("encrypted")
                     || e.getClass().getSimpleName().contains("PasswordRequired");
+            if (needPw && e.getClass().getSimpleName().contains("PasswordRequired")) {
+                msg = "This archive is password-protected. Enter password to inspect.";
+            }
             try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
             catch (Exception ignored) { return errorJson(e); }
         } finally {

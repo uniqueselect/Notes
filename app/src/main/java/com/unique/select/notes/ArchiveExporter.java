@@ -835,6 +835,87 @@ final class ArchiveExporter {
         }
     }
 
+    /** Fast password verifier reading only the encryption header (WinZip AES PWVV or ZipCrypto 12-byte header) so huge archives never OOM during inspection. */
+    static void verifyZipEntryPassword(File zipFile, String targetNormRel, char[] password) throws Exception {
+        if (password == null || password.length == 0) {
+            throw new IllegalArgumentException("This ZIP archive is password-protected. Enter the password first.");
+        }
+        try (org.apache.commons.compress.archivers.zip.ZipFile zf = new org.apache.commons.compress.archivers.zip.ZipFile(zipFile)) {
+            Enumeration<org.apache.commons.compress.archivers.zip.ZipArchiveEntry> en = zf.getEntries();
+            while (en.hasMoreElements()) {
+                org.apache.commons.compress.archivers.zip.ZipArchiveEntry ze = en.nextElement();
+                if (ze.isDirectory()) continue;
+                String norm = ze.getName().replace('\\', '/').replaceAll("^/+", "");
+                if (!norm.equals(targetNormRel)) continue;
+                if (!ze.getGeneralPurposeBit().usesEncryption()) return;
+                int method = ze.getMethod();
+                if (method == 99) {
+                    int[] aesMeta = parseWinZipAesMeta(ze.getExtra());
+                    int strength = aesMeta[1];
+                    int saltLen = (strength == 1) ? 8 : (strength == 2 ? 12 : 16);
+                    int keyLen = (strength == 1) ? 16 : (strength == 2 ? 24 : 32);
+                    byte[] hdr = readUpToStreamBytes(zf.getRawInputStream(ze), saltLen + 2);
+                    if (hdr.length < saltLen + 2) throw new IllegalArgumentException("Encrypted ZIP entry is corrupt.");
+                    byte[] salt = Arrays.copyOfRange(hdr, 0, saltLen);
+                    PBEKeySpec spec = new PBEKeySpec(password, salt, 1000, (keyLen * 2 + 2) * 8);
+                    byte[] derived = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).getEncoded();
+                    if (derived[keyLen * 2] != hdr[saltLen] || derived[keyLen * 2 + 1] != hdr[saltLen + 1]) {
+                        throw new IllegalArgumentException("Incorrect ZIP password.");
+                    }
+                    return;
+                }
+                // ZipCrypto: check 12-byte header against UTF-8 and ISO-8859-1 encodings; fall back to full stream CRC verify if tiny & uses Data Descriptor
+                long cSize = ze.getCompressedSize();
+                if (cSize >= 0 && cSize <= 256L * 1024L) {
+                    readCommonsZipEntryBytes(zf, ze, password);
+                    return;
+                }
+                byte[] hdr = readUpToStreamBytes(zf.getRawInputStream(ze), 12);
+                if (hdr.length < 12) throw new IllegalArgumentException("Encrypted ZIP entry is corrupt.");
+                String pwStr = new String(password);
+                if (!checkZipCryptoHeader(hdr, pwStr.getBytes(StandardCharsets.UTF_8), ze.getCrc(), ze.getTime(), ze.getGeneralPurposeBit().usesDataDescriptor())
+                        && !checkZipCryptoHeader(hdr, pwStr.getBytes(StandardCharsets.ISO_8859_1), ze.getCrc(), ze.getTime(), ze.getGeneralPurposeBit().usesDataDescriptor())) {
+                    throw new IllegalArgumentException("Incorrect ZIP password.");
+                }
+                return;
+            }
+        }
+    }
+
+    private static byte[] readUpToStreamBytes(InputStream in, int maxBytes) throws IOException {
+        if (in == null) throw new IOException("Cannot access encrypted entry stream.");
+        try (InputStream is = in) {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(Math.max(16, maxBytes));
+            byte[] buf = new byte[Math.min(4096, Math.max(64, maxBytes))];
+            int total = 0;
+            while (total < maxBytes) {
+                int r = is.read(buf, 0, Math.min(buf.length, maxBytes - total));
+                if (r < 0) break;
+                if (r > 0) {
+                    baos.write(buf, 0, r);
+                    total += r;
+                }
+            }
+            return baos.toByteArray();
+        }
+    }
+
+    private static boolean checkZipCryptoHeader(byte[] payload, byte[] pwBytes, long crc, long dosTime, boolean usesDd) {
+        if (payload == null || payload.length < 12) return false;
+        int[] keys = {0x12345678, 0x23456789, 0x34567890};
+        for (byte b : pwBytes) zipCryptoUpdate(keys, b);
+        byte last = 0;
+        for (int i = 0; i < 12; i++) {
+            int k = zipCryptoStreamByte(keys);
+            last = (byte) (payload[i] ^ k);
+            zipCryptoUpdate(keys, last);
+        }
+        int lastByte = last & 0xFF;
+        int crcHigh = (int) ((crc >>> 24) & 0xFF);
+        int dosTimeCheck = (int) ((zipMillisToDosTime(dosTime) >>> 8) & 0xFF);
+        return lastByte == crcHigh || (usesDd && lastByte == dosTimeCheck);
+    }
+
     /** Streams single entry bytes from standard, WinZip AES, or ZipCrypto ZIP archives without loading whole file into RAM. */
     static byte[] extractSingleZipEntry(File zipFile, String targetNormRel, char[] password) throws Exception {
         try (org.apache.commons.compress.archivers.zip.ZipFile zf = new org.apache.commons.compress.archivers.zip.ZipFile(zipFile)) {
@@ -887,13 +968,57 @@ final class ArchiveExporter {
             byte[] dec = decryptWinZipAes(rawData, password, aesMeta[1]);
             return aesMeta[0] == 8 ? inflateRaw(dec) : dec;
         }
-        byte[] dec = decryptZipCrypto(
-                rawData,
-                new String(password).getBytes(StandardCharsets.UTF_8),
-                ze.getCrc(),
-                ze.getTime(),
-                ze.getGeneralPurposeBit().usesDataDescriptor());
-        return method == 8 ? inflateRaw(dec) : dec;
+        String pwStr = new String(password);
+        byte[][] encCandidates = new byte[][]{
+                pwStr.getBytes(StandardCharsets.UTF_8),
+                pwStr.getBytes(StandardCharsets.ISO_8859_1)
+        };
+        boolean usesDd = ze.getGeneralPurposeBit().usesDataDescriptor();
+        for (int pass = 0; pass < encCandidates.length; pass++) {
+            try {
+                byte[] dec = decryptZipCryptoStrict(rawData, encCandidates[pass], ze.getCrc(), ze.getTime(), usesDd, true);
+                return method == 8 ? inflateRaw(dec) : dec;
+            } catch (IllegalArgumentException ignoredHeader) { }
+        }
+        // Fallback when 3rd-party ZIP uses bit-3 Data Descriptor with non-local DOS timestamp: decrypt & verify inflated CRC32
+        if (usesDd && ze.getCrc() >= 0) {
+            for (int pass = 0; pass < encCandidates.length; pass++) {
+                try {
+                    byte[] dec = decryptZipCryptoStrict(rawData, encCandidates[pass], ze.getCrc(), ze.getTime(), true, false);
+                    byte[] plain = (method == 8) ? inflateRaw(dec) : dec;
+                    java.util.zip.CRC32 crcCalc = new java.util.zip.CRC32();
+                    crcCalc.update(plain);
+                    if (crcCalc.getValue() == ze.getCrc()) return plain;
+                } catch (Exception ignored) { }
+            }
+        }
+        throw new IllegalArgumentException("Incorrect ZIP password.");
+    }
+
+    private static byte[] decryptZipCryptoStrict(byte[] payload, byte[] pwBytes, long crc, long dosTime, boolean usesDd, boolean enforceHeader) {
+        if (payload.length < 12) throw new IllegalArgumentException("Encrypted ZIP entry is corrupt.");
+        int[] keys = {0x12345678, 0x23456789, 0x34567890};
+        for (byte b : pwBytes) zipCryptoUpdate(keys, b);
+        byte last = 0;
+        for (int i = 0; i < 12; i++) {
+            int k = zipCryptoStreamByte(keys);
+            last = (byte) (payload[i] ^ k);
+            zipCryptoUpdate(keys, last);
+        }
+        int lastByte = last & 0xFF;
+        int crcHigh = (int) ((crc >>> 24) & 0xFF);
+        int dosTimeCheck = (int) ((zipMillisToDosTime(dosTime) >>> 8) & 0xFF);
+        if (enforceHeader && lastByte != crcHigh && !(usesDd && lastByte == dosTimeCheck)) {
+            throw new IllegalArgumentException("Incorrect ZIP password.");
+        }
+        byte[] out = new byte[payload.length - 12];
+        for (int i = 12; i < payload.length; i++) {
+            int k = zipCryptoStreamByte(keys);
+            byte dec = (byte) (payload[i] ^ k);
+            zipCryptoUpdate(keys, dec);
+            out[i - 12] = dec;
+        }
+        return out;
     }
 
     private static byte[] readAllStreamBytes(InputStream in) throws IOException {
@@ -955,32 +1080,6 @@ final class ArchiveExporter {
             for (int j = 0; j < len; j++) plain[pos + j] = (byte) (ct[pos + j] ^ keystream[j]);
         }
         return plain;
-    }
-
-    private static byte[] decryptZipCrypto(byte[] payload, byte[] pwBytes, long crc, long dosTime, boolean usesDd) {
-        if (payload.length < 12) throw new IllegalArgumentException("Encrypted ZIP entry is corrupt.");
-        int[] keys = {0x12345678, 0x23456789, 0x34567890};
-        for (byte b : pwBytes) zipCryptoUpdate(keys, b);
-        byte last = 0;
-        for (int i = 0; i < 12; i++) {
-            int k = zipCryptoStreamByte(keys);
-            last = (byte) (payload[i] ^ k);
-            zipCryptoUpdate(keys, last);
-        }
-        int lastByte = last & 0xFF;
-        int crcHigh = (int) ((crc >>> 24) & 0xFF);
-        int dosTimeCheck = (int) ((zipMillisToDosTime(dosTime) >>> 8) & 0xFF);
-        if (lastByte != crcHigh && !(usesDd && lastByte == dosTimeCheck)) {
-            throw new IllegalArgumentException("Incorrect ZIP password.");
-        }
-        byte[] out = new byte[payload.length - 12];
-        for (int i = 12; i < payload.length; i++) {
-            int k = zipCryptoStreamByte(keys);
-            byte dec = (byte) (payload[i] ^ k);
-            zipCryptoUpdate(keys, dec);
-            out[i - 12] = dec;
-        }
-        return out;
     }
 
     private static long zipMillisToDosTime(long timeMs) {

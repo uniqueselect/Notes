@@ -6613,6 +6613,25 @@ body[data-theme="bw"] .mt-handle-ico {
 .arc-fs-footer .five-action-dock {
   margin-bottom: 0;
 }
+.four-action-dock {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+.arc-fs-footer .act5-btn:disabled {
+  opacity: 0.36;
+  pointer-events: none;
+}
+.mt-rec-acts {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 6px;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
 .arc-fs-footer .act5-btn {
   min-height: 44px;
   font-size: 9px;

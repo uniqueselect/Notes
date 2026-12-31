@@ -47,6 +47,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -109,6 +110,12 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private ProgressBar gestureMeterBar;
     private TextView subtitleView;
     private HudButton unlockCornerBtn;
+
+    // Non-blocking blue-ice translucent side panel inside player (Decoder / Audio / Subtitles)
+    private LinearLayout interiorPanel;
+    private TextView interiorTitleView;
+    private LinearLayout interiorBodyView;
+    private String activeInteriorKind = "";
 
     private HudButton btnPin, btnStream, btnDecoder, btnAudioTrack, btnSub, btnSpeed, btnZoomOut, btnZoomIn, btnSnap, btnFloat;
     private HudButton btnPlayPause, btnRew, btnFwd, btnAspect, btnLoop, btnLock;
@@ -584,7 +591,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 userToggledDecoder = true;
                 flashMomentaryBtn(btnDecoder);
                 scheduleAutoHide();
-                emitAction("decoder", null);
+                toggleInteriorPanel("decoder");
             }
         });
         btnAudioTrack = makeBtn("audio", "", new OnClickListener() {
@@ -592,7 +599,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 userToggledAudio = true;
                 flashMomentaryBtn(btnAudioTrack);
                 scheduleAutoHide();
-                emitAction("audio-track", null);
+                toggleInteriorPanel("audio");
             }
         });
         btnSub = makeBtn("", "CC", new OnClickListener() {
@@ -600,7 +607,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 userToggledSub = true;
                 flashMomentaryBtn(btnSub);
                 scheduleAutoHide();
-                emitAction("subtitle", null);
+                toggleInteriorPanel("subtitle");
             }
         });
         btnSpeed = makeBtn("", "1.0x", new OnClickListener() {
@@ -769,6 +776,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         bottomStrip.addView(actRow);
         addView(bottomStrip, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
+        buildInteriorDockUi();
+
         unlockCornerBtn = makeBtn("unlock", "Unlock", new OnClickListener() {
             @Override public void onClick(View v) { setLocked(false); }
         });
@@ -823,6 +832,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
                 if (locked) {
                     unlockCornerBtn.setVisibility(unlockCornerBtn.getVisibility() == VISIBLE ? GONE : VISIBLE);
+                    return true;
+                }
+                if (interiorPanel != null && interiorPanel.getVisibility() == VISIBLE) {
+                    hideInteriorPanel();
                     return true;
                 }
                 setHudVisible(!hudVisible);
@@ -996,6 +1009,24 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w > 4 && h > 4) {
+            applySurfaceAspect();
+            if (interiorPanel != null) {
+                FrameLayout.LayoutParams iLp = (FrameLayout.LayoutParams) interiorPanel.getLayoutParams();
+                if (iLp != null) {
+                    int targetIw = Math.min(dp(206), Math.max(dp(128), Math.round(w * 0.46f)));
+                    if (iLp.width != targetIw) {
+                        iLp.width = targetIw;
+                        interiorPanel.setLayoutParams(iLp);
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
         int w = right - left;
@@ -1072,6 +1103,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                     maybeLaunchAwaitingSurface();
                 }
             });
+        } else if (awaitingSurfaceStart) {
+            maybeLaunchAwaitingSurface();
         }
     }
 
@@ -1082,6 +1115,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         loadGeneration++;
         pendingResolvedMedia = null;
         awaitingSurfaceStart = false;
+        hideInteriorPanel();
         releasePlayer();
         currentKey = mediaKey == null ? "" : mediaKey;
         currentSource = sourcePath == null ? "" : sourcePath;
@@ -1116,7 +1150,22 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         btnAspect.setVisibility(audioOnly ? GONE : VISIBLE);
         syncAllHudHighlights();
 
-        rebuildTextureView(!audioOnly);
+        if (textureView == null) {
+            rebuildTextureView(!audioOnly);
+        }
+        if (textureView != null) {
+            textureView.setVisibility(audioOnly ? GONE : VISIBLE);
+            if (!audioOnly) {
+                textureView.setScaleX(1f);
+                textureView.setScaleY(1f);
+                if (renderSurface == null && textureView.isAvailable()) {
+                    SurfaceTexture st = textureView.getSurfaceTexture();
+                    if (st != null) renderSurface = new Surface(st);
+                }
+                textureView.requestLayout();
+                applySurfaceAspect();
+            }
+        }
         setBackgroundColor(audioOnly ? Color.rgb(12, 22, 38) : Color.rgb(8, 11, 16));
         if (darkVeil != null) darkVeil.setVisibility(audioOnly ? GONE : VISIBLE);
         audioStageBadge.setVisibility(audioOnly ? VISIBLE : GONE);
@@ -1412,7 +1461,14 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             pendingResolvedMedia = null;
             awaitingSurfaceStart = false;
             releasePlayer();
-            if (!audioOnly) rebuildTextureView(true);
+            if (textureView == null && !audioOnly) rebuildTextureView(true);
+            if (textureView != null && !audioOnly) {
+                textureView.setVisibility(VISIBLE);
+                if (renderSurface == null && textureView.isAvailable()) {
+                    SurfaceTexture st = textureView.getSurfaceTexture();
+                    if (st != null) renderSurface = new Surface(st);
+                }
+            }
             pendingResumeMs = resumeAt;
             didFallbackResolve = false;
             startPlaybackAsync();
@@ -1678,8 +1734,244 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         hudVisible = v && !locked;
         topStrip.setVisibility(hudVisible ? VISIBLE : GONE);
         bottomStrip.setVisibility(hudVisible ? VISIBLE : GONE);
+        if (!hudVisible) hideInteriorPanel();
         if (hudVisible) scheduleAutoHide();
         else mainHandler.removeCallbacks(hideHudTask);
+    }
+
+    private void buildInteriorDockUi() {
+        interiorPanel = new LinearLayout(activity);
+        interiorPanel.setOrientation(LinearLayout.VERTICAL);
+        interiorPanel.setPadding(dp(8), dp(7), dp(8), dp(8));
+        // Translucent Blue-Ice Frost panel docked cleanly along left edge without blocking video picture
+        interiorPanel.setBackground(pillBg(Color.argb(214, 10, 28, 52), Color.argb(175, 125, 211, 252), 14));
+        interiorPanel.setClickable(true);
+        interiorPanel.setVisibility(GONE);
+
+        LinearLayout hdr = new LinearLayout(activity);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(dp(2), 0, 0, dp(5));
+
+        interiorTitleView = new TextView(activity);
+        interiorTitleView.setTextColor(Color.rgb(186, 230, 253));
+        interiorTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        interiorTitleView.setTypeface(Typeface.DEFAULT_BOLD);
+        interiorTitleView.setSingleLine(true);
+        hdr.addView(interiorTitleView, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView closeX = new TextView(activity);
+        closeX.setText("×");
+        closeX.setTextColor(Color.rgb(226, 232, 240));
+        closeX.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        closeX.setTypeface(Typeface.DEFAULT_BOLD);
+        closeX.setGravity(Gravity.CENTER);
+        closeX.setPadding(dp(6), dp(1), dp(4), dp(1));
+        closeX.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { hideInteriorPanel(); }
+        });
+        hdr.addView(closeX);
+        interiorPanel.addView(hdr);
+
+        ScrollView sv = new ScrollView(activity);
+        sv.setVerticalScrollBarEnabled(false);
+        interiorBodyView = new LinearLayout(activity);
+        interiorBodyView.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(interiorBodyView, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        interiorPanel.addView(sv, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams ipLp = new FrameLayout.LayoutParams(dp(194), LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
+        ipLp.leftMargin = dp(8);
+        ipLp.topMargin = dp(42);
+        ipLp.bottomMargin = dp(56);
+        addView(interiorPanel, ipLp);
+    }
+
+    private void hideInteriorPanel() {
+        activeInteriorKind = "";
+        if (interiorPanel != null && interiorPanel.getVisibility() == VISIBLE) {
+            interiorPanel.setVisibility(GONE);
+        }
+    }
+
+    private void toggleInteriorPanel(String kind) {
+        if (interiorPanel == null || interiorBodyView == null) return;
+        if (kind.equals(activeInteriorKind) && interiorPanel.getVisibility() == VISIBLE) {
+            hideInteriorPanel();
+            return;
+        }
+        activeInteriorKind = kind;
+        renderInteriorPanelContent();
+        interiorPanel.setAlpha(0f);
+        interiorPanel.setTranslationX(-dp(12));
+        interiorPanel.setVisibility(VISIBLE);
+        interiorPanel.animate().alpha(1f).translationX(0f).setDuration(150)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        mainHandler.removeCallbacks(hideHudTask);
+    }
+
+    private void addInteriorHeading(String text) {
+        TextView tv = new TextView(activity);
+        tv.setText(text);
+        tv.setTextColor(Color.rgb(125, 211, 252));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(4);
+        lp.bottomMargin = dp(3);
+        interiorBodyView.addView(tv, lp);
+    }
+
+    private void addInteriorOption(String label, boolean active, final OnClickListener onTap) {
+        TextView btn = new TextView(activity);
+        btn.setText(label);
+        btn.setTextColor(active ? Color.WHITE : Color.rgb(219, 234, 254));
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setSingleLine(true);
+        btn.setEllipsize(TextUtils.TruncateAt.END);
+        btn.setPadding(dp(9), dp(6), dp(9), dp(6));
+        int accentFill = Color.argb(225, Color.red(themeAccentColor), Color.green(themeAccentColor), Color.blue(themeAccentColor));
+        btn.setBackground(pillBg(
+                active ? accentFill : Color.argb(145, 16, 38, 68),
+                active ? Color.argb(245, 255, 255, 255) : Color.argb(95, 125, 211, 252),
+                9));
+        btn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                animateBtnTap(v);
+                scheduleAutoHide();
+                if (onTap != null) onTap.onClick(v);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(4);
+        interiorBodyView.addView(btn, lp);
+    }
+
+    private void renderInteriorPanelContent() {
+        if (interiorBodyView == null || TextUtils.isEmpty(activeInteriorKind)) return;
+        interiorBodyView.removeAllViews();
+        if ("decoder".equals(activeInteriorKind)) {
+            interiorTitleView.setText("Decoders");
+            addInteriorHeading("Video");
+            final String[] vModes = {"HW", "HW+", "SW"};
+            final String[] vLabels = {"HW Decoder", "HW+ Decoder", "SW Decoder"};
+            for (int i = 0; i < vModes.length; i++) {
+                final String m = vModes[i];
+                addInteriorOption(vLabels[i], m.equals(decoderMode), new OnClickListener() {
+                    @Override public void onClick(View v) {
+                        setDecoderMode(m, false);
+                        renderInteriorPanelContent();
+                        try { emitAction("decoder-sync", new JSONObject().put("mode", m)); } catch (Exception ignored) { }
+                    }
+                });
+            }
+            addInteriorHeading("Audio");
+            addInteriorOption("HW Audio", !swAudioEnabled, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    setSwAudio(false);
+                    renderInteriorPanelContent();
+                    try { emitAction("sw-audio-sync", new JSONObject().put("enabled", false)); } catch (Exception ignored) { }
+                }
+            });
+            addInteriorOption("SW Audio", swAudioEnabled, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    setSwAudio(true);
+                    renderInteriorPanelContent();
+                    try { emitAction("sw-audio-sync", new JSONObject().put("enabled", true)); } catch (Exception ignored) { }
+                }
+            });
+        } else if ("audio".equals(activeInteriorKind)) {
+            interiorTitleView.setText("Audio");
+            addInteriorHeading("Audio Decoder");
+            addInteriorOption("HW Audio", !swAudioEnabled, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    setSwAudio(false);
+                    renderInteriorPanelContent();
+                    try { emitAction("sw-audio-sync", new JSONObject().put("enabled", false)); } catch (Exception ignored) { }
+                }
+            });
+            addInteriorOption("SW Audio", swAudioEnabled, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    setSwAudio(true);
+                    renderInteriorPanelContent();
+                    try { emitAction("sw-audio-sync", new JSONObject().put("enabled", true)); } catch (Exception ignored) { }
+                }
+            });
+            addInteriorHeading("Audio Tracks");
+            if (audioTracksJson.length() == 0) {
+                addInteriorOption("Default Audio Track", true, null);
+            } else {
+                for (int i = 0; i < audioTracksJson.length(); i++) {
+                    JSONObject tr = audioTracksJson.optJSONObject(i);
+                    if (tr == null) continue;
+                    final int idx = tr.optInt("index", i);
+                    boolean on = (idx == selectedAudioTrack || (selectedAudioTrack < 0 && i == 0));
+                    addInteriorOption(tr.optString("label", "Track " + (i + 1)), on, new OnClickListener() {
+                        @Override public void onClick(View v) {
+                            selectAudioTrack(idx);
+                            renderInteriorPanelContent();
+                        }
+                    });
+                }
+            }
+        } else if ("subtitle".equals(activeInteriorKind)) {
+            interiorTitleView.setText("Subtitles");
+            addInteriorOption("+ External (.srt/.vtt)", !externalSubCues.isEmpty(), new OnClickListener() {
+                @Override public void onClick(View v) {
+                    hideInteriorPanel();
+                    emitAction("pick-subtitle", null);
+                }
+            });
+            addInteriorHeading("Sync: " + String.format(Locale.US, "%+.1fs", subtitleSyncMs / 1000f));
+            LinearLayout syncRow = new LinearLayout(activity);
+            syncRow.setOrientation(LinearLayout.HORIZONTAL);
+            final long[] deltas = {-500L, 0L, 500L};
+            final String[] dLabels = {"-0.5s", "0s", "+0.5s"};
+            for (int d = 0; d < deltas.length; d++) {
+                final long deltaVal = deltas[d];
+                TextView sb = new TextView(activity);
+                sb.setText(dLabels[d]);
+                sb.setTextColor(Color.WHITE);
+                sb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+                sb.setTypeface(Typeface.DEFAULT_BOLD);
+                sb.setGravity(Gravity.CENTER);
+                sb.setPadding(dp(4), dp(5), dp(4), dp(5));
+                sb.setBackground(pillBg(Color.argb(150, 16, 38, 68), Color.argb(95, 125, 211, 252), 8));
+                sb.setOnClickListener(new OnClickListener() {
+                    @Override public void onClick(View v) {
+                        setSubtitleSyncMs(deltaVal == 0L ? 0L : (subtitleSyncMs + deltaVal));
+                        try { emitAction("sub-sync-changed", new JSONObject().put("syncMs", subtitleSyncMs)); } catch (Exception ignored) { }
+                        renderInteriorPanelContent();
+                    }
+                });
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (d > 0) slp.leftMargin = dp(3);
+                syncRow.addView(sb, slp);
+            }
+            LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            srLp.bottomMargin = dp(4);
+            interiorBodyView.addView(syncRow, srLp);
+
+            addInteriorHeading("Embedded");
+            addInteriorOption("Off", selectedSubTrack < 0 && externalSubCues.isEmpty(), new OnClickListener() {
+                @Override public void onClick(View v) {
+                    selectInternalSubTrack(-1);
+                    renderInteriorPanelContent();
+                }
+            });
+            for (int i = 0; i < internalSubTracksJson.length(); i++) {
+                JSONObject st = internalSubTracksJson.optJSONObject(i);
+                if (st == null) continue;
+                final int idx = st.optInt("index", i);
+                addInteriorOption(st.optString("label", "Sub " + (i + 1)), idx == selectedSubTrack && externalSubCues.isEmpty(), new OnClickListener() {
+                    @Override public void onClick(View v) {
+                        selectInternalSubTrack(idx);
+                        renderInteriorPanelContent();
+                    }
+                });
+            }
+        }
     }
 
     private void scheduleAutoHide() {
@@ -1796,38 +2088,28 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         int vw = getWidth(), vh = getHeight();
         if (vw <= 4 || vh <= 4) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) textureView.getLayoutParams();
-        if (lp == null) lp = new FrameLayout.LayoutParams(vw, vh, Gravity.CENTER);
-        if (videoW <= 0 || videoH <= 0 || aspectMode == 2) {
-            if (lp.width != vw || lp.height != vh) {
-                lp.width = vw;
-                lp.height = vh;
-                lp.gravity = Gravity.CENTER;
-                textureView.setLayoutParams(lp);
+        if (lp == null || lp.width != LayoutParams.MATCH_PARENT || lp.height != LayoutParams.MATCH_PARENT) {
+            textureView.setLayoutParams(new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        }
+        textureView.setScaleX(1f);
+        textureView.setScaleY(1f);
+        Matrix m = new Matrix();
+        if (videoW > 0 && videoH > 0) {
+            float vRatio = (float) videoW / (float) videoH;
+            float sRatio = (float) vw / (float) vh;
+            float sx = 1f, sy = 1f;
+            if (aspectMode == 0) { // Fit without ever zooming on resize
+                if (vRatio > sRatio) sy = sRatio / vRatio;
+                else sx = vRatio / sRatio;
+            } else if (aspectMode == 1) { // Crop
+                if (vRatio < sRatio) sy = sRatio / vRatio;
+                else sx = vRatio / sRatio;
             }
-            textureView.setTransform(new Matrix());
-            return;
+            m.setScale(sx * userZoom, sy * userZoom, vw * 0.5f, vh * 0.5f);
+        } else {
+            m.setScale(userZoom, userZoom, vw * 0.5f, vh * 0.5f);
         }
-        float vRatio = (float) videoW / (float) videoH;
-        float sRatio = (float) vw / (float) vh;
-        int targetW, targetH;
-        if (aspectMode == 0) { // Fit
-            if (vRatio > sRatio) { targetW = vw; targetH = Math.max(2, Math.round(vw / vRatio)); }
-            else { targetH = vh; targetW = Math.max(2, Math.round(vh * vRatio)); }
-        } else { // Crop
-            if (vRatio < sRatio) { targetW = vw; targetH = Math.max(2, Math.round(vw / vRatio)); }
-            else { targetH = vh; targetW = Math.max(2, Math.round(vh * vRatio)); }
-        }
-        if (lp.width != targetW || lp.height != targetH) {
-            lp.width = targetW;
-            lp.height = targetH;
-            lp.gravity = Gravity.CENTER;
-            textureView.setLayoutParams(lp);
-        }
-        textureView.setTransform(new Matrix());
-        textureView.setPivotX(targetW * 0.5f);
-        textureView.setPivotY(targetH * 0.5f);
-        textureView.setScaleX(userZoom);
-        textureView.setScaleY(userZoom);
+        textureView.setTransform(m);
     }
 
     public void releasePlayer() {
