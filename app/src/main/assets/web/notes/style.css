@@ -7161,3 +7161,137 @@ body[data-theme="bw"].notepad-box-on .editor-scroll {
   font-weight: 900 !important;
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45), 0 4px 12px rgba(56, 189, 248, 0.42) !important;
 }
+
+/* Draggable Split Handle Inside Mini Theatre Fullscreen */
+.mt-fs-splitter {
+  -webkit-flex: 0 0 12px;
+  flex: 0 0 12px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  z-index: 3;
+}
+.mt-fs-splitter-grip {
+  width: 46px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(125, 211, 252, 0.56);
+  border: 1px solid rgba(224, 242, 254, 0.48);
+}
+
+/* Landscape Edge-to-Edge App/Notepad + Scroll-Away Top Controls + 50/50 Mini Theatre Split */
+@media (orientation: landscape) {
+  .app-shell {
+    max-width: 100% !important;
+    padding: 4px 6px 6px !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .app-shell .content-area {
+    -webkit-flex: 1 0 auto;
+    flex: 1 0 auto;
+    min-height: 58vh;
+    overflow: visible !important;
+  }
+  .editor-panel {
+    max-width: 100% !important;
+    padding: 4px 6px 6px !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  body:not(.mt-fullscreen-active) .editor-panel .editor-scroll {
+    -webkit-flex: 1 0 auto;
+    flex: 1 0 auto;
+    min-height: 62vh;
+    overflow: visible !important;
+  }
+  .app-shell #homeBottomHost,
+  body:not(.mt-fullscreen-active) .editor-panel #editorDockSlot {
+    position: sticky;
+    bottom: 0;
+    z-index: 30;
+    background: linear-gradient(180deg, rgba(12, 24, 44, 0) 0%, rgba(12, 24, 44, 0.92) 26%);
+    padding-top: 2px;
+  }
+  .mini-theatre-panel.fullscreen {
+    padding: 4px 6px 6px !important;
+  }
+  .mt-fs-dual {
+    -webkit-flex-direction: row !important;
+    flex-direction: row !important;
+    -webkit-align-items: stretch;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .mt-fs-top-pane,
+  .mt-fs-top-pane.idle {
+    min-height: 0 !important;
+    min-width: 132px;
+    max-width: 68%;
+    overflow: hidden;
+  }
+  .mt-fs-recs-rail {
+    -webkit-flex-direction: column !important;
+    flex-direction: column !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    -webkit-flex: 1 1 auto;
+    flex: 1 1 auto;
+  }
+  .mt-fs-splitter {
+    cursor: ew-resize;
+  }
+  .mt-fs-splitter-grip {
+    width: 4px;
+    height: 46px;
+  }
+  .mt-fs-media-pane {
+    -webkit-flex: 1 1 0;
+    flex: 1 1 0;
+    min-width: 140px;
+    min-height: 0;
+    height: 100%;
+  }
+  body.mt-landscape-split .app-shell {
+    padding-right: calc(50vw + 4px) !important;
+  }
+  body.mt-landscape-split .editor-scrim {
+    padding-right: 50vw !important;
+  }
+  body.mt-landscape-split .mini-theatre-drawer {
+    position: fixed !important;
+    top: 6px !important;
+    right: 6px !important;
+    bottom: 6px !important;
+    left: calc(50vw + 3px) !important;
+    width: calc(50vw - 9px) !important;
+    margin: 0 !important;
+    z-index: 44 !important;
+    display: -webkit-flex !important;
+    display: flex !important;
+    -webkit-flex-direction: column !important;
+    flex-direction: column !important;
+  }
+  body.mt-landscape-split .mini-theatre-panel {
+    -webkit-flex: 1 1 auto !important;
+    flex: 1 1 auto !important;
+    height: 100% !important;
+    display: -webkit-flex !important;
+    display: flex !important;
+    -webkit-flex-direction: column !important;
+    flex-direction: column !important;
+    margin: 0 !important;
+  }
+  body.mt-landscape-split .mini-theatre-stage {
+    -webkit-flex: 1 1 auto !important;
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 120px !important;
+    max-height: none !important;
+  }
+}

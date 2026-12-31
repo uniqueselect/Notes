@@ -10,6 +10,7 @@ import android.content.ClipData;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Color;
@@ -80,6 +81,7 @@ public class MainActivity extends Activity {
     private boolean wasInBackground;
     private volatile boolean biometricPromptActive;
     private boolean fullscreenEnabled;
+    private boolean totalTheatreFullscreen;
     private File pendingSaveFile;
     private String pendingAttachmentPath;
     private File cameraCaptureFile;
@@ -294,12 +296,26 @@ public class MainActivity extends Activity {
                     evalJs("window.onNativeMtEvent&&window.onNativeMtEvent(" + JSONObject.quote(msg.toString()) + ")");
                 } catch (Exception ignored) { }
             }
+            @Override public void onTotalFullscreenChanged(boolean active, int orientMode) {
+                applyTotalTheatreFullscreen(active, orientMode);
+                try {
+                    JSONObject msg = new JSONObject()
+                            .put("type", "total-fullscreen")
+                            .put("active", active)
+                            .put("orientMode", orientMode);
+                    evalJs("window.onNativeMtEvent&&window.onNativeMtEvent(" + JSONObject.quote(msg.toString()) + ")");
+                } catch (Exception ignored) { }
+            }
         });
         root.addView(nativeTheatreView, new FrameLayout.LayoutParams(1, 1));
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
                 @Override
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    if (totalTheatreFullscreen) {
+                        v.setPadding(0, 0, 0, 0);
+                        return WindowInsets.CONSUMED;
+                    }
                     android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
                     android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
                     int topPad = fullscreenEnabled ? 0 : bars.top;
@@ -428,10 +444,87 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
+    @SuppressWarnings("deprecation")
+    void applyTotalTheatreFullscreen(final boolean active, final int orientMode) {
+        totalTheatreFullscreen = active;
+        try {
+            if (active) {
+                int reqOrient = ActivityInfo.SCREEN_ORIENTATION_SENSOR;
+                if (orientMode == 1) reqOrient = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+                else if (orientMode == 2) reqOrient = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
+                setRequestedOrientation(reqOrient);
+            } else {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            }
+        } catch (Exception ignored) { }
+        try {
+            Window w = getWindow();
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.layoutInDisplayCutoutMode = (active || fullscreenEnabled)
+                        ? (Build.VERSION.SDK_INT >= 30
+                            ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                            : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES)
+                        : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                w.setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(!(active || fullscreenEnabled));
+                WindowInsetsController wic = w.getInsetsController();
+                if (wic != null) {
+                    if (active) {
+                        wic.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                        wic.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    } else if (fullscreenEnabled) {
+                        wic.show(WindowInsets.Type.navigationBars());
+                        wic.hide(WindowInsets.Type.statusBars());
+                    } else {
+                        wic.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    }
+                }
+            } else {
+                int flags = w.getDecorView().getSystemUiVisibility();
+                if (active) {
+                    flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN;
+                    if (Build.VERSION.SDK_INT >= 19) flags |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                } else {
+                    flags &= ~(View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
+                }
+                w.getDecorView().setSystemUiVisibility(flags);
+            }
+            if (rootContainer != null) {
+                if (active) {
+                    rootContainer.setPadding(0, 0, 0, 0);
+                } else if (Build.VERSION.SDK_INT >= 30) {
+                    rootContainer.requestApplyInsets();
+                }
+            }
+            if (nativeTheatreView != null) {
+                if (active) {
+                    FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT);
+                    nativeTheatreView.setLayoutParams(fp);
+                    nativeTheatreView.setVisibility(View.VISIBLE);
+                    nativeTheatreView.bringToFront();
+                } else {
+                    setFullscreen(fullscreenEnabled);
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && fullscreenEnabled) {
+        if (hasFocus && totalTheatreFullscreen && nativeTheatreView != null) {
+            applyTotalTheatreFullscreen(true, nativeTheatreView.getTotalOrientMode());
+        } else if (hasFocus && fullscreenEnabled) {
             setFullscreen(true);
         }
     }
@@ -1058,6 +1151,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (nativeTheatreView != null && nativeTheatreView.isTotalFullscreen()) {
+            nativeTheatreView.exitTotalFullscreen();
+            return;
+        }
         if (webView == null) {
             super.onBackPressed();
             return;
