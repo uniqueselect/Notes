@@ -504,7 +504,7 @@ public class MainActivity extends Activity {
         boolean isGif = "bg-gif".equals(pickerKind);
         boolean isImage = "image".equals(pickerKind) || "mt-image".equals(pickerKind) || "cover".equals(pickerKind) || "bulk-cover".equals(pickerKind) || "feature".equals(pickerKind) || "bg-image".equals(pickerKind) || "shortcut-icon".equals(pickerKind) || "custom-app-icon".equals(pickerKind) || "trackball-img".equals(pickerKind) || "cursor-img".equals(pickerKind) || "watermark-logo".equals(pickerKind);
         boolean isVideo = "video".equals(pickerKind) || "mt-video".equals(pickerKind) || "bg-video".equals(pickerKind);
-        boolean isAudio = "audio".equals(pickerKind) || "mt-audio".equals(pickerKind) || "bg-audio".equals(pickerKind) || "theme-audio".equals(pickerKind);
+        boolean isAudio = "audio".equals(pickerKind) || "mt-audio".equals(pickerKind) || "mt-ext-audio".equals(pickerKind) || "bg-audio".equals(pickerKind) || "theme-audio".equals(pickerKind);
         boolean isSubtitle = "subtitle".equals(pickerKind);
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
         picker.setType(isGif ? "image/gif" : (isSubtitle ? "*/*" : (isImage ? "image/*" : (isVideo ? "video/*" : (isAudio ? "audio/*" : "*/*")))));

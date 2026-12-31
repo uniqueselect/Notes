@@ -196,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.21")
+                    .put("versionName", "3.0.24")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -3779,7 +3779,7 @@ public final class NotesBridge {
                     NativeTheatreMediaView v = activity.getNativeTheatreView();
                     if (v == null) return;
                     JSONObject obj = (payloadJson == null || payloadJson.isEmpty()) ? new JSONObject() : new JSONObject(payloadJson);
-                    if ("stop".equals(cmd)) { v.releasePlayer(); v.setBounds(0, 0, 0, 0, false); }
+                    if ("stop".equals(cmd)) v.stopPlaybackCompletely();
                     else if ("toggle".equals(cmd)) v.togglePlayPause();
                     else if ("seek".equals(cmd)) v.seekTo(obj.optLong("posMs", 0L));
                     else if ("decoder".equals(cmd)) v.setDecoderMode(obj.optString("mode", "HW"), obj.optBoolean("force", false));
@@ -3787,6 +3787,9 @@ public final class NotesBridge {
                     else if ("audio-track".equals(cmd)) v.selectAudioTrack(obj.optInt("index", -1));
                     else if ("sub-track".equals(cmd)) v.selectInternalSubTrack(obj.optInt("index", -1));
                     else if ("sub-sync".equals(cmd)) v.setSubtitleSyncMs(obj.optLong("syncMs", 0L));
+                    else if ("sub-size".equals(cmd)) v.setSubtitleSizeSp((float) obj.optDouble("sizeSp", 12.0));
+                    else if ("ext-audio-load".equals(cmd)) v.loadExternalAudioTrack(obj.optString("path", ""), obj.optString("name", ""), obj.optLong("syncMs", 0L));
+                    else if ("audio-sync".equals(cmd)) v.setAudioSyncMs(obj.optLong("syncMs", 0L));
                     else if ("speed".equals(cmd)) v.setSpeed((float) obj.optDouble("speed", 1.0));
                     else if ("pin".equals(cmd)) v.setPinned(obj.optBoolean("pinned", false));
                     else if ("float".equals(cmd)) v.setFloating(obj.optBoolean("floating", false));
