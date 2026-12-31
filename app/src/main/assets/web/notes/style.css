@@ -5769,6 +5769,10 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   padding: 6px;
   -webkit-overflow-scrolling: touch;
 }
+.mini-theatre-stage.mt-media-flush {
+  padding: 0 !important;
+  overflow: hidden !important;
+}
 .mini-theatre-panel.fullscreen .mini-theatre-stage {
   height: auto;
   -webkit-flex: 1 1 auto;
@@ -5779,14 +5783,68 @@ body.editor-ime-active #editorPanel #editorDockSlot {
   -webkit-flex-direction: column;
   flex-direction: column;
   overflow: hidden;
-  padding: 6px;
-  gap: 5px;
+  padding: 4px 6px;
+  gap: 4px;
+}
+.mini-theatre-panel.fullscreen .mini-theatre-stage.mt-media-flush {
+  padding: 0 !important;
+  gap: 0 !important;
 }
 .mt-fs-header-stack {
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
-  max-height: 94px;
+  max-height: 126px;
   overflow-y: auto;
+}
+.mini-theatre-stage.mt-idle-fs .mt-fs-header-stack {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  max-height: none;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  min-height: 0;
+}
+.mini-theatre-stage.mt-idle-fs .sec-tax-box {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  min-height: 0;
+}
+.mini-theatre-stage.mt-idle-fs .mt-records-full-grid {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  align-content: start;
+  gap: 6px;
+  padding-top: 4px;
+}
+.mt-records-full-grid .mt-rec-card-btn {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  background: rgba(15, 32, 56, 0.72);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.mt-records-full-grid .mt-rec-card-btn.active {
+  border-color: #38BDF8;
+  background: rgba(30, 64, 110, 0.9);
 }
 .mini-theatre-stage img,
 .mini-theatre-stage video {
@@ -6276,9 +6334,9 @@ body[data-theme="bw"] .mt-handle-ico {
   height: 100%;
   min-height: 82px;
   background: #000000;
-  border-radius: 10px;
+  border-radius: 0;
   overflow: hidden;
-  border: 1px solid rgba(125, 211, 252, 0.25);
+  border: 0;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -6610,8 +6668,29 @@ body[data-theme="bw"] .mt-handle-ico {
 .arc-bottom-drawer-body.hidden {
   display: none !important;
 }
+#arcFsMeta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  display: block;
+}
+.arc-hybrid-card .dialog-copy {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+}
 .arc-fs-footer .five-action-dock {
   margin-bottom: 0;
+}
+.arc-fs-footer .act5-btn span {
+  font-size: 8.4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 .four-action-dock {
   display: grid;

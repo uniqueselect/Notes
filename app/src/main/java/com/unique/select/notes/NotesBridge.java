@@ -196,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.20")
+                    .put("versionName", "3.0.21")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -3638,6 +3638,81 @@ public final class NotesBridge {
                     || e.getClass().getSimpleName().contains("PasswordRequired");
             try { return new JSONObject().put("ok", false).put("needPassword", needPw).put("error", msg).toString(); }
             catch (Exception ignored) { return errorJson(e); }
+        } finally {
+            if (tmpRef != null) tmpRef.delete();
+        }
+    }
+
+    @JavascriptInterface
+    public String shareArchiveEntries(final String sourceType, final String sourcePath, final String archiveName,
+                                      final String relPathsJson, final String password) {
+        File tmpRef = null;
+        try {
+            StringBuilder nmBuf = new StringBuilder();
+            File srcFile = resolveSourceArchiveToTemp(sourceType, sourcePath, nmBuf);
+            if (!"device".equals(sourceType)) tmpRef = srcFile;
+            String useName = blank(archiveName, nmBuf.toString());
+            char[] pw = (password == null || password.isEmpty()) ? null : password.toCharArray();
+
+            JSONArray reqArr = new JSONArray(relPathsJson == null ? "[]" : relPathsJson);
+            List<String> wantPaths = new ArrayList<>();
+            List<String> wantPrefixes = new ArrayList<>();
+            for (int i = 0; i < reqArr.length(); i++) {
+                String p = normalizeArchiveRelPath(reqArr.optString(i, ""));
+                if (p.isEmpty()) continue;
+                wantPaths.add(p);
+                wantPrefixes.add(p + "/");
+            }
+            if (wantPaths.isEmpty()) throw new IllegalArgumentException("No archive entries selected to share.");
+
+            File shareDir = new File(activity.getCacheDir(), "arc_share_" + System.currentTimeMillis());
+            shareDir.mkdirs();
+            String shareCanon = shareDir.getCanonicalPath() + File.separator;
+            List<File> outFiles = new ArrayList<>();
+            String firstMime = "application/octet-stream";
+
+            if (wantPaths.size() == 1 && !wantPaths.get(0).endsWith("/")) {
+                String rel = wantPaths.get(0);
+                try {
+                    byte[] hit = extractSingleArchiveEntry(srcFile, useName, rel, pw);
+                    if (hit != null) {
+                        String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                        if (baseName.isEmpty()) baseName = "entry.bin";
+                        File out = new File(shareDir, baseName.replaceAll("[^a-zA-Z0-9._-]", "_"));
+                        try (FileOutputStream fos = new FileOutputStream(out)) { fos.write(hit); }
+                        outFiles.add(out);
+                        firstMime = guessMimeFromName(baseName);
+                    }
+                } catch (IllegalArgumentException notFileMatch) {
+                    // Selected path may be a directory inside the archive -> fall through to batch extract
+                }
+            }
+            if (outFiles.isEmpty()) {
+                Map<String, byte[]> allMap = readArchiveMap(srcFile, useName, pw);
+                for (Map.Entry<String, byte[]> e : allMap.entrySet()) {
+                    String rel = normalizeArchiveRelPath(e.getKey());
+                    if (rel.isEmpty() || e.getValue() == null) continue;
+                    boolean hit = wantPaths.contains(rel);
+                    if (!hit) {
+                        for (String pfx : wantPrefixes) if (rel.startsWith(pfx)) { hit = true; break; }
+                    }
+                    if (!hit) continue;
+                    String baseName = rel.contains("/") ? rel.substring(rel.lastIndexOf('/') + 1) : rel;
+                    if (baseName.isEmpty()) continue;
+                    File out = new File(shareDir, rel).getCanonicalFile();
+                    if (!out.getPath().startsWith(shareCanon)) continue;
+                    File par = out.getParentFile();
+                    if (par != null && !par.exists()) par.mkdirs();
+                    try (FileOutputStream fos = new FileOutputStream(out)) { fos.write(e.getValue()); }
+                    outFiles.add(out);
+                    if (outFiles.size() == 1) firstMime = guessMimeFromName(baseName);
+                }
+            }
+            if (outFiles.isEmpty()) throw new IllegalArgumentException("No matching file(s) found inside archive.");
+            shareFiles(outFiles, outFiles.size() == 1 ? firstMime : "*/*");
+            return new JSONObject().put("ok", true).put("count", outFiles.size()).toString();
+        } catch (Exception e) {
+            return errorJson(e);
         } finally {
             if (tmpRef != null) tmpRef.delete();
         }

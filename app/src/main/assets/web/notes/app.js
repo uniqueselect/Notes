@@ -4,7 +4,11 @@
   var DB_NAME = 'unique-select-notes-263';
   var DB_VERSION = 1;
   var DEFAULT_HEX = '#38BDF8';
-  var APP_VERSION = '3.0.20';
+  var APP_VERSION = '3.0.21';
+  if (typeof document !== 'undefined') {
+    var _bv = document.getElementById('appVersionBadge');
+    if (_bv) _bv.textContent = APP_VERSION;
+  }
   var REPO_URL = 'https://github.com/uniqueselect/Notes';
   var CRYPTO_DATA = {
     btc: { network: 'BTC Network (Native SegWit)', address: 'bc1q7r5hnwsxkz9krrekkwvs0xalapumsjca27su4j' },
@@ -6740,57 +6744,65 @@
         hdrA.innerHTML = (fsMediaState.ctx.onActions ? '<button type="button" class="ed-hdr-icon" id="fsCtxActBtn" title="Actions">&#8942;</button>' : '') +
           '<button type="button" class="ed-hdr-icon" id="fsCloseXBtn" title="Close">&times;</button>';
 
+        function applyFsRotationScale(mediaEl) {
+          if (!mediaEl || !stg || !fsMediaState) return;
+          var deg = ((fsMediaState.rotate || 0) % 360 + 360) % 360;
+          var zoom = fsMediaState.zoom || 1;
+          var rotScale = 1;
+          if (deg === 90 || deg === 270) {
+            var sr = stg.getBoundingClientRect();
+            var sw = Math.max(40, sr.width - 12), sh = Math.max(40, sr.height - 12);
+            var bw = mediaEl.offsetWidth || mediaEl.clientWidth || sw;
+            var bh = mediaEl.offsetHeight || mediaEl.clientHeight || sh;
+            if (bw > 0 && bh > 0) {
+              rotScale = Math.min(sw / bh, sh / bw);
+            }
+          }
+          mediaEl.style.transformOrigin = 'center center';
+          mediaEl.style.transform = 'scale(' + (zoom * rotScale).toFixed(4) + ') rotate(' + deg + 'deg)';
+        }
+
         var handleLbl = isImg ? 'Open Gallery Panel' : 'Open Media Panel';
         var panelOpen = !!fsMediaState.bottomOpen;
         var canArcCopy = !!(it.arcSpec || it.sourceType === 'device');
         var canArcMove = !!(it.arcSpec || it.sourceType === 'device');
-        var bodyBtnsHtml = '';
+        var rotOn = ((fsMediaState.rotate || 0) % 360) !== 0;
 
         if (isImg) {
-          stg.innerHTML = navHtml + '<img id="fsMainImg" src="' + esc(it.url) + '" alt="' + esc(it.name || '') + '" style="transform:scale(' + fsMediaState.zoom + ') rotate(' + fsMediaState.rotate + 'deg)">';
-          bodyBtnsHtml =
-            '<div class="five-action-dock">' +
-              '<button type="button" class="act5-btn' + (fsMediaState.slideOn ? ' active' : '') + '" id="fsSlideBtn"' + (fsMediaState.items.length <= 1 ? ' disabled' : '') + '>' + SVG_PLAY + '<span>' + (fsMediaState.slideOn ? 'Pause' : 'Slideshow') + '</span></button>' +
-              '<button type="button" class="act5-btn' + (fsMediaState.zoom > 1 ? ' active' : '') + '" id="fsZoomBtn">' + SVG_ZOOM + '<span>Zoom ' + fsMediaState.zoom + 'x</span></button>' +
-              '<button type="button" class="act5-btn' + (fsMediaState.rotate ? ' active' : '') + '" id="fsRotBtn">' + SVG_ROTATE + '<span>Rotate</span></button>' +
-              '<button type="button" class="act5-btn" id="fsCropBtn">' + SVG_CROP + '<span>Crop</span></button>' +
-              '<button type="button" class="act5-btn" id="fsShareBtn">' + SVG_SHARE + '<span>Share</span></button>' +
-            '</div>' +
-            '<div class="five-action-dock">' +
-              '<button type="button" class="act5-btn" id="fsPropsBtn">' + SVG_INFO + '<span>Properties</span></button>' +
-              '<button type="button" class="act5-btn" id="fsCopyArcEntryBtn"' + (!canArcCopy ? ' disabled' : '') + '>' + SVG_COPY + '<span>Copy</span></button>' +
-              '<button type="button" class="act5-btn" id="fsMediaMoveArcBtn"' + (!canArcMove ? ' disabled' : '') + '>' + SVG_MOVE + '<span>Move</span></button>' +
-              '<button type="button" class="act5-btn" id="fsToMtBtn">' + SVG_PLAY + '<span>Theatre</span></button>' +
-              '<button type="button" class="act5-btn" id="fsExtBtn">' + SVG_UPLOAD + '<span>Open App</span></button>' +
-            '</div>';
+          stg.innerHTML = navHtml + '<img id="fsMainImg" src="' + esc(it.url) + '" alt="' + esc(it.name || '') + '">';
+        } else if (isVid) {
+          stg.innerHTML = navHtml + '<video id="fsMainVid" controls autoplay playsinline src="' + esc(it.url) + '" style="max-width:100%;max-height:100%;background:#000"></video>';
+        } else if (isAud) {
+          stg.innerHTML = navHtml + '<div class="mt-ref-card" style="width:min(520px,94%)"><div class="swap-title">' + esc(it.name || 'Audio') + '</div><div class="dialog-copy">' + esc(fmFormatBytes(it.size || 0)) + '</div><audio id="fsMainAud" controls autoplay src="' + esc(it.url) + '" style="width:100%"></audio></div>';
+        } else if (it.isText) {
+          stg.innerHTML = '<pre class="prop-tile full" style="width:100%;height:100%;overflow:auto;white-space:pre-wrap;font-size:12px;margin:0;padding:12px;box-sizing:border-box">' + esc(it.text || '(Empty file)') + '</pre>';
         } else {
-          if (isVid) {
-            stg.innerHTML = navHtml + '<video id="fsMainVid" controls autoplay playsinline src="' + esc(it.url) + '" style="width:100%;max-height:100%;background:#000"></video>';
-          } else if (isAud) {
-            stg.innerHTML = navHtml + '<div class="mt-ref-card" style="width:min(520px,94%)"><div class="swap-title">' + esc(it.name || 'Audio') + '</div><div class="dialog-copy">' + esc(fmFormatBytes(it.size || 0)) + '</div><audio id="fsMainAud" controls autoplay src="' + esc(it.url) + '" style="width:100%"></audio></div>';
-          } else if (it.isText) {
-            stg.innerHTML = '<pre class="prop-tile full" style="width:100%;height:100%;overflow:auto;white-space:pre-wrap;font-size:12px;margin:0;padding:12px;box-sizing:border-box">' + esc(it.text || '(Empty file)') + '</pre>';
-          } else {
-            stg.innerHTML = '<div class="mt-ref-card" style="width:min(480px,94%)"><div class="swap-title">' + esc(it.name || 'File') + '</div><div class="dialog-copy">' + esc(mL + ' · ' + fmFormatBytes(it.size || 0)) + '</div></div>';
-          }
-          var pBtnHtml = isVid
-            ? '<button type="button" class="act5-btn" id="fsCinemaBtn">' + SVG_PLAY + '<span>Cinema</span></button>'
-            : (it.isText ? '<button type="button" class="act5-btn" id="fsSaveAsNoteBtn">' + SVG_NOTE + '<span>Save Note</span></button>'
-            : '<button type="button" class="act5-btn" id="fsSaveDevBtn">' + SVG_EXP + '<span>Save</span></button>');
-          bodyBtnsHtml =
-            '<div class="four-action-dock">' +
-              pBtnHtml +
-              '<button type="button" class="act5-btn" id="fsPropsBtn">' + SVG_INFO + '<span>Properties</span></button>' +
-              '<button type="button" class="act5-btn" id="fsShareBtn">' + SVG_SHARE + '<span>Share</span></button>' +
-              '<button type="button" class="act5-btn" id="fsExtBtn">' + SVG_UPLOAD + '<span>Open App</span></button>' +
-            '</div>' +
-            '<div class="four-action-dock">' +
-              '<button type="button" class="act5-btn" id="fsCopyArcEntryBtn"' + (!canArcCopy ? ' disabled' : '') + '>' + SVG_COPY + '<span>Copy</span></button>' +
-              '<button type="button" class="act5-btn" id="fsMediaMoveArcBtn"' + (!canArcMove ? ' disabled' : '') + '>' + SVG_MOVE + '<span>Move</span></button>' +
-              '<button type="button" class="act5-btn" id="fsToMtBtn">' + SVG_PLAY + '<span>Theatre</span></button>' +
-              '<button type="button" class="act5-btn danger" id="fsCloseFootBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg><span>Close</span></button>' +
-            '</div>';
+          stg.innerHTML = '<div class="mt-ref-card" style="width:min(480px,94%)"><div class="swap-title">' + esc(it.name || 'File') + '</div><div class="dialog-copy">' + esc(mL + ' · ' + fmFormatBytes(it.size || 0)) + '</div></div>';
         }
+
+        // Exact 10-button Gallery Order (5 + 5):
+        // slideshow, zoom, rotate, crop, copy | move, properties, Mini Theatre, share, open app
+        var firstActBtn = isImg
+          ? '<button type="button" class="act5-btn' + (fsMediaState.slideOn ? ' active' : '') + '" id="fsSlideBtn"' + (fsMediaState.items.length <= 1 ? ' disabled' : '') + '>' + SVG_PLAY + '<span>' + (fsMediaState.slideOn ? 'Pause' : 'Slideshow') + '</span></button>'
+          : (isVid
+            ? '<button type="button" class="act5-btn" id="fsCinemaBtn">' + SVG_PLAY + '<span>Slideshow</span></button>'
+            : (it.isText ? '<button type="button" class="act5-btn" id="fsSaveAsNoteBtn">' + SVG_NOTE + '<span>Save Note</span></button>'
+              : '<button type="button" class="act5-btn" id="fsSlideBtn" disabled>' + SVG_PLAY + '<span>Slideshow</span></button>'));
+        var bodyBtnsHtml =
+          '<div class="five-action-dock">' +
+            firstActBtn +
+            '<button type="button" class="act5-btn' + (fsMediaState.zoom > 1 ? ' active' : '') + '" id="fsZoomBtn"' + (!(isImg || isVid) ? ' disabled' : '') + '>' + SVG_ZOOM + '<span>Zoom' + (fsMediaState.zoom > 1 ? (' ' + fsMediaState.zoom + 'x') : '') + '</span></button>' +
+            '<button type="button" class="act5-btn' + (rotOn ? ' active' : '') + '" id="fsRotBtn"' + (!(isImg || isVid) ? ' disabled' : '') + '>' + SVG_ROTATE + '<span>Rotate</span></button>' +
+            '<button type="button" class="act5-btn" id="fsCropBtn"' + (!isImg ? ' disabled' : '') + '>' + SVG_CROP + '<span>Crop</span></button>' +
+            '<button type="button" class="act5-btn" id="fsCopyArcEntryBtn"' + (!canArcCopy ? ' disabled' : '') + '>' + SVG_COPY + '<span>Copy</span></button>' +
+          '</div>' +
+          '<div class="five-action-dock">' +
+            '<button type="button" class="act5-btn" id="fsMediaMoveArcBtn"' + (!canArcMove ? ' disabled' : '') + '>' + SVG_MOVE + '<span>Move</span></button>' +
+            '<button type="button" class="act5-btn" id="fsPropsBtn">' + SVG_INFO + '<span>Properties</span></button>' +
+            '<button type="button" class="act5-btn" id="fsToMtBtn">' + SVG_PLAY + '<span>Mini Theatre</span></button>' +
+            '<button type="button" class="act5-btn" id="fsShareBtn">' + SVG_SHARE + '<span>Share</span></button>' +
+            '<button type="button" class="act5-btn" id="fsExtBtn">' + SVG_UPLOAD + '<span>Open App</span></button>' +
+          '</div>';
 
         ftr.innerHTML =
           '<button type="button" class="arc-bottom-handle ed-ice-handle" id="fsBottomHandleBtn" aria-expanded="' + (panelOpen ? 'true' : 'false') + '">' +
@@ -6803,6 +6815,19 @@
           '<div class="arc-bottom-drawer-body' + (panelOpen ? '' : ' hidden') + '" id="fsBottomBody" style="display:flex;flex-direction:column;gap:5px">' +
             bodyBtnsHtml +
           '</div>';
+
+        if ($('#fsMainImg')) {
+          var im = $('#fsMainImg');
+          im.onload = function () { applyFsRotationScale(im); };
+          if (im.complete) applyFsRotationScale(im);
+          setTimeout(function () { if ($('#fsMainImg')) applyFsRotationScale($('#fsMainImg')); }, 30);
+        }
+        if ($('#fsMainVid')) {
+          var vd = $('#fsMainVid');
+          vd.onloadedmetadata = function () { applyFsRotationScale(vd); };
+          applyFsRotationScale(vd);
+          setTimeout(function () { if ($('#fsMainVid')) applyFsRotationScale($('#fsMainVid')); }, 50);
+        }
 
         if ($('#fsBottomHandleBtn')) $('#fsBottomHandleBtn').onclick = function () {
           if (!fsMediaState) return;
@@ -6842,8 +6867,24 @@
             renderSlide();
           }
         };
-        if ($('#fsZoomBtn')) $('#fsZoomBtn').onclick = function () { fsMediaState.zoom = fsMediaState.zoom >= 2.2 ? 1 : (fsMediaState.zoom === 1 ? 1.6 : 2.2); renderSlide(); };
-        if ($('#fsRotBtn')) $('#fsRotBtn').onclick = function () { fsMediaState.rotate = (fsMediaState.rotate + 90) % 360; renderSlide(); };
+        if ($('#fsZoomBtn')) $('#fsZoomBtn').onclick = function () {
+          fsMediaState.zoom = fsMediaState.zoom >= 2.2 ? 1 : (fsMediaState.zoom === 1 ? 1.6 : 2.2);
+          var tgtEl = $('#fsMainImg') || $('#fsMainVid');
+          if (tgtEl) {
+            applyFsRotationScale(tgtEl);
+            this.classList.toggle('active', fsMediaState.zoom > 1);
+            var spZ = this.querySelector('span');
+            if (spZ) spZ.textContent = 'Zoom' + (fsMediaState.zoom > 1 ? (' ' + fsMediaState.zoom + 'x') : '');
+          } else renderSlide();
+        };
+        if ($('#fsRotBtn')) $('#fsRotBtn').onclick = function () {
+          fsMediaState.rotate = (fsMediaState.rotate + 90) % 360;
+          var tgtEl = $('#fsMainImg') || $('#fsMainVid');
+          if (tgtEl) {
+            applyFsRotationScale(tgtEl);
+            this.classList.toggle('active', ((fsMediaState.rotate || 0) % 360) !== 0);
+          } else renderSlide();
+        };
         if ($('#fsCropBtn')) $('#fsCropBtn').onclick = function () { openFsCropDialog(it); };
         if ($('#fsShareBtn')) $('#fsShareBtn').onclick = function () {
           if (!hasNative()) { showToast('Share requires native Android.'); return; }
@@ -7128,15 +7169,15 @@
           '<div class="five-action-dock">' +
             '<button type="button" class="act5-btn' + (selKeys.length ? ' active' : '') + '" id="arcSelAllBtn">' + SVG_EDIT_SM + '<span>' + (selKeys.length ? ('Clear (' + selKeys.length + ')') : 'Select All') + '</span></button>' +
             '<button type="button" class="act5-btn' + (hasCustomFilter ? ' active' : '') + '" id="arcSortFilterBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg><span>Filter</span></button>' +
+            '<button type="button" class="act5-btn" id="arcRenameBtn"' + ((!writableZip || !canOne) ? ' disabled' : '') + '>' + SVG_EDIT_SM + '<span>Rename</span></button>' +
             '<button type="button" class="act5-btn" id="arcCopySelBtn"' + (!selKeys.length ? ' disabled' : '') + '>' + SVG_COPY + '<span>Copy</span></button>' +
             '<button type="button" class="act5-btn" id="arcCutSelBtn"' + ((!writableZip || !selKeys.length) ? ' disabled' : '') + '>' + SVG_MOVE + '<span>Move</span></button>' +
-            '<button type="button" class="act5-btn" id="arcRenameBtn"' + ((!writableZip || !canOne) ? ' disabled' : '') + '>' + SVG_EDIT_SM + '<span>Rename</span></button>' +
           '</div>' +
           '<div class="five-action-dock">' +
-            '<button type="button" class="act5-btn" id="arcPropsBtn"' + (!canOne ? ' disabled' : '') + '>' + SVG_INFO + '<span>Properties</span></button>' +
-            midActionHtml +
             '<button type="button" class="act5-btn" id="arcExtToBtn">' + SVG_UNARCH + '<span>Extract To</span></button>' +
+            '<button type="button" class="act5-btn" id="arcPropsBtn"' + (!canOne ? ' disabled' : '') + '>' + SVG_INFO + '<span>Properties</span></button>' +
             '<button type="button" class="act5-btn" id="arcFsToMtBtn">' + SVG_PLAY + '<span>Mini Theatre</span></button>' +
+            '<button type="button" class="act5-btn" id="arcShareBtn">' + SVG_SHARE + '<span>Share</span></button>' +
             delBtnHtml +
           '</div>' +
         '</div>';
@@ -7222,7 +7263,18 @@
         }
       };
       if ($('#arcShareBtn')) $('#arcShareBtn').onclick = function () {
-        if (!hasNative()) return;
+        if (!hasNative()) { showToast('Share requires native Android.'); return; }
+        if (selKeys.length >= 1) {
+          if (window.NativeNotes.shareArchiveEntries) {
+            var sr = JSON.parse(window.NativeNotes.shareArchiveEntries(srcType, srcPath, arcName, JSON.stringify(selKeys), pw) || '{}');
+            if (!sr || !sr.ok) showToast((sr && sr.error) || 'Could not share selected archive item(s).');
+            return;
+          }
+          if (selKeys.length === 1 && window.NativeNotes.extractArchiveEntryForView && window.NativeNotes.shareAttachment) {
+            var xrS = JSON.parse(window.NativeNotes.extractArchiveEntryForView(srcType, srcPath, arcName, selKeys[0], pw) || '{}');
+            if (xrS && xrS.ok && xrS.path) { window.NativeNotes.shareAttachment(xrS.path, xrS.mimeType || 'application/octet-stream', xrS.name || 'file'); return; }
+          }
+        }
         if (srcType === 'device' && window.NativeNotes.shareDeviceFile) window.NativeNotes.shareDeviceFile(srcPath, arcSpec.mimeType || 'application/zip');
         else if (window.NativeNotes.shareAttachment) window.NativeNotes.shareAttachment(srcPath, arcSpec.mimeType || 'application/zip', arcName);
       };
@@ -7939,9 +7991,9 @@
       ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
       ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
       ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.20']
+      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.21']
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.20</span></div>';
+    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.21</span></div>';
     var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
@@ -12009,10 +12061,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '3.0.20',
+      appVersion: '3.0.21',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v3.0.20 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel, Native TextureView/MediaCodec Mini Theatre Player with non-blocking translucent blue-ice interior dock (Decoders, Audio Tracks, Subtitles & Sync), Pin & Floating, Image Watermarks & Cropper, Interactive Widgets, Live Backgrounds, Interactive Themes, Full-Screen 10-Button Archive Explorer & Gallery Slide Panel, movable floating trackball, desktop cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.21 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel, Native TextureView/MediaCodec Mini Theatre Player with real device hardware/software decoders, true 0/90/180/270 video rotation, balanced translucent blue-ice frost zero-scroll interior dock, edge-hugging aspect fit without black corners, Pin & Floating, Image Watermarks & Cropper, Interactive Widgets, Live Backgrounds, Interactive Themes, 10-Button Ordered Archive Explorer & Gallery Slide Panel, movable floating trackball, desktop cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, behaviors, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -12067,7 +12119,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 3.0.20 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.21 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -12108,8 +12160,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '3.0.20';
-    vis._documentation.guide = 'Unique Select Notes v3.0.20 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.21';
+    vis._documentation.guide = 'Unique Select Notes v3.0.21 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -12255,7 +12307,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, behaviors: Array.isArray(obj.behaviors || obj.interactive) ? (obj.behaviors || obj.interactive) : [], cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '3.0.20', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.21', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -12454,10 +12506,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '3.0.20',
+      appVersion: '3.0.21',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.20. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.21. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -12777,7 +12829,7 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.20', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.21', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
@@ -12906,9 +12958,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.20-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.21-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.20-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.21-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -13062,7 +13114,7 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.20', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.21', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -13155,9 +13207,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.20-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.21-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.20-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.21-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -13199,7 +13251,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '3.0.20', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.21', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -13397,7 +13449,7 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.20', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.21', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
     });
     wireStudioTabs();
@@ -13501,9 +13553,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.20-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.21-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.20-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.21-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -13549,7 +13601,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '3.0.20', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.21', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -14007,13 +14059,13 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + Live Background (v3.0.20)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio with 101+ distinct UI sounds & real imported audio playback, live animated backgrounds, interactive click effects, schedules, and clean full reset on theme deletion.'],
-      ['8. Native Mini Theatre, Image Watermarks, Cropper & Auth Combinations (v3.0.20)', 'Play any video or audio via the in-app TextureView/MediaCodec Mini Theatre Player with non-blocking translucent blue-ice interior panels (HW/HW+/SW decoders, Native Audio, Audio Tracks, Subtitles & Sync, Pin, Floating window across the app), apply manual/auto image watermarks & crop images in Notepad & Gallery, and lock Notes, Articles, Folders, and sections with Biometric/PIN/Password combinations.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + Live Background (v3.0.21)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio with 101+ distinct UI sounds & real imported audio playback, live animated backgrounds, interactive click effects, schedules, and clean full reset on theme deletion.'],
+      ['8. Native Mini Theatre, Image Watermarks, Cropper & Auth Combinations (v3.0.21)', 'Play any video or audio via the in-app TextureView/MediaCodec Mini Theatre Player with real device MediaCodec decoders, true 0/90/180/270 video rotation, edge-hugging aspect fit, and zero-scroll translucent blue-ice interior panels, apply manual/auto image watermarks & crop/rotate images in Notepad & Gallery, and lock Notes, Articles, Folders, and sections with Biometric/PIN/Password combinations.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.20', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.21', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openLicenseDialog() {
@@ -14029,7 +14081,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.20</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.21</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -15430,11 +15482,29 @@
       return out || '<p class="dialog-copy" style="margin:2px 0">No matching files or records.</p>';
     }
 
+    var isVidAud = (mc.kind === 'video' || mc.kind === 'audio') && !!mc.path;
+    stg.classList.toggle('mt-media-flush', isVidAud);
+    stg.classList.toggle('mt-idle-fs', !!(miniTheatreFullscreen && !mtArcEntryView && (!mc.kind || mc.kind === 'none')));
+
     var stageSearchHtml = '<input class="dialog-input mt-stage-search" id="mtStageSearchInp" placeholder="Search added / referred theatre files..." value="' + esc(mtStageQuery || '') + '" autocomplete="off">';
     if (miniTheatreFullscreen) {
+      var isIdleFs = (!mc.kind || mc.kind === 'none') && !mtArcEntryView;
+      var idleGridHtml = '';
+      if (isIdleFs) {
+        var qlIdle = String(mtStageQuery || '').trim().toLowerCase();
+        for (var ii = 0; ii < allList.length; ii++) {
+          var itI = allList[ii], ttlI = itI.title || itI.name || 'Untitled';
+          if (qlIdle && ('#' + (itI.assignedNumber || '') + ' ' + ttlI + ' ' + (itI.kind || '') + ' ' + (itI.category || '') + ' ' + (itI.tags || '')).toLowerCase().indexOf(qlIdle) < 0) continue;
+          idleGridHtml += '<button type="button" class="mt-rec-card-btn' + (activeMtItemId === itI.id ? ' active' : '') + '" data-mt-item="' + esc(itI.id) + '">' +
+            '<span class="swap-rank">#' + (itI.assignedNumber || (ii + 1)) + '</span>' +
+            renderSafeTitleHtml(ttlI, 32) + '</button>';
+        }
+        if (!idleGridHtml) idleGridHtml = '<p class="dialog-copy">No matching Mini Theatre files or records.</p>';
+      }
       fsHtml += '<div class="mt-fs-header-stack"><div class="sec-tax-box" style="margin-bottom:0"><div class="sec-tax-head"><span class="sec-tax-title">Mini Theatre Files <span class="sec-tax-cnt">(' + allList.length + ')</span></span><div style="display:flex;gap:5px;align-items:center"><button type="button" class="mini-pill" id="mtOpenRecordsBtn">Records (' + mtEnsureItems().length + ')</button>' + (activeMtItemId ? '<button type="button" class="mini-pill" id="mtPinStageBtn">&#9733; Pin</button><button type="button" class="mini-pill danger" id="mtDelStageBtn">' + SVG_DEL + '<span>Delete</span></button>' : '') + '</div></div>' +
         stageSearchHtml +
-        '<div class="sec-tax-pills" id="mtStageRecStrip">' + buildMtRecChipsHtml(mtStageQuery) + '</div></div></div>';
+        (isIdleFs ? ('<div class="mt-records-full-grid" id="mtStageRecStrip">' + idleGridHtml + '</div>') : ('<div class="sec-tax-pills" id="mtStageRecStrip">' + buildMtRecChipsHtml(mtStageQuery) + '</div>')) +
+        '</div></div>';
     }
 
     if (mtArcEntryView) {
@@ -15682,6 +15752,12 @@
           '<div class="dialog-copy" style="margin:0">Size: <b>' + esc(fmFormatBytes(mc.size || 0)) + '</b> · Type: <b>' + esc(mc.mimeType || inferMimeFromName(mc.title || '')) + '</b></div>' +
           '<div class="dialog-copy" style="margin:0;word-break:break-all;opacity:0.78">Source (Not Copied): ' + esc(mc.path) + '</div>' +
         '</div>';
+    } else if (!mc.kind || mc.kind === 'none') {
+      if (miniTheatreFullscreen) {
+        stg.innerHTML = fsHtml;
+      } else {
+        stg.innerHTML = '<div class="mt-inline-wrap"><input class="mt-inline-title" id="mtStageTitleInp" placeholder="" value=""><textarea class="mt-inline-body" id="mtStageBodyInp" placeholder=""></textarea></div>';
+      }
     } else {
       var infoCtrl = mc.path ? ('<div class="mt-player-controls" style="margin-bottom:4px">' +
         (mc.backToFolder ? '<button type="button" class="mini-pill" id="mtBackFldBtn">&lsaquo; Folder</button>' : '') +
@@ -15991,6 +16067,7 @@
       if (curMt) openPinOptionsDialog(curMt, 'mt');
     };
     if ($('#mtDelStageBtn')) $('#mtDelStageBtn').onclick = function () {
+      stopNativeMt();
       state.mtItems = mtEnsureItems().filter(function (x) { return x.id !== activeMtItemId; });
       activeMtItemId = ''; miniTheatreContent = { kind: 'none', title: '', text: '', path: '', mimeType: '' };
       writeWorkspace(); syncMiniTheatreUi(); showToast('Deleted from Mini Theatre.');
@@ -16203,8 +16280,9 @@
     }
   }
 
+  var nativeMtVideoDims = { w: 0, h: 0, rot: 0 };
   function isAnyOverlayBlockingMt() {
-    var ids = ['#dialogScrim', '#lockScrim', '#pluginViewerScrim', '#arcFsScrim', '#fsMediaScrim', '#actionsSheetScrim'];
+    var ids = ['#dialogScrim', '#lockScrim', '#pluginViewerScrim', '#archiveViewerScrim', '#arcFsScrim', '#fsMediaScrim', '#actionsSheetScrim'];
     for (var i = 0; i < ids.length; i++) {
       var el = $(ids[i]);
       if (el && !el.classList.contains('hidden')) return true;
@@ -16221,9 +16299,35 @@
       window.NativeNotes.mtNativeBounds(0, 0, 0, 0, window.innerWidth || 360, false, false);
       return;
     }
+    var stg = $('#miniTheatreStage'), rsz = $('#miniTheatreResizeBar');
+    if (stg && miniTheatreContent && miniTheatreContent.kind === 'video' && nativeMtVideoDims.w > 0 && nativeMtVideoDims.h > 0) {
+      var mBox = vf.parentElement;
+      if (miniTheatreFullscreen && !mtFloating && mBox) {
+        var boxRect = mBox.getBoundingClientRect();
+        if (boxRect.width > 40 && boxRect.height > 40) {
+          var vAsp = nativeMtVideoDims.w / nativeMtVideoDims.h;
+          var fitW = boxRect.width, fitH = fitW / vAsp;
+          if (fitH > boxRect.height) { fitH = boxRect.height; fitW = fitH * vAsp; }
+          vf.style.width = Math.round(fitW) + 'px';
+          vf.style.height = Math.round(fitH) + 'px';
+          vf.style.margin = 'auto';
+        }
+      } else if (!miniTheatreFullscreen && !miniTheatreMinimized) {
+        vf.style.width = '100%';
+        vf.style.height = '100%';
+        var sr0 = stg.getBoundingClientRect();
+        if (sr0.width > 60) {
+          var idealH = Math.round(sr0.width * (nativeMtVideoDims.h / nativeMtVideoDims.w));
+          var maxAllowedH = Math.floor((window.innerHeight || 640) * 0.56);
+          var clampedH = Math.max(132, Math.min(maxAllowedH, idealH));
+          if (Math.abs((parseInt(stg.style.height, 10) || 0) - clampedH) > 4) {
+            stg.style.height = clampedH + 'px';
+          }
+        }
+      }
+    }
     var rect = vf.getBoundingClientRect();
     var leftC = rect.left, topC = rect.top, rightC = rect.right, bottomC = rect.bottom;
-    var stg = $('#miniTheatreStage'), rsz = $('#miniTheatreResizeBar');
     if (stg && !mtFloating) {
       var sr = stg.getBoundingClientRect();
       leftC = Math.max(leftC, sr.left);
@@ -16277,6 +16381,7 @@
   function stopNativeMt() {
     nativeMtActive = false;
     nativeMtMediaKey = '';
+    nativeMtVideoDims = { w: 0, h: 0, rot: 0 };
     if (nativeMtSyncTimer) { clearInterval(nativeMtSyncTimer); nativeMtSyncTimer = null; }
     if (hasNative() && window.NativeNotes.mtNativeCommand) {
       window.NativeNotes.mtNativeCommand('stop', '');
@@ -16712,6 +16817,10 @@
         } else if (ev.action === 'sub-sync-changed') {
           mtExtSubCache.mediaKey = nativeMtMediaKey;
           mtExtSubCache.syncMs = ev.syncMs || 0;
+        } else if (ev.action === 'video-size' && ev.videoW > 0 && ev.videoH > 0) {
+          nativeMtVideoDims = { w: ev.videoW, h: ev.videoH, rot: ev.rotation || 0 };
+          syncNativeMtBounds();
+          setTimeout(syncNativeMtBounds, 40);
         } else if (ev.action === 'audio-track') {
           openMtAudioTrackDialog();
         } else if (ev.action === 'subtitle') {
