@@ -9,16 +9,16 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.18`** *(Latest)*: `v3.0.18` (`versionCode 74`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.18)
-> * **Prior Versions**: `3.0.16` · `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.19`** *(Latest)*: `v3.0.19` (`versionCode 75`) source & build script · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.19)
+> * **Prior Versions**: `3.0.18` · `3.0.16` · `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Native Mini Theatre (Video, Audio & Stream URL)**: Embedded `TextureView` + `MediaCodec`/`AudioTrack` (`HW`, `HW+`, `SW`), **0%–200% SW Audio Gain**, async embedded **Album Art**, crisp **Vector Canvas HUD**, animated gesture bars, **Stream URL**, interactive frame capture destination prompt, floating PIP & `MediaSession` lockscreen/notification seekbar (`Prev`, `-10s`, `Play/Pause`, `+10s`, `Next`).
+* **Native Mini Theatre (Video, Audio & Stream URL)**: Hardware & Software codecs (`HW`, `HW+`, `SW` Video + independent `HW`/`SW` Audio) with reliable live switching, clean bottom seekbar, async **Album Art**, crisp **Vector Canvas HUD**, Stream URL, snapshot destination prompt, floating PIP & `MediaSession` lockscreen/notification seekbar (`Prev`, `-10s`, `Play/Pause`, `+10s`, `Next`).
 * **Notepad, Watermarks, Cropper & Floating Plugins**: Rich editor with clean clipboard spacing, Watermark Studio, image crop/rotate, `Note BG`, plus movable floating Trackball + HTML5 plugins/games.
-* **Archive Explorer, Files + & Multi-Factor Locks**: Bottom slide panel with Filter & Sort, Mini Theatre launch, nested-archive `Extract Here` & `Extract To`, Archive Gallery `Move`/`Copy`, sequential `Files +` indexing, Biometric/PIN/Password combination locks, Notification Tile & Home Widget.
+* **Archive Explorer, Files + & Multi-Factor Locks**: Bottom slide panel matching app controls (`Filter`, `Mini Theatre`, `Copy`, `Move`, `Extract To`, inner-archive `Extract Here`), task-specific clipboard queue, sequential `Files +` indexing, Biometric/PIN/Password combination locks, Notification Tile & Home Widget.
 
 ---
 
@@ -27,18 +27,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.18` (`versionCode 74`) |
+| **Current Release** | `v3.0.19` (`versionCode 75`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB, Scoped Storage & Keystore Multi-Factor Biometric/PIN/Password Locks |
-| **Download APK** | [`Unique-Select-Notes-v3.0.18.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.18) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.19.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.19) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.18`)
+## Build From Source (`3.0.19`)
 
 ```bash
-git clone -b 3.0.18 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.19 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
@@ -91,5 +91,5 @@ Any additional rights must be expressly granted in writing by the copyright hold
 
 6. NO WARRANTY
 
-The software is provided "as IS", without warranty of any kind, to the extent permitted by law.
+The software is provided "AS IS", without warranty of any kind, to the extent permitted by law.
 ```
