@@ -196,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.26")
+                    .put("versionName", "3.0.27")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -3799,6 +3799,7 @@ public final class NotesBridge {
                     else if ("pin".equals(cmd)) v.setPinned(obj.optBoolean("pinned", false));
                     else if ("float".equals(cmd)) v.setFloating(obj.optBoolean("floating", false));
                     else if ("fullscreen-state".equals(cmd)) v.setFullscreenState(obj.optBoolean("fullscreen", false));
+                    else if ("total-fullscreen-enter".equals(cmd)) v.enterTotalFullscreen();
                     else if ("total-fullscreen-exit".equals(cmd)) v.exitTotalFullscreen();
                     else if ("suppressed".equals(cmd)) v.setSuppressedByOverlay(obj.optBoolean("suppressed", false));
                     else if ("accent".equals(cmd)) v.setAccentHex(obj.optString("themeHex", "#38BDF8"));

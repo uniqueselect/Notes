@@ -497,18 +497,33 @@ public class MainActivity extends Activity {
                 }
                 w.getDecorView().setSystemUiVisibility(flags);
             }
+            if (active) {
+                w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+                if (Build.VERSION.SDK_INT >= 21) {
+                    w.setStatusBarColor(Color.TRANSPARENT);
+                    w.setNavigationBarColor(Color.TRANSPARENT);
+                }
+            } else {
+                w.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+            }
             if (rootContainer != null) {
                 if (active) {
+                    rootContainer.setBackgroundColor(Color.BLACK);
                     rootContainer.setPadding(0, 0, 0, 0);
-                } else if (Build.VERSION.SDK_INT >= 30) {
-                    rootContainer.requestApplyInsets();
+                    rootContainer.requestLayout();
+                } else {
+                    rootContainer.setBackgroundColor(Color.rgb(12, 15, 20));
+                    if (Build.VERSION.SDK_INT >= 30) rootContainer.requestApplyInsets();
                 }
             }
             if (nativeTheatreView != null) {
+                nativeTheatreView.refreshFullscreenSurfaceBg();
                 if (active) {
                     FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
                             FrameLayout.LayoutParams.MATCH_PARENT);
+                    fp.leftMargin = 0;
+                    fp.topMargin = 0;
                     nativeTheatreView.setLayoutParams(fp);
                     nativeTheatreView.setVisibility(View.VISIBLE);
                     nativeTheatreView.bringToFront();

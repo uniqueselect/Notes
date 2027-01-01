@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.unique.select.notes"
-    android:versionCode="82"
-    android:versionName="3.0.26">
+    android:versionCode="83"
+    android:versionName="3.0.27">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="37" />
 

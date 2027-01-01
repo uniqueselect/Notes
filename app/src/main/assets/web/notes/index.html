@@ -312,10 +312,12 @@
             <span class="mt-title" id="mtTitleLbl">Mini Theatre</span>
             <div class="mt-bar-btns">
               <button type="button" class="mt-icon-btn" id="mtSetBtn" title="Set Theatre Content" aria-label="Set Content"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4zm13 0v-2h2v2h2v2h-2v2h-2v-2h-2v-2h2z"/></svg></button>
+              <button type="button" class="mt-icon-btn" id="mtPropsBtn" title="Properties &amp; File Info" aria-label="Properties"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg></button>
               <button type="button" class="mt-icon-btn" id="mtFloatBtn" title="Floating Mini Theatre" aria-label="Float"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></svg></button>
               <button type="button" class="mt-icon-btn" id="mtLockBtn" title="Mini Theatre Lock (Biometric / PIN / Password)" aria-label="Lock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg></button>
               <button type="button" class="mt-icon-btn" id="mtMinBtn" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13H5v-2h14v2z"/></svg></button>
-              <button type="button" class="mt-icon-btn" id="mtFsBtn" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+              <button type="button" class="mt-icon-btn" id="mtTrueFsBtn" title="True Fullscreen" aria-label="True Fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM5 15v4h4v2H3v-6h2zm14 4v-4h2v6h-6v-2h4z"/></svg></button>
+              <button type="button" class="mt-icon-btn" id="mtFsBtn" title="Mini Theatre Fullscreen" aria-label="Mini Theatre Fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4V4zm0 8h16v8H4v-8zm2 2v4h12v-4H6z"/></svg></button>
               <button type="button" class="mt-icon-btn danger" id="mtCloseBtn" title="Close Mini Theatre" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
             </div>
           </div>
@@ -366,7 +368,14 @@
         <button id="insertLink" class="fmt-icon-btn" type="button" title="Hyperlink" aria-label="Hyperlink">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
         </button>
+        <button id="fmtUndoBtn" class="fmt-icon-btn" type="button" title="Undo / Back" aria-label="Undo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>
+        </button>
+        <button id="fmtRedoBtn" class="fmt-icon-btn" type="button" title="Redo / Forth" aria-label="Redo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg>
+        </button>
         <button data-command="insertOrderedList" type="button" title="Numbered list" aria-label="Numbers">1.</button>
+        <button id="fmtSlashBtn" type="button" title="Insert /" aria-label="Slash">/</button>
         <button data-command="italic" type="button" title="Italic" aria-label="Italic"><i>I</i></button>
         <button data-command="underline" type="button" title="Underline" aria-label="Underline"><u>U</u></button>
         <button data-command="strikeThrough" type="button" title="Strikethrough" aria-label="Strike"><s>S</s></button>
@@ -381,10 +390,25 @@
         <button class="save-button ed-save-btn" id="editorLockedSave" type="button">Save</button>
         <button class="ed-act-btn" id="editorUnlockBtn" type="button">&#128275; Unlock</button>
       </div>
-      <!-- Collapsible Minimal Ice-Frost Notepad Tools Slide Panel (10 Balanced Buttons: 5 + 5) -->
+      <!-- Collapsible Minimal Ice-Frost Notepad Tools Slide Panel (Search & Replace + 10 Balanced Buttons: 5 + 5) -->
+      <div class="right-float-ops hidden" id="editorRightFloatOps" aria-label="Notepad clipboard queue and paste"></div>
       <div class="editor-tools-slot" id="editorToolsHost">
         <div class="editor-tools-drawer" id="editorToolsDrawer">
         <div class="edge-body editor-tools-body hidden" id="editorToolsBody">
+          <div class="ed-find-replace-box" id="edFindReplaceBox">
+            <div class="ed-fr-row">
+              <input class="ed-fr-inp" id="edFindInp" type="search" placeholder="Find in note..." autocomplete="off">
+              <span class="ed-fr-cnt" id="edFindCount">0/0</span>
+              <button type="button" class="ed-fr-btn" id="edFindPrevBtn" title="Previous match">&lsaquo;</button>
+              <button type="button" class="ed-fr-btn" id="edFindNextBtn" title="Next match">&rsaquo;</button>
+              <button type="button" class="ed-fr-btn" id="edFindClrBtn" title="Clear search">&times;</button>
+            </div>
+            <div class="ed-fr-row">
+              <input class="ed-fr-inp" id="edRepInp" type="text" placeholder="Replace with..." autocomplete="off">
+              <button type="button" class="ed-fr-btn act" id="edRepOneBtn" title="Replace current match">One</button>
+              <button type="button" class="ed-fr-btn act" id="edRepAllBtn" title="Replace all matches">All</button>
+            </div>
+          </div>
           <div class="editor-tools-grid" id="editorBottomActions">
             <div class="five-action-dock">
               <button class="act5-btn" id="editorPrivate" type="button" title="Standard / Private Space" aria-label="Private Space">
@@ -523,6 +547,9 @@
     <svg id="desktopCursorSvg" viewBox="0 0 24 24"><path d="M4 2l16 10.5-7 1.5 3.6 7-2.4 1.2-3.6-7L5 20.5z" stroke="#041527" stroke-width="1.6" stroke-linejoin="round"/></svg>
     <img id="desktopCursorImg" class="hidden" alt="">
   </div>
+
+  <!-- Landscape 50/50 Split Mini Theatre Host (Viewport-root prevents backdrop-filter fixed trap) -->
+  <div class="mt-land-split-host hidden" id="mtLandSplitHost"></div>
 
   <!-- Floating Mini Theatre Host (Persists above whole app & movable anywhere) -->
   <div class="mt-floating-host hidden" id="mtFloatingHost"></div>

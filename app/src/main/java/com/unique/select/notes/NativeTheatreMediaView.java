@@ -601,6 +601,31 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     private void rebuildTextureView(boolean forVideo) {
+        if (!forVideo) {
+            if (renderSurface != null) {
+                try { renderSurface.release(); } catch (Exception ignored) { }
+                renderSurface = null;
+            }
+            if (textureView != null) {
+                try { removeView(textureView); } catch (Exception ignored) { }
+                textureView = null;
+            }
+            return;
+        }
+        // Reuse healthy TextureView & Surface to prevent driver SurfaceTexture queue exhaustion on repeated loads
+        if (textureView != null && textureView.getParent() == this) {
+            if (textureView.isAvailable()) {
+                SurfaceTexture curSt = textureView.getSurfaceTexture();
+                if (curSt != null && (renderSurface == null || !renderSurface.isValid() || curSt != activeSurfaceTexture)) {
+                    if (renderSurface != null) {
+                        try { renderSurface.release(); } catch (Exception ignored) { }
+                    }
+                    activeSurfaceTexture = curSt;
+                    renderSurface = new Surface(curSt);
+                }
+                return;
+            }
+        }
         if (renderSurface != null) {
             try { renderSurface.release(); } catch (Exception ignored) { }
             renderSurface = null;
@@ -609,13 +634,20 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             try { removeView(textureView); } catch (Exception ignored) { }
             textureView = null;
         }
-        if (forVideo) {
-            textureView = new TextureView(activity);
-            textureView.setOpaque(false);
-            textureView.setSurfaceTextureListener(this);
-            FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER);
-            addView(textureView, 0, tLp);
-        }
+        textureView = new TextureView(activity);
+        textureView.setOpaque(false);
+        textureView.setSurfaceTextureListener(this);
+        textureView.addOnLayoutChangeListener(new OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if ((r - l) > 4 && (b - t) > 4) {
+                    applySurfaceAspect();
+                    maybeLaunchAwaitingSurface();
+                }
+            }
+        });
+        FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER);
+        addView(textureView, 0, tLp);
     }
 
     private void buildUi() {
@@ -720,8 +752,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         btnSpeed = makeBtn("", "1.0x", new OnClickListener() {
             @Override public void onClick(View v) {
                 scheduleAutoHide();
-                cycleSpeed();
-                emitAction("speed-changed", null);
+                toggleInteriorPanel("speed");
             }
         });
         btnZoomOut = makeBtn("zoom_out", "", new OnClickListener() {
@@ -975,10 +1006,20 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         return totalOrientMode;
     }
 
+    public void refreshFullscreenSurfaceBg() {
+        setBackgroundColor(totalAppFullscreen ? (audioOnly ? Color.rgb(12, 22, 38) : Color.BLACK) : (audioOnly ? Color.rgb(12, 22, 38) : Color.TRANSPARENT));
+    }
+
+    public void enterTotalFullscreen() {
+        if (totalAppFullscreen) return;
+        toggleTotalAppFullscreen();
+    }
+
     public void exitTotalFullscreen() {
         if (!totalAppFullscreen) return;
         totalAppFullscreen = false;
         totalOrientMode = 0;
+        refreshFullscreenSurfaceBg();
         syncAllHudHighlights();
         if (callback != null) callback.onTotalFullscreenChanged(false, 0);
         post(new Runnable() {
@@ -992,6 +1033,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private void toggleTotalAppFullscreen() {
         totalAppFullscreen = !totalAppFullscreen;
         if (!totalAppFullscreen) totalOrientMode = 0;
+        refreshFullscreenSurfaceBg();
         syncAllHudHighlights();
         if (callback != null) callback.onTotalFullscreenChanged(totalAppFullscreen, totalOrientMode);
         showGestureHud(totalAppFullscreen ? "Fullscreen (Auto Rotate)" : "Exit Fullscreen");
@@ -1412,7 +1454,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 applySurfaceAspect();
             }
         }
-        setBackgroundColor(audioOnly ? Color.rgb(12, 22, 38) : Color.TRANSPARENT);
+        setBackgroundColor(totalAppFullscreen ? (audioOnly ? Color.rgb(12, 22, 38) : Color.BLACK) : (audioOnly ? Color.rgb(12, 22, 38) : Color.TRANSPARENT));
         setAlpha(suppressedByOverlay ? 0f : 1f);
         setClickable(!suppressedByOverlay);
         if (darkVeil != null) {
@@ -2003,7 +2045,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     private void applySpeedInternal(float s, boolean updateBtn) {
-        playSpeed = Math.max(0.25f, Math.min(3.0f, s));
+        playSpeed = Math.max(0.25f, Math.min(4.0f, s));
         if (updateBtn && btnSpeed != null) {
             btnSpeed.setText(formatSpeed(playSpeed));
             syncBtnHighlight(btnSpeed, Math.abs(playSpeed - 1.0f) > 0.05f);
@@ -2013,7 +2055,14 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 boolean wasPlaying = isPlayingSafe();
                 hwPlayer.setPlaybackParams(hwPlayer.getPlaybackParams().setSpeed(playSpeed));
                 if (!wasPlaying && hwPlayer.isPlaying()) hwPlayer.pause();
-            } catch (Exception ignored) { }
+            } catch (Exception e) {
+                try {
+                    float clampedHw = Math.max(0.5f, Math.min(2.0f, playSpeed));
+                    boolean wasPlaying2 = isPlayingSafe();
+                    hwPlayer.setPlaybackParams(hwPlayer.getPlaybackParams().setSpeed(clampedHw));
+                    if (!wasPlaying2 && hwPlayer.isPlaying()) hwPlayer.pause();
+                } catch (Exception ignored) { }
+            }
         } else if (codecEngine != null) {
             codecEngine.setSpeed(playSpeed);
         }
@@ -2601,6 +2650,61 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                     }
                 });
             }
+        } else if ("speed".equals(activeInteriorKind)) {
+            interiorTitleView.setText("Playback Speed (0.25x – 4.0x)");
+            float[] spVals = {0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
+            String[] spLbls = {"0.25x (4x Slow)", "0.5x", "0.75x", "1.0x", "1.5x", "2.0x", "3.0x", "4.0x (4x Fast)"};
+            for (int r = 0; r < 2; r++) {
+                String[] rowL = new String[4];
+                boolean[] rowA = new boolean[4];
+                OnClickListener[] rowC = new OnClickListener[4];
+                for (int c = 0; c < 4; c++) {
+                    int idx = (r * 4) + c;
+                    final float sv = spVals[idx];
+                    rowL[c] = compactH ? (formatSpeed(sv)) : spLbls[idx];
+                    rowA[c] = Math.abs(playSpeed - sv) < 0.03f;
+                    rowC[c] = new OnClickListener() {
+                        @Override public void onClick(View v) {
+                            applySpeedInternal(sv, true);
+                            emitAction("speed-changed", null);
+                            renderInteriorPanelContent();
+                        }
+                    };
+                }
+                addInteriorChipRow(rowL, rowA, rowC);
+            }
+            LinearLayout custRow = new LinearLayout(activity);
+            custRow.setOrientation(LinearLayout.HORIZONTAL);
+            custRow.setGravity(Gravity.CENTER_VERTICAL);
+            custRow.setPadding(0, dp(3), 0, dp(1));
+            final EditText spInput = new EditText(activity);
+            spInput.setText(String.format(Locale.US, "%.2f", playSpeed));
+            spInput.setHint("0.25 - 4.0");
+            spInput.setTextColor(Color.WHITE);
+            spInput.setHintTextColor(Color.argb(140, 203, 213, 225));
+            spInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+            spInput.setTypeface(Typeface.DEFAULT_BOLD);
+            spInput.setSingleLine(true);
+            spInput.setGravity(Gravity.CENTER);
+            spInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            spInput.setPadding(dp(6), dp(2), dp(6), dp(2));
+            spInput.setBackground(pillBg(Color.argb(155, 15, 34, 64), Color.argb(165, 125, 211, 252), 6));
+            custRow.addView(spInput, new LinearLayout.LayoutParams(0, dp(24), 1f));
+            TextView applySp = buildInteriorChip("Set Speed", true, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    try {
+                        float parsed = Float.parseFloat(String.valueOf(spInput.getText()).trim().replace("x", "").replace("X", ""));
+                        applySpeedInternal(Math.max(0.25f, Math.min(4.0f, parsed)), true);
+                        emitAction("speed-changed", null);
+                        renderInteriorPanelContent();
+                        showGestureHud("Speed " + formatSpeed(playSpeed));
+                    } catch (Exception ignored) { }
+                }
+            });
+            LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(24));
+            abLp.leftMargin = dp(4);
+            custRow.addView(applySp, abLp);
+            interiorBodyView.addView(custRow, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         } else if ("decoder".equals(activeInteriorKind)) {
             interiorTitleView.setText("Video Decoders");
 
@@ -2908,8 +3012,28 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     private void applySurfaceAspect() {
-        if (textureView == null || audioOnly) return;
-        int vw = getWidth(), vh = getHeight();
+        if (textureView == null) return;
+        if (audioOnly) {
+            if (audioStageBadge != null) {
+                int vw = getWidth(), vh = getHeight();
+                if (vw > dp(60) && vh > dp(40)) {
+                    int targetPadH = Math.max(dp(10), Math.min(dp(28), Math.round(vw * 0.04f)));
+                    int targetPadV = Math.max(dp(6), Math.min(dp(18), Math.round(vh * 0.04f)));
+                    audioStageBadge.setPadding(targetPadH, targetPadV, targetPadH + dp(2), targetPadV);
+                    FrameLayout.LayoutParams aLp = (FrameLayout.LayoutParams) audioStageBadge.getLayoutParams();
+                    if (aLp != null) {
+                        int desiredW = (aspectMode == 2) ? Math.max(dp(120), vw - dp(24)) : LayoutParams.WRAP_CONTENT;
+                        if (aLp.width != desiredW) {
+                            aLp.width = desiredW;
+                            audioStageBadge.setLayoutParams(aLp);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        int vw = textureView.getWidth() > 4 ? textureView.getWidth() : getWidth();
+        int vh = textureView.getHeight() > 4 ? textureView.getHeight() : getHeight();
         if (vw <= 4 || vh <= 4) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) textureView.getLayoutParams();
         if (lp == null || lp.width != LayoutParams.MATCH_PARENT || lp.height != LayoutParams.MATCH_PARENT) {
@@ -2934,14 +3058,16 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             float dispW = fitW, dispH = fitH;
             boolean sameOrient = (effRatio >= 1f) == (sRatio >= 1f);
             boolean userRotatedSide = (userRotationDeg % 180) != 0;
-            if (aspectMode == 1) { // Crop: never zoom when rotated 90/270 or orientation differs
-                float needFill = Math.max(vw / Math.max(1f, fitW), vh / Math.max(1f, fitH));
-                float cropScale = (!userRotatedSide && sameOrient) ? Math.min(needFill, 1.18f) : 1.0f;
-                dispW = fitW * cropScale;
-                dispH = fitH * cropScale;
-            } else if (aspectMode == 2) { // Stretch edge-to-edge without zooming rotated orientation mismatches
-                float stretchExpand = Math.max(vw / Math.max(1f, fitW), vh / Math.max(1f, fitH));
-                if (userRotatedSide && (!sameOrient || stretchExpand > 1.35f)) {
+            if (aspectMode == 1) { // Crop: stretch shorter gap inside container smoothly without zooming pixels past edges
+                if (!userRotatedSide && sameOrient) {
+                    dispW = fitW + (vw - fitW) * 0.60f;
+                    dispH = fitH + (vh - fitH) * 0.60f;
+                } else {
+                    dispW = fitW;
+                    dispH = fitH;
+                }
+            } else if (aspectMode == 2) { // True Stretch: fill 100% of vw x vh edge-to-edge on all 4 sides without zooming rotated axis mismatches
+                if (userRotatedSide && !sameOrient) {
                     dispW = fitW;
                     dispH = fitH;
                 } else {
@@ -2971,6 +3097,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         if (hwPlayer != null) {
             try { hwPlayer.setSurface(null); } catch (Exception ignored) { }
             try { hwPlayer.stop(); } catch (Exception ignored) { }
+            try { hwPlayer.reset(); } catch (Exception ignored) { }
             try { hwPlayer.release(); } catch (Exception ignored) { }
             hwPlayer = null;
         }
@@ -3404,7 +3531,11 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                         try {
                             if (Build.VERSION.SDK_INT >= 23) track.setPlaybackParams(track.getPlaybackParams().setSpeed(lastSpd));
                             else track.setPlaybackRate(Math.round(sampleRate * lastSpd));
-                        } catch (Exception ignored) { }
+                        } catch (Exception e1) {
+                            try {
+                                track.setPlaybackRate(Math.max(4000, Math.min(sampleRate * 4, Math.round(sampleRate * lastSpd))));
+                            } catch (Exception ignored) { }
+                        }
                     }
                     for (int feed = 0; feed < 3 && !eos; feed++) {
                         int inIdx = dec.dequeueInputBuffer(feed == 0 ? 4000 : 0);
