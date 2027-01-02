@@ -2920,6 +2920,16 @@ body[data-theme="bw"] .folder-back {
   gap: 5px;
   margin-bottom: 6px;
 }
+.studio-tabs-3 .subtab-btn {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 5px;
+  font-size: 9.8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .studio-tabs-3 .lock-tab-btn {
   -webkit-flex: 1 1 0;
   flex: 1 1 0;
@@ -3911,23 +3921,24 @@ body[data-theme="light"] .home-drawer { background: #ffffff; border-color: #cbd5
 body[data-theme="light"] .edge-handle-label { color: #0369a1; }
 body[data-theme="light"] .edge-grip { background: rgba(2, 132, 199, 0.45); }
 
-/* Borderless Slideable Media & Format Icons Rail in Notepad (shifted slightly left so Redo is fully visible) */
+/* Borderless Slideable Media & Format Icons Rail in Notepad (edges aligned with Arrow Slide Panel + full Redo visible) */
 .essentials-rail {
   height: 44px !important;
   background: transparent !important;
   border: 0 !important;
   border-top: 1px solid rgba(125, 211, 252, 0.14) !important;
-  padding: 3px 4px 3px 0 !important;
-  margin-left: -3px !important;
+  padding: 3px 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
   overflow-x: auto !important;
   overflow-y: hidden !important;
   -webkit-overflow-scrolling: touch;
 }
 .essentials-rail::-webkit-scrollbar { height: 0; display: none; }
 .essentials-rail button {
-  min-width: 36px !important;
+  min-width: 34px !important;
   height: 38px !important;
-  padding: 0 4px !important;
+  padding: 0 3px !important;
   margin: 0 1px !important;
   border: 0 !important;
   background: transparent !important;
@@ -6528,10 +6539,12 @@ body[data-theme="bw"] .prop-tile {
   align-items: center;
   -webkit-justify-content: space-between;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   padding: 0 8px;
 }
 .mt-handle-center {
+  position: relative;
+  z-index: 3;
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
   display: -webkit-inline-flex;
@@ -6541,6 +6554,8 @@ body[data-theme="bw"] .prop-tile {
   gap: 5px;
 }
 .mt-handle-side {
+  position: relative;
+  z-index: 2;
   -webkit-flex: 1 1 0;
   flex: 1 1 0;
   min-width: 0;
@@ -6548,20 +6563,30 @@ body[data-theme="bw"] .prop-tile {
   display: flex;
   -webkit-align-items: center;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   overflow: hidden;
 }
 .mt-handle-left {
-  -webkit-justify-content: flex-start;
-  justify-content: flex-start;
-}
-.mt-handle-right {
   -webkit-justify-content: flex-end;
   justify-content: flex-end;
 }
+.mt-handle-right {
+  -webkit-justify-content: flex-start;
+  justify-content: flex-start;
+}
+.mt-handle-left .mt-hud-text {
+  margin-right: auto;
+  text-align: left;
+}
+.mt-handle-right .mt-hud-text,
+.mt-handle-right .mt-hud-analog {
+  margin-left: auto;
+  text-align: right;
+}
 .mt-handle-side .ed-ice-line {
-  -webkit-flex: 1 1 0;
-  flex: 1 1 0;
+  -webkit-flex: 0 1 34px;
+  flex: 0 1 34px;
+  width: 34px;
   min-width: 6px;
 }
 .mt-hud-text {
@@ -6572,14 +6597,15 @@ body[data-theme="bw"] .prop-tile {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
-  font-size: 9px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.015em;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  color: var(--usn-accent, #7dd3fc);
-  opacity: 0.94;
+  line-height: 1.15;
+  color: #e0f2fe;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  opacity: 0.98;
 }
 .mt-hud-analog {
   -webkit-flex: 0 0 auto;
@@ -7321,37 +7347,22 @@ body[data-theme="bw"].notepad-box-on .editor-scroll {
   display: block;
 }
 
-/* Live Procedural Backgrounds & Hybrid Archive Explorer */
+/* Custom Imported Live Wallpaper Effects & Interactive Canvas Layer */
 .bg-live-canvas {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-size: 260% 260%;
+  background-size: cover;
+  background-position: center;
 }
-@keyframes usnLiveFlow {
-  0%   { background-position: 0% 50%; }
-  50%  { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-.bg-live-canvas.live-aurora {
-  background-image: linear-gradient(125deg, #07192f, #0ea5e9, #10b981, #312e81, #07192f);
-  -webkit-animation: usnLiveFlow 14s ease infinite;
-  animation: usnLiveFlow 14s ease infinite;
-}
-.bg-live-canvas.live-neon {
-  background-image: linear-gradient(135deg, #090d1a, #ec4899, #6366f1, #06b6d4, #090d1a);
-  -webkit-animation: usnLiveFlow 9s ease infinite;
-  animation: usnLiveFlow 9s ease infinite;
-}
-.bg-live-canvas.live-frost {
-  background-image: linear-gradient(140deg, #0b1c36, #38bdf8, #bae6fd, #1e3a8a, #0b1c36);
-  -webkit-animation: usnLiveFlow 12s ease infinite;
-  animation: usnLiveFlow 12s ease infinite;
-}
-.bg-live-canvas.live-ember {
-  background-image: linear-gradient(135deg, #1b0b0e, #f97316, #ef4444, #7c2d12, #1b0b0e);
-  -webkit-animation: usnLiveFlow 10s ease infinite;
-  animation: usnLiveFlow 10s ease infinite;
+.bg-live-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
 }
 .arc-crumb-bar {
   display: -webkit-flex;
@@ -7826,14 +7837,14 @@ body.mt-landscape-split .editor-panel {
   }
 }
 
-/* ---- World-Class Customizable Night Mode Theme & v3.0.28 Panels ---- */
+/* ---- World-Class Uniform Color-Temperature Night Mode ---- */
 body[data-theme="night"] {
   --night-bg: #05070d;
   --night-surface: #0b101c;
   --night-surface-alt: #101727;
-  --night-border: rgba(251, 191, 36, 0.22);
+  --night-border: rgba(251, 191, 36, 0.24);
   --night-text: #f3ead8;
-  --night-muted: #a69c88;
+  --night-muted: #b0a38d;
   --night-accent: #f59e0b;
   --night-glow: rgba(245, 158, 11, 0.16);
   background: var(--night-bg) !important;
@@ -7846,7 +7857,8 @@ body.night-overlay-on::after {
   inset: 0;
   pointer-events: none;
   z-index: 9998;
-  background: var(--night-warm-veil, rgba(255, 168, 76, 0.08));
+  background: var(--night-warm-veil, transparent);
+  mix-blend-mode: multiply;
   opacity: var(--night-veil-opacity, 1);
 }
 body[data-theme="night"] .topbar,
