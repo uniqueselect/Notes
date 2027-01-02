@@ -55,7 +55,7 @@ public final class NativeFileProvider extends ContentProvider {
         String id = UUID.randomUUID().toString();
         EXPOSED.put(id, canonical);
         if (writable) WRITABLE.put(id, Boolean.TRUE);
-        return Uri.parse("content://" + context.getPackageName() + ".files/" + id);
+        return Uri.parse("content://" + context.getPackageName() + ".files/" + id + "/" + Uri.encode(canonical.getName()));
     }
 
     private static Uri exposeInternal(Context context, File file, boolean writable, String syncTargetPath) throws IOException {
@@ -70,7 +70,14 @@ public final class NativeFileProvider extends ContentProvider {
         if (syncTargetPath != null && !syncTargetPath.isEmpty()) {
             SYNC_TRACKED.put(id, new TrackedEdit(canonical, syncTargetPath, digestFile(canonical)));
         }
-        return Uri.parse("content://" + context.getPackageName() + ".files/" + id);
+        return Uri.parse("content://" + context.getPackageName() + ".files/" + id + "/" + Uri.encode(canonical.getName()));
+    }
+
+    private static String extractId(Uri uri) {
+        if (uri == null) return null;
+        java.util.List<String> segs = uri.getPathSegments();
+        if (segs != null && !segs.isEmpty()) return segs.get(0);
+        return uri.getLastPathSegment();
     }
 
     /** Syncs any external app writes on tracked cache copies back into encrypted attachment storage. */
@@ -132,7 +139,7 @@ public final class NativeFileProvider extends ContentProvider {
         return type == null ? "application/octet-stream" : type;
     }
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        String id = uri.getLastPathSegment();
+        String id = extractId(uri);
         boolean canWrite = id != null && Boolean.TRUE.equals(WRITABLE.get(id));
         String m = mode == null ? "r" : mode.toLowerCase();
         if (canWrite && m.contains("w")) {
@@ -161,14 +168,14 @@ public final class NativeFileProvider extends ContentProvider {
     @Override public int update(Uri uri, ContentValues values, String selection, String[] args) { return 0; }
 
     private File find(Uri uri) {
-        String id = uri.getLastPathSegment();
+        String id = extractId(uri);
         File file = id == null ? null : EXPOSED.get(id);
         if (file == null || !file.isFile()) throw new IllegalArgumentException("Shared file is no longer available.");
         return file;
     }
 
     private File findAny(Uri uri) {
-        String id = uri.getLastPathSegment();
+        String id = extractId(uri);
         File file = id == null ? null : EXPOSED.get(id);
         if (file == null) throw new IllegalArgumentException("Target file is no longer available.");
         return file;

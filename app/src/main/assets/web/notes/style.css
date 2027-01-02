@@ -3197,11 +3197,11 @@ body[data-theme="glass"] .home-drawer {
   box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.52), 0 14px 36px rgba(0, 0, 0, 0.45);
 }
 body[data-theme="glass"] .scrim { background: rgba(5, 7, 11, 0.62); }
-body[data-theme="glass"] .primary-action,
-body[data-theme="glass"] .save-button,
-body[data-theme="glass"] .dialog-actions button.primary {
-  background: linear-gradient(142deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.12) 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+body[data-theme="glass"] .primary-action.active,
+body[data-theme="glass"] .save-button.active,
+body[data-theme="glass"] .save-button.tap-flash {
+  background: linear-gradient(142deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.18) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
   color: #ffffff !important;
 }
 body[data-theme="glass"] .cat-top-strip {
@@ -7773,7 +7773,8 @@ body[data-theme="night"] .filter-chip.active,
 body[data-theme="night"] .subsec-chip.active,
 body[data-theme="night"] .segment.active,
 body[data-theme="night"] .mt-icon-btn.active,
-body[data-theme="night"] .save-button {
+body[data-theme="night"] .save-button.active,
+body[data-theme="night"] .save-button.tap-flash {
   background: var(--night-accent) !important;
   border-color: var(--night-accent) !important;
   color: #140f06 !important;
@@ -7832,4 +7833,100 @@ body[data-theme="night"] .ed-find-replace-box {
   -webkit-user-select: text;
   max-height: 110px;
   overflow-y: auto;
+}
+
+/* Global Blur / No Blur Surface Mode (Default: No Blur) */
+body:not(.usn-blur-on) .scrim,
+body:not(.usn-blur-on) .dialog-card,
+body:not(.usn-blur-on) .editor-panel,
+body:not(.usn-blur-on) .home-drawer,
+body:not(.usn-blur-on) #homeDrawer > .edge-body,
+body:not(.usn-blur-on) .top-drawer > .top-edge-body,
+body:not(.usn-blur-on) .editor-tools-body,
+body:not(.usn-blur-on) .ed-find-replace-box,
+body:not(.usn-blur-on) .float-op-btn,
+body:not(.usn-blur-on) .text-float-bar,
+body:not(.usn-blur-on) .mt-vid-overlay-btn,
+body:not(.usn-blur-on) .mt-player-controls.inside-player,
+body:not(.usn-blur-on) .mini-theatre-panel,
+body:not(.usn-blur-on) .arc-fs-footer,
+body:not(.usn-blur-on) .plugin-viewer-panel,
+body:not(.usn-blur-on) .archive-viewer-panel,
+body:not(.usn-blur-on) .fs-media-panel {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+body.usn-blur-on .scrim {
+  -webkit-backdrop-filter: blur(4px) !important;
+  backdrop-filter: blur(4px) !important;
+}
+body.usn-blur-on .dialog-card,
+body.usn-blur-on .editor-panel,
+body.usn-blur-on .home-drawer,
+body.usn-blur-on #homeDrawer > .edge-body,
+body.usn-blur-on .top-drawer > .top-edge-body,
+body.usn-blur-on .editor-tools-body,
+body.usn-blur-on .ed-find-replace-box,
+body.usn-blur-on .float-op-btn,
+body.usn-blur-on .text-float-bar,
+body.usn-blur-on .mini-theatre-panel,
+body.usn-blur-on .arc-fs-footer,
+body.usn-blur-on .plugin-viewer-panel,
+body.usn-blur-on .archive-viewer-panel,
+body.usn-blur-on .fs-media-panel,
+body.usn-blur-on .sec-tax-box,
+body.usn-blur-on .stealth-block,
+body.usn-blur-on .overview-card,
+body.usn-blur-on .note-card,
+body.usn-blur-on .folder-card,
+body.usn-blur-on .more-card {
+  -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+  backdrop-filter: blur(12px) saturate(140%) !important;
+}
+
+/* Clipboard Notepad View (Actual Notepad Panel + Cover + Bottom Search Only) */
+#clipNotepadScrim {
+  z-index: 34;
+}
+.clip-np-meta-wrap {
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+.clip-np-title {
+  min-height: 24px;
+  font-size: 16px;
+  font-weight: 800;
+  padding: 5px 2px 3px;
+  white-space: normal;
+  word-break: break-word;
+}
+.clip-np-desc {
+  padding: 2px 2px 4px;
+  font-size: 11px;
+  opacity: 0.78;
+}
+.clip-np-content {
+  padding: 6px 2px 10px;
+}
+.clip-np-entry {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.24);
+}
+.clip-np-entry-head {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.68;
+  margin-bottom: 3px;
+}
+.clip-np-entry-body {
+  font-size: 13px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.clip-np-bottom-search {
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  padding-top: 6px;
 }

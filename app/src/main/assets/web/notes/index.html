@@ -519,6 +519,54 @@
     </section>
   </div>
 
+  <!-- Full-Screen Clipboard Notepad View (Actual Notepad Interface + Synced Cover + Bottom Search Only) -->
+  <div class="scrim hidden" id="clipNotepadScrim">
+    <section class="editor-panel clip-notepad-panel" id="clipNotepadPanel" role="dialog" aria-modal="true" aria-labelledby="clipNpHeading">
+      <header class="editor-header">
+        <button class="text-button" id="clipNpBackBtn" type="button">&lsaquo; Back</button>
+        <div class="editor-heading-wrap">
+          <div class="eyebrow"><span id="clipNpEyebrow">CLIPBOARD NOTEPAD</span><span class="ed-hdr-sep">&bull;</span><span id="clipNpCount">0 items</span></div>
+          <h2 id="clipNpHeading">Clipboard</h2>
+        </div>
+        <div class="editor-hdr-icons">
+          <button class="ed-hdr-icon" id="clipNpCopyBtn" type="button" title="Copy All" aria-label="Copy All">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+          </button>
+          <button class="ed-hdr-icon" id="clipNpSaveBtn" type="button" title="Save .txt" aria-label="Save .txt">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+          </button>
+          <button class="ed-hdr-icon" id="clipNpShareBtn" type="button" title="Share .txt" aria-label="Share .txt">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="clip-np-meta-wrap" id="clipNpMetaWrap">
+        <div class="title-input clip-np-title" id="clipNpTitleText"></div>
+        <div class="desc-input clip-np-desc hidden" id="clipNpDescText"></div>
+      </div>
+      <div id="clipFeatureBar" class="editor-feature-bar hidden">
+        <img id="clipFeaturePreview" alt="Cover image">
+        <span id="clipFeatureBadge" class="feature-auto-tag">Custom Cover</span>
+      </div>
+      <div class="editor-scroll" id="clipNpScroll">
+        <div class="rich-editor clip-np-content selectable-text" id="clipNpContent"></div>
+      </div>
+      <div class="clip-np-bottom-search">
+        <div class="ed-find-replace-box" id="clipNpSearchBox">
+          <div class="ed-fr-row ed-fr-find-row">
+            <svg class="ed-fr-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input class="ed-fr-inp" id="clipNpFindInp" type="search" placeholder="Search clipboard..." autocomplete="off">
+            <span class="ed-fr-cnt" id="clipNpFindCnt">0/0</span>
+            <button type="button" class="ed-fr-btn" id="clipNpFindPrev" title="Previous match">&lsaquo;</button>
+            <button type="button" class="ed-fr-btn" id="clipNpFindNext" title="Next match">&rsaquo;</button>
+            <button type="button" class="ed-fr-btn" id="clipNpFindClr" title="Clear search">&times;</button>
+            <button type="button" class="ed-fr-btn ed-fr-kite" id="clipNpFindGo" title="Find" aria-label="Find"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
   <!-- Full-Screen Image / Slideshow & Rich Media Viewer -->
   <div class="scrim hidden" id="fsMediaScrim">
     <section class="plugin-viewer-panel fs-media-panel" id="fsMediaPanel" role="dialog" aria-modal="true" aria-labelledby="fsMediaTitle">

@@ -800,13 +800,17 @@ public final class NotesBridge {
 
     private void shareFiles(final java.util.List<File> files, final String mimeType) throws Exception {
         if (files.size() == 1) {
-            final Uri uri = NativeFileProvider.expose(activity, files.get(0));
+            final File single = files.get(0);
+            final Uri uri = NativeFileProvider.expose(activity, single);
             final Intent send = new Intent(Intent.ACTION_SEND)
                     .setType(blank(mimeType, "application/octet-stream"))
                     .putExtra(Intent.EXTRA_STREAM, uri)
+                    .putExtra(Intent.EXTRA_SUBJECT, single.getName())
+                    .putExtra(Intent.EXTRA_TITLE, single.getName())
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri(single.getName(), uri));
             activity.runOnUiThread(new Runnable() {
-                @Override public void run() { activity.startActivity(Intent.createChooser(send, "Export")); }
+                @Override public void run() { activity.startActivity(Intent.createChooser(send, "Share " + single.getName())); }
             });
             return;
         }

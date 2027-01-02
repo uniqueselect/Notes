@@ -130,6 +130,12 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     private TextView interiorTitleView;
     private LinearLayout interiorBodyView;
     private String activeInteriorKind = "";
+    private int lastInteriorCompact = -1;
+    private final Runnable relayoutInteriorTask = new Runnable() {
+        @Override public void run() {
+            relayoutInteriorPanelNow(false);
+        }
+    };
 
     private HudButton btnInfo, btnDecoder, btnAudioTrack, btnMute, btnSub, btnSpeed, btnZoomOut, btnZoomIn, btnStream, btnSnap, btnFloat;
     private HudButton btnRew, btnPlayPause, btnFwd, btnAspect, btnRotate, btnLoop, btnPin, btnShare, btnLock, btnOrient, btnFullscreen;
@@ -1360,9 +1366,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         super.onSizeChanged(w, h, oldw, oldh);
         if (w > 4 && h > 4) {
             applySurfaceAspect();
-            updateInteriorPanelBounds();
             if (interiorPanel != null && interiorPanel.getVisibility() == VISIBLE && !TextUtils.isEmpty(activeInteriorKind)) {
-                renderInteriorPanelContent();
+                postRelayoutInteriorPanel();
             }
             maybeLaunchAwaitingSurface();
         }
@@ -1409,14 +1414,18 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleSizeSp);
                     }
                     applySurfaceAspect();
-                    updateInteriorPanelBounds();
+                    if (interiorPanel != null && interiorPanel.getVisibility() == VISIBLE && !TextUtils.isEmpty(activeInteriorKind)) {
+                        relayoutInteriorPanelNow(false);
+                    }
                 }
             });
         } else if (changed) {
             post(new Runnable() {
                 @Override public void run() {
                     applySurfaceAspect();
-                    updateInteriorPanelBounds();
+                    if (interiorPanel != null && interiorPanel.getVisibility() == VISIBLE && !TextUtils.isEmpty(activeInteriorKind)) {
+                        relayoutInteriorPanelNow(false);
+                    }
                     maybeLaunchAwaitingSurface();
                 }
             });
@@ -1445,8 +1454,12 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         lp.width = widthPx;
         lp.height = heightPx;
         lp.gravity = Gravity.TOP | Gravity.START;
+        boolean becameVisible = (getVisibility() != VISIBLE);
         if (changed) setLayoutParams(lp);
-        if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+        if (becameVisible) setVisibility(VISIBLE);
+        if ((changed || becameVisible) && interiorPanel != null && interiorPanel.getVisibility() == VISIBLE && !TextUtils.isEmpty(activeInteriorKind)) {
+            postRelayoutInteriorPanel();
+        }
         syncWindowBrightness();
         if (!audioOnly && renderSurface == null && textureView != null && textureView.isAvailable()) {
             SurfaceTexture st = textureView.getSurfaceTexture();
@@ -2453,22 +2466,54 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         addView(interiorPanel, ipLp);
     }
 
+    private void postRelayoutInteriorPanel() {
+        mainHandler.removeCallbacks(relayoutInteriorTask);
+        post(relayoutInteriorTask);
+    }
+
+    private void relayoutInteriorPanelNow(boolean forceRebuild) {
+        if (interiorPanel == null || TextUtils.isEmpty(activeInteriorKind)) return;
+        if (getWidth() <= 4 || getHeight() <= 4) return;
+        int compactNow = (getHeight() < dp(250)) ? 1 : 0;
+        updateInteriorPanelBounds();
+        if (forceRebuild || lastInteriorCompact != compactNow || (interiorBodyView != null && interiorBodyView.getChildCount() == 0)) {
+            renderInteriorPanelContent();
+        }
+        interiorPanel.animate().cancel();
+        interiorPanel.setAlpha(1f);
+        interiorPanel.setTranslationX(0f);
+        interiorPanel.setTranslationY(0f);
+        if (hudVisible && !locked && interiorPanel.getVisibility() != VISIBLE) {
+            interiorPanel.setVisibility(VISIBLE);
+        }
+        if (interiorPanel.getVisibility() == VISIBLE) {
+            interiorPanel.bringToFront();
+            interiorPanel.requestLayout();
+            if (interiorScroll != null) interiorScroll.requestLayout();
+            interiorPanel.invalidate();
+        }
+    }
+
     private void updateInteriorPanelBounds() {
         if (interiorPanel == null) return;
         int w = getWidth(), h = getHeight();
         if (w <= 4 || h <= 4) return;
-        int topH = (topStrip != null && topStrip.getHeight() > 0) ? (topStrip.getHeight() + dp(3)) : dp(36);
-        int botH = (bottomStrip != null && bottomStrip.getHeight() > 0) ? (bottomStrip.getHeight() + dp(4)) : dp(68);
+        int topH = (topStrip != null && topStrip.getHeight() > 0) ? (topStrip.getHeight() + dp(2)) : dp(34);
+        int botH = (bottomStrip != null && bottomStrip.getHeight() > 0) ? (bottomStrip.getHeight() + dp(3)) : dp(60);
+        if (topH + botH > h - dp(44)) {
+            topH = Math.min(topH, Math.max(dp(4), Math.round(h * 0.22f)));
+            botH = Math.min(botH, Math.max(dp(4), Math.round(h * 0.34f)));
+        }
         boolean compactH = h < dp(250);
-        int availH = Math.max(dp(44), h - topH - botH - dp(8));
+        int availH = Math.max(dp(38), h - topH - botH - dp(4));
         if (interiorScroll != null) {
-            interiorScroll.setMaxHeightPx(Math.max(dp(34), availH - dp(24)));
+            interiorScroll.setMaxHeightPx(Math.max(dp(30), availH - dp(22)));
         }
         FrameLayout.LayoutParams iLp = (FrameLayout.LayoutParams) interiorPanel.getLayoutParams();
         if (iLp != null) {
-            int targetW = compactH ? Math.max(dp(160), w - dp(12)) : Math.min(dp(236), Math.max(dp(164), Math.round(w * 0.48f)));
+            int targetW = compactH ? Math.max(dp(140), w - dp(12)) : Math.min(dp(236), Math.max(dp(160), Math.round(w * 0.48f)));
             int targetGravity = compactH ? (Gravity.TOP | Gravity.CENTER_HORIZONTAL) : (Gravity.START | Gravity.CENTER_VERTICAL);
-            int targetLeft = compactH ? dp(6) : dp(6);
+            int targetLeft = dp(6);
             int targetRight = compactH ? dp(6) : 0;
             boolean dirty = (iLp.width != targetW || iLp.gravity != targetGravity || iLp.leftMargin != targetLeft
                     || iLp.rightMargin != targetRight || iLp.topMargin != topH || iLp.bottomMargin != botH);
@@ -2485,11 +2530,15 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
     }
 
     private void hideInteriorPanel() {
+        mainHandler.removeCallbacks(relayoutInteriorTask);
         activeInteriorKind = "";
+        lastInteriorCompact = -1;
         if (interiorPanel != null && interiorPanel.getVisibility() == VISIBLE) {
+            interiorPanel.animate().cancel();
             interiorPanel.setVisibility(GONE);
         }
         syncAllHudHighlights();
+        scheduleAutoHide();
     }
 
     private void toggleInteriorPanel(String kind) {
@@ -2502,9 +2551,12 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         updateInteriorPanelBounds();
         renderInteriorPanelContent();
         syncAllHudHighlights();
+        interiorPanel.animate().cancel();
         interiorPanel.setAlpha(0f);
         interiorPanel.setTranslationX(-dp(8));
+        interiorPanel.setTranslationY(0f);
         interiorPanel.setVisibility(VISIBLE);
+        interiorPanel.bringToFront();
         interiorPanel.animate().alpha(1f).translationX(0f).setDuration(130)
                 .setInterpolator(new DecelerateInterpolator()).start();
         mainHandler.removeCallbacks(hideHudTask);
@@ -2721,6 +2773,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         updateInteriorPanelBounds();
         interiorBodyView.removeAllViews();
         boolean compactH = getHeight() < dp(250);
+        lastInteriorCompact = compactH ? 1 : 0;
 
         if ("info".equals(activeInteriorKind)) {
             interiorTitleView.setText("Media Properties");
@@ -3033,6 +3086,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
 
     private void scheduleAutoHide() {
         mainHandler.removeCallbacks(hideHudTask);
+        if (interiorPanel != null && interiorPanel.getVisibility() == VISIBLE) return;
         if (isPlayingSafe() && !userSeeking && !locked) {
             mainHandler.postDelayed(hideHudTask, 3200);
         }
