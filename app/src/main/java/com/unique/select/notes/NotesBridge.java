@@ -541,6 +541,16 @@ public final class NotesBridge {
     }
 
     @JavascriptInterface
+    public String resetSecurityToDefaults() {
+        try {
+            activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE).edit().clear().commit();
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
     public String clearSectionSecret(String scope, String type) {
         if (scope == null || scope.trim().isEmpty()) scope = "app";
         SharedPreferences p = activity.getSharedPreferences(LOCK_PREFS, Context.MODE_PRIVATE);
@@ -1675,6 +1685,17 @@ public final class NotesBridge {
     public String cancelItemReminder(final String itemId) {
         try {
             NoteNotificationHelper.cancelReminder(activity, itemId);
+            return okJson();
+        } catch (Exception e) {
+            return errorJson(e);
+        }
+    }
+
+    @JavascriptInterface
+    public String notifyTimerEvent(final String phase, final String itemTitle, final String actionText,
+                                   final long triggerAtMs, final String itemId, final boolean isPrivate) {
+        try {
+            NoteNotificationHelper.showTimerNotification(activity, phase, itemTitle, actionText, triggerAtMs, itemId, isPrivate);
             return okJson();
         } catch (Exception e) {
             return errorJson(e);

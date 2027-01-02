@@ -4,7 +4,7 @@
   var DB_NAME = 'unique-select-notes-263';
   var DB_VERSION = 1;
   var DEFAULT_HEX = '#38BDF8';
-  var APP_VERSION = '3.0.31';
+  var APP_VERSION = '3.0.32';
   if (typeof document !== 'undefined') {
     var _bv = document.getElementById('appVersionBadge');
     if (_bv) _bv.textContent = APP_VERSION;
@@ -245,6 +245,8 @@
       cursorSize: 26,
       themeOpacity: 82,
       themeBlur: false,
+      nightPrefs: { enabled: false, warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' },
+      mtHudClockMode: 'digital',
       timeFormat: '12h', timezone: 'auto', lang: 'en',
       defaultMediaWidth: 50, defaultMediaHeight: 0,
       scrollWidth: 5, scrollOpacity: 55,
@@ -898,27 +900,38 @@
     document.documentElement.setAttribute('lang', lang);
     document.body.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
 
-    var np = state.prefs.nightPrefs || { warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' };
+    var np = state.prefs.nightPrefs || { enabled: false, warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' };
     state.prefs.nightPrefs = np;
+    var isNightTheme = (mode === 'night');
+    var nightOverlayOn = isNightTheme || !!(np && np.enabled);
+    document.body.classList.toggle('night-overlay-on', nightOverlayOn);
     var hex = validHex(state.prefs.themeHex) || DEFAULT_HEX;
     state.prefs.themeHex = hex;
     if (mode === 'bw') hex = '#FFFFFF';
-    if (mode === 'night' && validHex(np.accentHex)) hex = validHex(np.accentHex);
+    if (isNightTheme && validHex(np.accentHex)) hex = validHex(np.accentHex);
+    document.documentElement.style.setProperty('--usn-accent', hex);
     var r = parseInt(hex.substr(1, 2), 16), g = parseInt(hex.substr(3, 2), 16), b = parseInt(hex.substr(5, 2), 16);
     var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     var onColor = lum > 0.78 ? '#0b1626' : '#ffffff';
     if (mode === 'bw') onColor = '#000000';
-    if (mode === 'night') {
+    if (nightOverlayOn) {
       var nBg = np.bgTone === 'amoled' ? '#010205' : (np.bgTone === 'warm' ? '#090705' : '#05070d');
       var nSurf = np.bgTone === 'amoled' ? '#07090f' : (np.bgTone === 'warm' ? '#120e09' : '#0b101c');
       var nSurfAlt = np.bgTone === 'amoled' ? '#0c101a' : (np.bgTone === 'warm' ? '#1a140c' : '#101727');
-      var warmthAlpha = Math.max(0, Math.min(0.28, (parseInt(np.warmth || 0, 10) || 0) / 220)).toFixed(3);
-      var dimAlpha = Math.max(0, Math.min(0.45, (parseInt(np.dim || 0, 10) || 0) / 140)).toFixed(3);
+      var nWarmNum = parseInt(np.warmth == null ? 18 : np.warmth, 10) || 0;
+      var nDimNum = parseInt(np.dim == null ? 10 : np.dim, 10) || 0;
+      var warmthAlpha = Math.max(isNightTheme ? 0 : 0.05, Math.min(0.45, nWarmNum / 130)).toFixed(3);
+      var dimAlpha = Math.max(isNightTheme ? 0 : 0.06, Math.min(0.58, (nDimNum + (np.bgTone === 'amoled' && !isNightTheme ? 16 : 0)) / 95)).toFixed(3);
+      var warmTint = np.bgTone === 'warm' ? '255,155,48' : (np.bgTone === 'amoled' ? '255,180,95' : '255,165,65');
+      var dimTint = np.bgTone === 'amoled' ? '0,0,0' : (np.bgTone === 'warm' ? '18,10,2' : '4,8,18');
+      var nAcc = validHex(np.accentHex) || '#F59E0B';
       document.body.style.setProperty('--night-bg', nBg);
       document.body.style.setProperty('--night-surface', nSurf);
       document.body.style.setProperty('--night-surface-alt', nSurfAlt);
-      document.body.style.setProperty('--night-accent', hex);
-      document.body.style.setProperty('--night-warm-veil', 'linear-gradient(0deg, rgba(0,0,0,' + dimAlpha + '), rgba(255,165,65,' + warmthAlpha + '))');
+      document.body.style.setProperty('--night-accent', isNightTheme ? nAcc : hex);
+      document.body.style.setProperty('--night-warm-veil', 'linear-gradient(180deg, rgba(' + dimTint + ',' + dimAlpha + '), rgba(' + warmTint + ',' + warmthAlpha + '))');
+    } else {
+      document.body.style.removeProperty('--night-warm-veil');
     }
     var scrW = Math.max(3, Math.min(12, parseInt(state.prefs.scrollWidth || 5, 10) || 5));
     var scrAlpha = (Math.max(20, Math.min(100, parseInt(state.prefs.scrollOpacity || 55, 10) || 55)) / 100).toFixed(2);
@@ -1037,6 +1050,8 @@
       '.overview-card{border-color:rgba(' + r + ',' + g + ',' + b + ',0.34) !important;}' +
       '.ice-scrollbar{width:' + scrW + 'px !important;opacity:' + scrAlpha + ' !important;}' +
       '.ice-thumb{background:linear-gradient(180deg,rgba(224,242,254,0.92),' + hex + ') !important;}' +
+      '.ed-fr-kite:not(.active):not(.tap-flash){color:' + hex + ' !important;fill:' + hex + ' !important;border-color:rgba(' + r + ',' + g + ',' + b + ',0.38) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.08) !important;}' +
+      '.mt-hud-text,.mt-hud-analog{color:' + (isNight ? (validHex(np.accentHex) || hex) : hex) + ' !important;}' +
       '.dialog-input:focus,.dialog-select:focus,.tax-select:focus,.search-box:focus-within,.meta-input:focus,.meta-input-num:focus,.desc-input:focus{border-color:' + hex + ' !important;}';
     applyThemeRuntimeEffects();
     if (saveHex && hasNative()) {
@@ -1070,6 +1085,7 @@
       state.prefs.activeCombinedId = '';
       state.prefs.theme = 'DARK';
       state.prefs.themeHex = DEFAULT_HEX;
+      state.prefs.nightPrefs = { enabled: false, warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' };
       state.prefs.themeOpacity = 82;
       state.prefs.themeBlur = false;
       state.prefs.scrollWidth = 5;
@@ -1588,51 +1604,221 @@
     };
   }
 
+  var mtHudToastTimer = null;
+  var mtHudToastLockUntil = 0;
+
+  function timerActionLabels(act) {
+    var map = {
+      save: { short: 'Save Note', full: 'Save Note', done: 'Save Note · Done' },
+      draft: { short: 'Draft', full: 'Move to Drafts', done: 'Draft · Done' },
+      lock: { short: 'Lock', full: 'Lock Note', done: 'Locked · Done' },
+      archive: { short: 'Archive', full: 'Move to Archive', done: 'Archive · Done' },
+      hide: { short: 'Hide', full: 'Move to Hidden', done: 'Hidden · Done' },
+      pin: { short: 'Pin', full: 'Pin Item', done: 'Pinned · Done' },
+      private: { short: 'Private', full: 'Move to Private', done: 'Private · Done' },
+      standard: { short: 'Standard', full: 'Move to Standard', done: 'Standard · Done' },
+      article: { short: 'Article', full: 'Convert to Article', done: 'Article · Done' },
+      note: { short: 'Note', full: 'Convert to Note', done: 'Note · Done' },
+      folder: { short: 'Move', full: 'Move to Folder', done: 'Moved · Done' },
+      delete: { short: 'Trash', full: 'Move to Trash', done: 'Trash · Done' },
+      delete_perm: { short: 'Delete', full: 'Delete Permanently', done: 'Deleted · Done' },
+      discard: { short: 'Delete', full: 'Delete Permanently', done: 'Deleted · Done' }
+    };
+    return map[act || 'save'] || map.save;
+  }
+
+  function formatMtHudCountdown(remMs) {
+    var sec = Math.max(0, Math.ceil(remMs / 1000));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    function p2(n) { return n < 10 ? ('0' + n) : String(n); }
+    return (h > 0 ? (p2(h) + ':') : '') + p2(m) + ':' + p2(s);
+  }
+
+  function formatMtHudTargetDate(ts, shortLabel) {
+    var d = new Date(ts), cur = new Date();
+    function p2(n) { return n < 10 ? ('0' + n) : String(n); }
+    var sameDay = d.getFullYear() === cur.getFullYear() && d.getMonth() === cur.getMonth() && d.getDate() === cur.getDate();
+    var hhmm = p2(d.getHours()) + ':' + p2(d.getMinutes());
+    return sameDay ? (shortLabel + ' ' + hhmm) : (p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + hhmm);
+  }
+
+  function buildMtAnalogClockSvg(remMs, targetTs) {
+    var totalSec = Math.max(0, Math.ceil(remMs / 1000));
+    var s = totalSec % 60;
+    var m = (totalSec / 60) % 60;
+    var d = new Date(targetTs || now());
+    var h = (d.getHours() % 12) + (d.getMinutes() / 60);
+    var secDeg = s * 6, minDeg = m * 6, hrDeg = h * 30;
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8" opacity="0.9"/>' +
+      '<line x1="12" y1="12" x2="12" y2="7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" transform="rotate(' + hrDeg.toFixed(1) + ' 12 12)"/>' +
+      '<line x1="12" y1="12" x2="12" y2="5.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" transform="rotate(' + minDeg.toFixed(1) + ' 12 12)"/>' +
+      '<line x1="12" y1="12" x2="12" y2="4.2" stroke="currentColor" stroke-width="1" stroke-linecap="round" opacity="0.85" transform="rotate(' + secDeg.toFixed(1) + ' 12 12)"/>' +
+      '<circle cx="12" cy="12" r="1.4" fill="currentColor"/>' +
+    '</svg>';
+  }
+
+  function showMtHandleToast(leftTxt, rightTxt, ms, priorityPin) {
+    var lEl = $('#mtHudLeft'), rEl = $('#mtHudRight'), aEl = $('#mtHudAnalog');
+    if (!lEl || !rEl) return;
+    if (!priorityPin && mtHudToastLockUntil > now()) return;
+    clearTimeout(mtHudToastTimer);
+    if (priorityPin) mtHudToastLockUntil = now() + (ms || 4200);
+    var lt = String(leftTxt || '').trim(), rt = String(rightTxt || '').trim();
+    lEl.textContent = lt; lEl.classList.toggle('hidden', !lt);
+    rEl.textContent = rt; rEl.classList.toggle('hidden', !rt);
+    if (aEl) aEl.classList.add('hidden');
+    mtHudToastTimer = setTimeout(function () {
+      mtHudToastLockUntil = 0;
+      syncMtTimerHud();
+    }, ms || 4200);
+  }
+
+  function findClosestActiveTimerItem() {
+    var tNow = now(), best = null;
+    var edOpen = !!($('#editorScrim') && !$('#editorScrim').classList.contains('hidden'));
+    if (edOpen && editorNote && editorNote.expiresAt && editorNote.expiresAt > tNow && !editorNote.trashedAt) return editorNote;
+    var pool = (state.notes || []).concat(state.folders || [], state.files || []);
+    for (var i = 0; i < pool.length; i++) {
+      var it = pool[i];
+      if (!it || !it.expiresAt || it.expiresAt <= tNow || it.trashedAt) continue;
+      if (!best || it.expiresAt < best.expiresAt) best = it;
+    }
+    return best;
+  }
+
+  function syncMtTimerHud() {
+    var lEl = $('#mtHudLeft'), rEl = $('#mtHudRight'), aEl = $('#mtHudAnalog');
+    if (!lEl || !rEl) return;
+    if (mtHudToastLockUntil > now()) return;
+    var actItem = findClosestActiveTimerItem();
+    if (!actItem) {
+      lEl.textContent = ''; lEl.classList.add('hidden');
+      rEl.textContent = ''; rEl.classList.add('hidden');
+      if (aEl) { aEl.innerHTML = ''; aEl.classList.add('hidden'); }
+      return;
+    }
+    var rem = Math.max(0, actItem.expiresAt - now());
+    var lbls = timerActionLabels(actItem.expireAction || 'save');
+    lEl.textContent = formatMtHudTargetDate(actItem.expiresAt, lbls.short);
+    lEl.classList.remove('hidden');
+    var mode = (state.prefs && state.prefs.mtHudClockMode === 'analog') ? 'analog' : 'digital';
+    if (mode === 'analog' && aEl) {
+      rEl.textContent = ''; rEl.classList.add('hidden');
+      aEl.innerHTML = buildMtAnalogClockSvg(rem, actItem.expiresAt);
+      aEl.classList.remove('hidden');
+    } else {
+      if (aEl) { aEl.innerHTML = ''; aEl.classList.add('hidden'); }
+      rEl.textContent = formatMtHudCountdown(rem);
+      rEl.classList.remove('hidden');
+    }
+  }
+
+  function syncMtTimerRecordToState(item) {
+    if (!item || !item.id) return;
+    for (var ni = 0; ni < (state.notes || []).length; ni++) {
+      if (state.notes[ni].id === item.id) {
+        state.notes[ni].expiresAt = item.expiresAt || null;
+        state.notes[ni].expireAction = item.expireAction || 'save';
+        state.notes[ni].expireFolderId = item.expireFolderId || null;
+        break;
+      }
+    }
+    if (editorOrigNote && editorOrigNote.id === item.id) {
+      editorOrigNote.expiresAt = item.expiresAt || null;
+      editorOrigNote.expireAction = item.expireAction || 'save';
+      editorOrigNote.expireFolderId = item.expireFolderId || null;
+    }
+  }
+
   function processExpiredItems() {
-    var changed = false, list = state.notes.slice().concat(state.folders.slice()).concat((state.files || []).slice());
+    var changed = false, doneLabelsList = [], tNow = now();
+    var list = state.notes.slice().concat(state.folders.slice()).concat((state.files || []).slice());
+    var edOpen = !!($('#editorScrim') && !$('#editorScrim').classList.contains('hidden'));
+    if (edOpen && editorNote && !editorFileTarget) {
+      var seenEd = false;
+      for (var ei = 0; ei < list.length; ei++) if (list[ei].id === editorNote.id) { seenEd = true; break; }
+      if (!seenEd) list.unshift(editorNote);
+      else if (editorNote.expiresAt) {
+        for (var si = 0; si < list.length; si++) if (list[si].id === editorNote.id) {
+          list[si].expiresAt = editorNote.expiresAt;
+          list[si].expireAction = editorNote.expireAction || 'save';
+          list[si].expireFolderId = editorNote.expireFolderId || null;
+          break;
+        }
+      }
+    }
     for (var i = 0; i < list.length; i++) {
       var item = list[i], isFld = item.hasOwnProperty('attachments'), isSfile = !isFld && item.kind === 'file' && !item.hasOwnProperty('content'), kind = isFld ? 'folder' : (isSfile ? 'sfile' : 'note');
-      if (!item.expiresAt || item.expiresAt > now() || item.trashedAt) continue;
-      var act = item.expireAction || 'archive', oldB = getItemBucket(item, kind), oldN = item.assignedNumber;
-      if (act === 'delete_perm' || act === 'discard') { trashItemCleanly(item, kind, true); item.expiresAt = null; changed = true; continue; }
-      if (act === 'delete') { trashItemCleanly(item, kind, false); item.expiresAt = null; changed = true; continue; }
-      if (act === 'lock') {
-        item.locked = true;
-        if (kind === 'note' && editorNote && editorNote.id === item.id) { editorNote.locked = true; setNotepadLock(true, false); }
-      } else if (act === 'save') {
-        item.archived = false; item.hidden = false; item.isDraft = false; item.trashedAt = null;
-        if (kind === 'note' && editorNote && editorNote.id === item.id && $('#editorScrim') && !$('#editorScrim').classList.contains('hidden')) {
-          saveEditor(true);
-        }
-      } else if (act === 'draft' && kind === 'note') { item.isDraft = true; item.archived = false; item.hidden = false; }
-      else if (act === 'hide') { item.hidden = true; item.archived = false; item.isDraft = false; }
-      else if (act === 'pin') { if (!item.pinned) item.pinOrder = nextPinOrder(); item.pinned = true; }
-      else if (act === 'article' && kind === 'note') { item.kind = 'article'; item.isDraft = false; }
-      else if (act === 'note' && kind === 'note') { item.kind = 'note'; item.isDraft = false; }
-      else if (act === 'private') {
-        if (isFld) moveFolderPrivacy(item, true);
-        else { item.isPrivate = true; item.pinnedNotif = false; }
-      } else if (act === 'standard') {
-        if (isFld) moveFolderPrivacy(item, false);
-        else item.isPrivate = false;
-      } else if (act === 'folder' && kind === 'note') {
-        var dstFid = (item.expireFolderId && item.expireFolderId !== '__root__') ? item.expireFolderId : null;
-        var dstFld = dstFid ? currentFolder(dstFid) : null;
-        item.folderId = dstFld ? dstFld.id : null;
-        if (dstFld) item.isPrivate = !!dstFld.isPrivate;
-        if (item.isPrivate) item.pinnedNotif = false;
+      if (!item.expiresAt || item.expiresAt > tNow || item.trashedAt) continue;
+      var act = item.expireAction || 'save', oldB = getItemBucket(item, kind), oldN = item.assignedNumber;
+      var actLabels = timerActionLabels(act);
+      var itemTitle = item.title || item.name || (isFld ? 'Folder' : 'Note');
+      if (act === 'delete_perm' || act === 'discard') {
+        trashItemCleanly(item, kind, true);
+      } else if (act === 'delete') {
+        trashItemCleanly(item, kind, false);
       } else {
-        item.archived = true; item.hidden = false; item.isDraft = false;
+        if (act === 'lock') {
+          item.locked = true;
+          if (kind === 'note' && editorNote && editorNote.id === item.id) { editorNote.locked = true; setNotepadLock(true, false); }
+        } else if (act === 'save') {
+          item.archived = false; item.hidden = false; item.isDraft = false; item.trashedAt = null;
+          if (kind === 'note' && editorNote && editorNote.id === item.id && edOpen) {
+            editorNote.archived = false; editorNote.hidden = false; editorNote.isDraft = false; editorNote.trashedAt = null;
+            editorNote.expiresAt = null; editorNote.expireAction = 'save'; editorNote.expireFolderId = null;
+            if (typeof applyEditorFieldsToNote === 'function') {
+              var edT = $('#noteTitle') ? $('#noteTitle').value.trim() : '';
+              var edC = $('#noteContent') ? dehydrateContent($('#noteContent').innerHTML) : '';
+              if (edT || plainText(edC) || (editorNote.assets || []).length || editorNote.featureImage) applyEditorFieldsToNote(false);
+            }
+          }
+        } else if (act === 'draft' && kind === 'note') { item.isDraft = true; item.archived = false; item.hidden = false; }
+        else if (act === 'hide') { item.hidden = true; item.archived = false; item.isDraft = false; }
+        else if (act === 'pin') { if (!item.pinned) item.pinOrder = nextPinOrder(); item.pinned = true; }
+        else if (act === 'article' && kind === 'note') { item.kind = 'article'; item.isDraft = false; }
+        else if (act === 'note' && kind === 'note') { item.kind = 'note'; item.isDraft = false; }
+        else if (act === 'private') {
+          if (isFld) moveFolderPrivacy(item, true);
+          else { item.isPrivate = true; item.pinnedNotif = false; }
+        } else if (act === 'standard') {
+          if (isFld) moveFolderPrivacy(item, false);
+          else item.isPrivate = false;
+        } else if (act === 'folder' && kind === 'note') {
+          var dstFid = (item.expireFolderId && item.expireFolderId !== '__root__') ? item.expireFolderId : null;
+          var dstFld = dstFid ? currentFolder(dstFid) : null;
+          item.folderId = dstFld ? dstFld.id : null;
+          if (dstFld) item.isPrivate = !!dstFld.isPrivate;
+          if (item.isPrivate) item.pinnedNotif = false;
+        } else {
+          item.archived = true; item.hidden = false; item.isDraft = false;
+        }
+        var newB = getItemBucket(item, kind);
+        if (oldB !== newB && typeof oldN === 'number') { shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(item, newB, 1); }
       }
-      var newB = getItemBucket(item, kind);
-      if (oldB !== newB) { shiftBucketAfterRemove(oldB, oldN); insertIntoBucketAt(item, newB, 1); }
-      item.expiresAt = null; item.expireFolderId = null; item.updatedAt = now(); changed = true;
+      item.expiresAt = null; item.expireAction = 'save'; item.expireFolderId = null; item.updatedAt = tNow;
+      if (editorNote && editorNote.id === item.id) {
+        editorNote.expiresAt = null; editorNote.expireAction = 'save'; editorNote.expireFolderId = null;
+        if (typeof updateEditorTimer === 'function') updateEditorTimer();
+      }
+      syncMtTimerRecordToState(item);
+      doneLabelsList.push(actLabels);
+      if (hasNative() && window.NativeNotes.notifyTimerEvent) {
+        window.NativeNotes.notifyTimerEvent('done', itemTitle, actLabels.done, 0, String(item.id || ''), !!item.isPrivate);
+      }
+      changed = true;
     }
     syncAmbienceDom();
-    if (changed) { persist('Timer finished and action applied.'); return; }
-    for (var j = 0; j < list.length; j++) {
-      if (list[j].expiresAt && list[j].expiresAt > now() && !list[j].trashedAt) { render(); break; }
+    if (changed) {
+      var lastDone = doneLabelsList[doneLabelsList.length - 1] || timerActionLabels('save');
+      var toastTxt = lastDone.done + ' · Success';
+      showMtHandleToast(lastDone.short, 'Done · Success', 5200, true);
+      showToast(toastTxt);
+      persist(toastTxt);
+      if (typeof playUiSound === 'function') playUiSound('notify');
+      return;
     }
+    syncMtTimerHud();
   }
 
   function sanitizeHtml(input) {
@@ -1696,14 +1882,20 @@
   function showToast(msg) {
     var el = $('#toast');
     if (!el) return;
+    var sMsg = String(msg == null ? '' : msg).trim();
     clearTimeout(toastTimer);
     clearTimeout(toastHideTimer);
-    el.textContent = String(msg == null ? '' : msg);
+    el.textContent = sMsg;
     el.style.display = 'block';
     el.style.opacity = '';
     el.style.visibility = '';
     void el.offsetWidth;
     el.classList.add('show');
+    if (sMsg && !findClosestActiveTimerItem()) {
+      var pts = sMsg.replace(/\.$/, '').split(/\s*[·—:]\s*/);
+      var lHud = (pts[0] || '').slice(0, 14), rHud = (pts[1] || (pts.length === 1 ? 'Done' : '')).slice(0, 12);
+      if (lHud) showMtHandleToast(lHud, rHud, 2800, false);
+    }
     toastTimer = setTimeout(function () {
       el.classList.remove('show');
       toastHideTimer = setTimeout(function () {
@@ -1820,7 +2012,7 @@
                 assignedNumber: null, category: qn.category || '', tags: qn.tags || '',
                 featureImage: null, featureAuto: false, noAutoCover: true,
                 archived: false, hidden: false, isPrivate: qPriv, trashedAt: null,
-                expiresAt: null, expireAction: 'archive', assets: []
+                expiresAt: null, expireAction: 'save', assets: []
               };
               insertIntoBucketAt(dObj, getItemBucket(dObj, 'note'), nextFreeNumberInBucket(getItemBucket(dObj, 'note')));
               state.notes.unshift(dObj);
@@ -1919,7 +2111,7 @@
               pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
               assignedNumber: null, category: qn.category || '', tags: qn.tags || '', featureImage: null, featureAuto: false, noAutoCover: true,
               archived: false, hidden: false, isPrivate: qPriv, trashedAt: null,
-              expiresAt: null, expireAction: 'archive', assets: []
+              expiresAt: null, expireAction: 'save', assets: []
             };
             insertIntoBucketAt(newNote, getItemBucket(newNote, 'note'), nextFreeNumberInBucket(getItemBucket(newNote, 'note')));
             state.notes.unshift(newNote);
@@ -2048,7 +2240,7 @@
               subSectionId: wo.subSectionId || null, isDraft: false, pinned: false, pinnedNotif: false, notifSticky: true, pinOrder: 999,
               assignedNumber: null, category: wo.category || '', tags: wo.tags || '', featureImage: null,
               archived: false, hidden: false, isPrivate: wPriv, trashedAt: null,
-              expiresAt: null, expireAction: 'archive', assets: []
+              expiresAt: null, expireAction: 'save', assets: []
             };
             insertIntoBucketAt(wNote, getItemBucket(wNote, 'note'), nextFreeNumberInBucket(getItemBucket(wNote, 'note')));
             state.notes.unshift(wNote);
@@ -8104,6 +8296,100 @@
       '<div class="card-bottom"><span>' + esc(formatDateTimeSec(note.updatedAt || note.createdAt)) + '</span><span>Tap to open</span></div></article>';
   }
 
+  function resetSingleSectionToDefaults(secKey) {
+    if (secKey === 'locks') {
+      refreshLockConfig();
+      var hadCreds = !!(lockConfig.appLock || lockConfig.hasPin || lockConfig.hasPassword || hasAnySectionLock());
+      var execSecReset = function () {
+        if (hasNative() && window.NativeNotes.resetSecurityToDefaults) window.NativeNotes.resetSecurityToDefaults();
+        refreshLockConfig();
+        secDraft = null;
+        for (var k in sessionUnlocked) if (sessionUnlocked.hasOwnProperty(k)) delete sessionUnlocked[k];
+        showToast('Security & Locks reset to stock.');
+        if ($('.dialog-card')) openSecuritySettings(false);
+        updateOverview(); render();
+      };
+      if (hadCreds && lockConfig.appLock) promptUnlock('app', 'Verify to Reset Security', 'Verify current credential to reset Security & Locks to stock.', true, execSecReset);
+      else execSecReset();
+      return true;
+    }
+    if (secKey === 'theme') {
+      resetToDefaultAppearance('all', true);
+      state.prefs.lang = 'en'; state.prefs.timeFormat = '12h'; state.prefs.timezone = 'auto';
+      state.prefs.appFullscreen = false; state.prefs.notepadSeeThrough = false; state.prefs.notepadBox = false;
+      state.prefs.defaultMediaWidth = 50; state.prefs.defaultMediaHeight = 0;
+      state.prefs.snapCapturePref = { mode: 'ask', folderPath: '' };
+      state.prefs.watermarks = { items: [], activeId: '', autoApply: false, opacity: 75, sizePct: 22, position: 'br' };
+      state.prefs.mtHudClockMode = 'digital';
+      applyTheme(true); applyStaticTranslations(); syncFullscreenMode(); syncAmbienceDom(); syncMtTimerHud();
+      persist('Theme Studio reset to defaults.');
+      return true;
+    }
+    if (secKey === 'stealth') {
+      pendingStealthDraft = null;
+      if (hasNative()) {
+        if (window.NativeNotes.setCustomAppTitle) window.NativeNotes.setCustomAppTitle('');
+        if (window.NativeNotes.setCustomAppIcon) window.NativeNotes.setCustomAppIcon('');
+        if (window.NativeNotes.setCalcAuthConfig) window.NativeNotes.setCalcAuthConfig('none', '', '', '', false);
+        if (window.NativeNotes.setStealthMode) window.NativeNotes.setStealthMode('default');
+      }
+      applyStaticTranslations();
+      showToast('Icon & Disguise reset to default.');
+      return true;
+    }
+    if (secKey === 'notif') {
+      if (hasNative() && window.NativeNotes.clearNotifTargets) window.NativeNotes.clearNotifTargets();
+      syncNotificationsToNative(true);
+      showToast('Notification Bar reset to default.');
+      return true;
+    }
+    if (secKey === 'backup') {
+      state.prefs.sort = 'recent';
+      state.prefs.snapCapturePref = { mode: 'ask', folderPath: '' };
+      state.prefs.mtHudClockMode = 'digital';
+      persist('Backup & export preferences reset.');
+      return true;
+    }
+    if (secKey === 'help') {
+      state.prefs.fabMode = 'orbital'; state.prefs.trackballThemeColor = true;
+      state.prefs.trackballSize = 58; state.prefs.trackballSensitivity = 2.2; state.prefs.cursorSize = 26;
+      state.prefs.activeTrackballId = ''; state.prefs.activeCursorId = '';
+      applyTheme(true); persist('Help, Tools & Gesture prefs reset.');
+      return true;
+    }
+    return false;
+  }
+
+  function performFullSettingsReset() {
+    refreshLockConfig();
+    var execAll = function () {
+      if (hasNative() && window.NativeNotes.resetSecurityToDefaults) window.NativeNotes.resetSecurityToDefaults();
+      refreshLockConfig();
+      secDraft = null;
+      for (var k in sessionUnlocked) if (sessionUnlocked.hasOwnProperty(k)) delete sessionUnlocked[k];
+      resetSingleSectionToDefaults('theme');
+      resetSingleSectionToDefaults('stealth');
+      resetSingleSectionToDefaults('notif');
+      resetSingleSectionToDefaults('backup');
+      resetSingleSectionToDefaults('help');
+      closeDialog();
+      persist('All settings reset to stock defaults.');
+      updateOverview(); render();
+    };
+    showDialog({
+      icon: '&#8635;', eyebrow: 'FULL SETTINGS RESET', title: 'Reset All Settings to Stock?',
+      body: '<p class="dialog-copy">Resets all 6 Settings sections (<b>Security &amp; Locks</b>, <b>Theme Studio</b>, <b>Icon &amp; Disguise</b>, <b>Notification Bar</b>, <b>Backup &amp; Reset</b> prefs, and <b>FAQ / Guide / Gesture</b> settings) back to factory defaults.<br>Your Notes, Articles, Folders, and Files remain safe.</p>',
+      actions: [
+        { label: 'Cancel', onClick: closeDialog },
+        { label: 'Full Reset', danger: true, onClick: function () {
+          closeDialog();
+          if (lockConfig.appLock) promptUnlock('app', 'Verify to Reset Settings', 'Verify App Lock before full settings reset.', true, execAll);
+          else execAll();
+        } }
+      ]
+    });
+  }
+
   function renderMore() {
     var area = $('#contentArea');
     var quickOn = hasNative() && window.NativeNotes.isQuickNotificationEnabled ? window.NativeNotes.isQuickNotificationEnabled() : false;
@@ -8111,26 +8397,29 @@
     var langLabel = (state.prefs.lang || 'en').toUpperCase();
     var opLabel = (state.prefs.themeOpacity || 82) + '%';
     var stState = (hasNative() && window.NativeNotes.getStealthState) ? JSON.parse(window.NativeNotes.getStealthState() || '{}') : { mode: 'default' };
-    var sndOn = state.prefs && state.prefs.sounds && state.prefs.sounds.enabled;
     var themeCount = (state.themes || []).length;
+    var nightBadge = ((state.prefs.nightPrefs && state.prefs.nightPrefs.enabled) || state.prefs.theme === 'NIGHT') ? ' · Night' : '';
     var cards = [
       ['locks', '&#128274;', t('secLocks'), t('secDesc'), lockText],
-      ['theme', '&#9681;', 'Theme Studio', 'Palette, Night, Transparency, Blur, Sounds & Language', (state.prefs.theme || 'DARK') + ' · ' + opLabel + (themeCount ? (' · ' + themeCount) : '')],
+      ['theme', '&#9681;', 'Theme Studio', 'UI Sounds, Themes, Night, Transparency & Language', (state.prefs.theme || 'DARK') + nightBadge + ' · ' + opLabel + (themeCount ? (' · ' + themeCount) : '')],
       ['stealth', '&#9737;', 'Icon & Disguise', 'KitKat Calculator, Import Storage Icon & Title', (stState.mode || 'default').toUpperCase()],
-      ['ambience', '&#9835;', 'Sounds & Ambience', 'Element SFX, Image, GIF, Video & Song', sndOn ? 'SFX ON · ' + ((state.prefs.ambience && state.prefs.ambience.enabled) ? 'BG ON' : 'BG Off') : 'SFX Off'],
-      ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Reminders', quickOn ? 'Active · Targets' : 'Widget · Targets'],
-      ['backup', '&#8681;', t('backupExp'), 'Settings, ZIP/7z, .txt & Restore', 'On device'],
-      ['faq', '?', 'How to Use · FAQ', 'Interactive Guide, Shortcuts & Widget', 'Guide'],
-      ['about', '#', t('aboutSup'), 'Unique Select · License & Repo (' + langLabel + ')', 'Notes 3.0.31']
+      ['notif', '&#128276;', t('notifBar'), '7-Step Capture, Notification Tile Targets & Timers', quickOn ? 'Active · Targets' : 'Widget · Targets'],
+      ['backup', '&#8681;', 'Backup & Reset', 'Settings, ZIP/7z, .txt, Restore & Reset', 'On device'],
+      ['help', '?', 'FAQ, Guide & About', 'How to Use · UI Maps · License (' + langLabel + ')', 'Notes ' + APP_VERSION]
     ];
-    area.innerHTML = '<div class="content-heading"><div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div><span class="result-total">Notes 3.0.31</span></div>';
-    var grid = document.createElement('div'); grid.className = 'more-grid more-grid-4';
+    area.innerHTML = '<div class="content-heading settings-heading">' +
+      '<div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div>' +
+      '<button type="button" class="settings-full-reset-btn" id="btnSettingsFullReset" title="Reset All Settings to Stock">&#8635; Full Reset</button>' +
+      '<span class="result-total">Notes ' + esc(APP_VERSION) + '</span>' +
+    '</div>';
+    var grid = document.createElement('div'); grid.className = 'more-grid';
     var html = '';
     for (var c = 0; c < cards.length; c++) {
       var row = cards[c];
       html += '<button class="more-card" data-more="' + row[0] + '"><div><div class="more-icon">' + row[1] + '</div><h3>' + esc(row[2]) + '</h3><p>' + esc(row[3]) + '</p></div><span class="value">' + esc(row[4]) + '</span></button>';
     }
     grid.innerHTML = html; area.appendChild(grid);
+    if ($('#btnSettingsFullReset')) $('#btnSettingsFullReset').onclick = performFullSettingsReset;
 
     // Keep All Notes, Reorder, Quick Search, Subsections & Section Taxonomy accessible even while in Settings
     var mPriv = isPrivateActive(), notesAllRaw = computeScopedItems('notes');
@@ -12219,6 +12508,7 @@
       wide: true, body: body,
       actions: [
         { label: 'Back', isBack: true, onClick: function () { secDraft = null; closeDialog(); } },
+        { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('locks'); } },
         { label: 'Save Locks', primary: true, onClick: function () {
           snapshotDraft();
           var anySec = false; for (var k in secDraft.sectionLocks) if (secDraft.sectionLocks[k]) anySec = true;
@@ -12539,10 +12829,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '3.0.31',
+      appVersion: '3.0.32',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v3.0.31 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel, Native TextureView/MediaCodec Mini Theatre Player with real device hardware/software decoders, true 0/90/180/270 video rotation, balanced translucent blue-ice frost zero-scroll interior dock, edge-hugging aspect fit without black corners, Pin & Floating, Image Watermarks & Cropper, Interactive Widgets, Live Backgrounds, Interactive Themes, 10-Button Ordered Archive Explorer & Gallery Slide Panel, movable floating trackball, desktop cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.32 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer), unified Home dock inside slide panel across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel & Left/Right Timer/Clock HUD, Native TextureView/MediaCodec Mini Theatre Player with real device hardware/software decoders, true 0/90/180/270 video rotation, balanced translucent blue-ice frost zero-scroll interior dock, edge-hugging aspect fit without black corners, Pin & Floating, Image Watermarks & Cropper, Interactive Widgets, Live Backgrounds, Global Night Mode Overlay Across All Themes, Interactive Themes, 10-Button Ordered Archive Explorer & Gallery Slide Panel, movable floating trackball, desktop cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, Biometric default security, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, behaviors, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -12597,7 +12887,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 3.0.31 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.32 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -12638,8 +12928,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '3.0.31';
-    vis._documentation.guide = 'Unique Select Notes v3.0.31 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.32';
+    vis._documentation.guide = 'Unique Select Notes v3.0.32 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -12785,7 +13075,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, behaviors: Array.isArray(obj.behaviors || obj.interactive) ? (obj.behaviors || obj.interactive) : [], cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '3.0.31', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.32', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -12900,7 +13190,15 @@
     ['scroll_jump', 'Scrollbar Top/Bottom Jump Icon'],
     ['trackball_tap', 'Trackball Cursor Click'], ['trackball_longpress', 'Trackball Long-Press Curved Menu'],
     ['radial_item', 'Curved Radial (+ Plugins / + Settings)'],
-    ['plugin_open', 'Launch HTML5 Plugin / Game'], ['plugin_fullscreen', 'Plugin Viewer Fullscreen Icon']
+    ['plugin_open', 'Launch HTML5 Plugin / Game'], ['plugin_fullscreen', 'Plugin Viewer Fullscreen Icon'],
+    ['mt_hud_clock', 'Mini Theatre HUD Clock / Digital-Analog Toggle'],
+    ['mt_bar_props', 'Mini Theatre Properties Icon'], ['mt_bar_float', 'Mini Theatre Float Icon'],
+    ['mt_bar_lock', 'Mini Theatre Lock Icon'], ['mt_bar_capture', 'Mini Theatre Capture Icon'],
+    ['mt_bar_true_fs', 'Mini Theatre True Fullscreen Icon'],
+    ['ed_undo', 'Notepad Undo Button'], ['ed_redo', 'Notepad Redo Button'],
+    ['ed_find_go', 'Notepad Search Send Kite Button'], ['ed_find_rep', 'Notepad Search & Replace Bar'],
+    ['clip_np_btn', 'Clipboard Notepad Toolbar Action'],
+    ['settings_reset', 'Settings / Studio Reset Button'], ['night_toggle', 'Night Mode Overlay Toggle']
   ];
 
   function buildStudioFilterMeta(list, secKey, subFilterVal, catQuery, tagQuery) {
@@ -12984,10 +13282,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '3.0.31',
+      appVersion: '3.0.32',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.31. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.32. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -13307,8 +13605,10 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.31', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.32', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
+        { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('sounds', false); persist('UI Sounds reset to defaults.'); openThemeSoundsDialog(); } },
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
           snd.preset = $('#sndPresetSel').value;
@@ -13436,9 +13736,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.31-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.32-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.31-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.32-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -13592,8 +13892,12 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.31', title: 'Combined Theme & Audio Studio', wide: true, body: body,
-      actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.32', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      actions: [
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
+        { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('all', true); persist('Combined Theme & Audio reset to defaults.'); openCombinedStudioDialog(); } },
+        { label: 'Done', primary: true, onClick: closeDialog }
+      ]
     });
     wireStudioTabs();
     function bindCmbCards() {
@@ -13685,9 +13989,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.31-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.32-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.31-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.32-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -13729,7 +14033,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '3.0.31', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.32', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -13927,8 +14231,12 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.31', title: 'Theme Library & Studio', wide: true, body: body,
-      actions: [{ label: 'Done', primary: true, onClick: closeDialog }]
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.32', title: 'Theme Library & Studio', wide: true, body: body,
+      actions: [
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
+        { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('visual', true); persist('Visual theme reset to defaults.'); openThemeStudioDialog(); } },
+        { label: 'Done', primary: true, onClick: closeDialog }
+      ]
     });
     wireStudioTabs();
     function bindThemeCards() {
@@ -14031,9 +14339,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.31-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.32-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.31-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.32-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -14079,7 +14387,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '3.0.31', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.32', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -14093,25 +14401,48 @@
 
   function openPaletteNightDialog() {
     var curHex = state.prefs.themeHex || DEFAULT_HEX;
-    var np = state.prefs.nightPrefs || { warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' };
+    var np = state.prefs.nightPrefs || { enabled: false, warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' };
+    var curMode = state.prefs.theme || 'DARK';
+    var nightOn = !!(np.enabled || curMode === 'NIGHT');
     var body =
       '<div class="compact-form">' +
       '<div class="stealth-block">' +
         '<label class="dialog-label" style="margin-top:0">Workspace Theme</label>' +
-        '<select class="dialog-select" id="themeModeSel"><option value="DARK">Dark Slate</option><option value="NIGHT">Night Mode (Customizable)</option><option value="FROST">Ice Blue Frost</option><option value="GLASS">Liquid Glass (Refractive)</option><option value="BW">Black &amp; White</option><option value="LIGHT">Light Mode</option></select>' +
+        '<select class="dialog-select" id="themeModeSel"><option value="DARK">Dark Slate</option><option value="NIGHT">Night Mode</option><option value="FROST">Ice Blue Frost</option><option value="GLASS">Liquid Glass (Refractive)</option><option value="BW">Black &amp; White</option><option value="LIGHT">Light Mode</option></select>' +
         '<label class="dialog-label">Accent HEX</label>' +
         '<div class="hex-row" style="margin:0"><div class="hex-swatch" id="hexSwatch" style="width:28px;height:28px;margin-right:5px;background:' + esc(curHex) + '"></div><input class="dialog-input" id="hexInput" maxlength="7" value="' + esc(curHex) + '" placeholder="#38BDF8"><button class="hex-btn" id="hexResetBtn" type="button" style="height:30px;padding:0 7px;margin-left:4px">Default</button></div>' +
       '</div>' +
       '<div class="stealth-block" id="nightPrefsBlock" style="margin-bottom:0">' +
-        '<div class="split-org-head"><span>NIGHT MODE CUSTOMIZER</span><span class="night-theme-badge">NIGHT</span></div>' +
+        '<div class="split-org-head"><span>NIGHT MODE</span><span class="night-theme-badge">NIGHT</span></div>' +
+        '<label class="toggle-row" style="margin:0 0 6px;padding:6px 8px"><span>Enable Night Mode (All Themes)</span><input type="checkbox" id="nightOverlayChk"' + (nightOn ? ' checked' : '') + '></label>' +
         '<div class="row-2"><div><label class="dialog-label">Night Surface</label><select class="dialog-select" id="nightBgToneSel"><option value="midnight">Midnight OLED</option><option value="amoled">Pure AMOLED</option><option value="warm">Warm Paper Night</option></select></div>' +
         '<div><label class="dialog-label">Night Accent</label><div class="hex-row" style="margin:0"><div class="hex-swatch" id="nightHexSwatch" style="width:26px;height:26px;margin-right:5px;background:' + esc(np.accentHex || '#F59E0B') + '"></div><input class="dialog-input" id="nightHexInp" maxlength="7" value="' + esc(np.accentHex || '#F59E0B') + '" style="flex:1;margin:0"><button class="hex-btn" id="nightHexRstBtn" type="button" style="height:30px;padding:0 7px;margin-left:4px">Amber</button></div></div></div>' +
         '<div class="row-2" style="margin-bottom:0">' +
           '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Warmth</span><b id="nightWarmVal">' + (np.warmth || 18) + '%</b></div><input id="nightWarmRng" type="range" min="0" max="60" step="2" value="' + (np.warmth || 18) + '"></div>' +
           '<div class="range-row" style="margin:0;padding:4px 7px"><div class="range-row-head"><span>Screen Dim</span><b id="nightDimVal">' + (np.dim || 10) + '%</b></div><input id="nightDimRng" type="range" min="0" max="50" step="2" value="' + (np.dim || 10) + '"></div>' +
         '</div>' +
-        '<button type="button" class="tax-act-btn" id="thResetDefBtn" style="margin:8px 0 0;width:100%">Reset Default Theme</button>' +
       '</div></div>';
+
+    function pushPaletteNightLive(autoEnableNight) {
+      var hex = validHex($('#hexInput') ? $('#hexInput').value : '');
+      if (hex) state.prefs.themeHex = hex;
+      if ($('#themeModeSel')) state.prefs.theme = $('#themeModeSel').value || 'DARK';
+      state.prefs.activeThemeId = ''; state.prefs.activeCombinedId = '';
+      var isChk = $('#nightOverlayChk') ? !!$('#nightOverlayChk').checked : false;
+      if (autoEnableNight) {
+        isChk = true;
+        if ($('#nightOverlayChk')) $('#nightOverlayChk').checked = true;
+      }
+      state.prefs.nightPrefs = {
+        enabled: isChk || (state.prefs.theme === 'NIGHT'),
+        bgTone: ($('#nightBgToneSel') && $('#nightBgToneSel').value) || 'midnight',
+        warmth: parseInt($('#nightWarmRng') ? $('#nightWarmRng').value : '18', 10) || 0,
+        dim: parseInt($('#nightDimRng') ? $('#nightDimRng').value : '10', 10) || 0,
+        accentHex: validHex($('#nightHexInp') ? $('#nightHexInp').value : '') || '#F59E0B'
+      };
+      applyTheme(true);
+      writeWorkspace();
+    }
 
     showDialog({
       dialogId: 'palette-night',
@@ -14119,30 +14450,34 @@
       icon: '&#9681;', eyebrow: 'THEME STUDIO · PALETTE', title: 'Palette & Night Mode', wide: true, body: body,
       actions: [
         { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
+        { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('visual', false); persist('Palette & Night Mode reset.'); openPaletteNightDialog(); } },
         { label: 'Apply', primary: true, onClick: function () {
           var hex = validHex($('#hexInput').value); if (!hex) { showToast('Enter valid HEX like #38BDF8'); return; }
-          state.prefs.activeThemeId = ''; state.prefs.activeCombinedId = '';
-          state.prefs.theme = $('#themeModeSel').value;
-          state.prefs.themeHex = hex;
-          state.prefs.nightPrefs = {
-            bgTone: ($('#nightBgToneSel') && $('#nightBgToneSel').value) || 'midnight',
-            warmth: parseInt($('#nightWarmRng') ? $('#nightWarmRng').value : '18', 10) || 0,
-            dim: parseInt($('#nightDimRng') ? $('#nightDimRng').value : '10', 10) || 0,
-            accentHex: validHex($('#nightHexInp') ? $('#nightHexInp').value : '') || '#F59E0B'
-          };
-          applyTheme(true); closeDialog(); persist('Palette updated.'); openThemeSettings();
+          pushPaletteNightLive(false);
+          closeDialog(); persist('Palette & Night Mode updated.'); openThemeSettings();
         } }
       ]
     });
-    if ($('#themeModeSel')) $('#themeModeSel').value = state.prefs.theme || 'DARK';
-    if ($('#nightBgToneSel')) $('#nightBgToneSel').value = np.bgTone || 'midnight';
-    if ($('#nightWarmRng')) $('#nightWarmRng').oninput = function () { if ($('#nightWarmVal')) $('#nightWarmVal').textContent = this.value + '%'; };
-    if ($('#nightDimRng')) $('#nightDimRng').oninput = function () { if ($('#nightDimVal')) $('#nightDimVal').textContent = this.value + '%'; };
-    if ($('#nightHexInp')) $('#nightHexInp').oninput = function () { var h = validHex(this.value); if (h && $('#nightHexSwatch')) $('#nightHexSwatch').style.backgroundColor = h; };
-    if ($('#nightHexRstBtn')) $('#nightHexRstBtn').onclick = function () { if ($('#nightHexInp')) $('#nightHexInp').value = '#F59E0B'; if ($('#nightHexSwatch')) $('#nightHexSwatch').style.backgroundColor = '#F59E0B'; };
-    if ($('#hexInput')) $('#hexInput').oninput = function () { var h = validHex(this.value); if (h && $('#hexSwatch')) $('#hexSwatch').style.backgroundColor = h; };
-    if ($('#hexResetBtn')) $('#hexResetBtn').onclick = function () { $('#hexInput').value = DEFAULT_HEX; $('#hexSwatch').style.backgroundColor = DEFAULT_HEX; };
-    if ($('#thResetDefBtn')) $('#thResetDefBtn').onclick = function () { resetToDefaultAppearance('all'); closeDialog(); persist('Reset to default theme.'); openThemeSettings(); };
+    if ($('#themeModeSel')) {
+      $('#themeModeSel').value = state.prefs.theme || 'DARK';
+      $('#themeModeSel').onchange = function () { pushPaletteNightLive(false); };
+    }
+    if ($('#nightOverlayChk')) $('#nightOverlayChk').onchange = function () {
+      if (!this.checked && $('#themeModeSel') && $('#themeModeSel').value === 'NIGHT') {
+        $('#themeModeSel').value = 'DARK';
+      }
+      pushPaletteNightLive(false);
+    };
+    if ($('#nightBgToneSel')) {
+      $('#nightBgToneSel').value = np.bgTone || 'midnight';
+      $('#nightBgToneSel').onchange = function () { pushPaletteNightLive(true); };
+    }
+    if ($('#nightWarmRng')) $('#nightWarmRng').oninput = function () { if ($('#nightWarmVal')) $('#nightWarmVal').textContent = this.value + '%'; pushPaletteNightLive(true); };
+    if ($('#nightDimRng')) $('#nightDimRng').oninput = function () { if ($('#nightDimVal')) $('#nightDimVal').textContent = this.value + '%'; pushPaletteNightLive(true); };
+    if ($('#nightHexInp')) $('#nightHexInp').oninput = function () { var h = validHex(this.value); if (h) { if ($('#nightHexSwatch')) $('#nightHexSwatch').style.backgroundColor = h; pushPaletteNightLive(true); } };
+    if ($('#nightHexRstBtn')) $('#nightHexRstBtn').onclick = function () { if ($('#nightHexInp')) $('#nightHexInp').value = '#F59E0B'; if ($('#nightHexSwatch')) $('#nightHexSwatch').style.backgroundColor = '#F59E0B'; pushPaletteNightLive(false); };
+    if ($('#hexInput')) $('#hexInput').oninput = function () { var h = validHex(this.value); if (h) { if ($('#hexSwatch')) $('#hexSwatch').style.backgroundColor = h; pushPaletteNightLive(false); } };
+    if ($('#hexResetBtn')) $('#hexResetBtn').onclick = function () { $('#hexInput').value = DEFAULT_HEX; $('#hexSwatch').style.backgroundColor = DEFAULT_HEX; pushPaletteNightLive(false); };
   }
 
   function openBgTransparencyDialog() {
@@ -14173,6 +14508,12 @@
       icon: '&#9681;', eyebrow: 'APPEARANCE · TRANSPARENCY', title: 'Background & Transparency', wide: true, body: body,
       actions: [
         { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
+        { label: 'Reset', danger: true, onClick: function () {
+          state.prefs.themeOpacity = 82; state.prefs.themeBlur = false;
+          state.prefs.notepadSeeThrough = false; state.prefs.notepadBox = false;
+          if (state.prefs.ambience) { state.prefs.ambience.enabled = false; state.prefs.ambience.image = null; state.prefs.ambience.gif = null; state.prefs.ambience.video = null; state.prefs.ambience.livePreset = 'none'; }
+          applyTheme(true); syncAmbienceDom(); persist('Background & transparency reset.'); openBgTransparencyDialog();
+        } },
         { label: 'Apply', primary: true, onClick: function () {
           state.prefs.themeOpacity = parseInt($('#themeOpRange').value, 10) || 82;
           state.prefs.themeBlur = !!blurOn;
@@ -14216,6 +14557,10 @@
       icon: '&#127760;', eyebrow: 'REGION & TIME', title: 'Language & Time', wide: true, body: body,
       actions: [
         { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
+        { label: 'Reset', danger: true, onClick: function () {
+          state.prefs.lang = 'en'; state.prefs.timeFormat = '12h'; state.prefs.timezone = 'auto';
+          applyTheme(true); applyStaticTranslations(); persist('Language & time reset.'); openLangTimeDialog();
+        } },
         { label: 'Apply', primary: true, onClick: function () {
           state.prefs.lang = $('#langSel').value;
           state.prefs.timeFormat = $('#timeFmtSel').value;
@@ -14247,6 +14592,12 @@
       icon: '&#9881;', eyebrow: 'LAYOUT & MEDIA', title: 'Display, Scroll & Media', wide: true, body: body,
       actions: [
         { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
+        { label: 'Reset', danger: true, onClick: function () {
+          state.prefs.appFullscreen = false; state.prefs.scrollWidth = 5; state.prefs.scrollOpacity = 55;
+          state.prefs.defaultMediaWidth = 50; state.prefs.defaultMediaHeight = 0;
+          state.prefs.snapCapturePref = { mode: 'ask', folderPath: '' };
+          applyTheme(true); syncFullscreenMode(); persist('Display & media reset.'); openDisplayMediaDialog();
+        } },
         { label: 'Apply', primary: true, onClick: function () {
           state.prefs.appFullscreen = !!($('#appFsChk') && $('#appFsChk').checked);
           state.prefs.scrollWidth = parseInt($('#scrWRange').value, 10) || 5;
@@ -14270,32 +14621,32 @@
     var opPct = (typeof state.prefs.themeOpacity === 'number') ? state.prefs.themeOpacity : 82;
     var blurLbl = (state.prefs && state.prefs.themeBlur) ? 'Blur' : 'No Blur';
     var langLabel = (state.prefs.lang || 'en').toUpperCase();
+    var nightOn = !!((state.prefs.nightPrefs && state.prefs.nightPrefs.enabled) || state.prefs.theme === 'NIGHT');
     var body =
       '<div class="action-hub-grid" style="margin-bottom:0">' +
-        '<button class="action-hub-btn" id="openThemeSoundsBtn">' + SVG_BELL + '<span>UI Sounds</span></button>' +
-        '<button class="action-hub-btn" id="openThemeStudioBtn">' + SVG_COVER + '<span>Themes</span></button>' +
-        '<button class="action-hub-btn" id="openCombinedStudioBtn">' + SVG_CAT + '<span>Combined</span></button>' +
+        '<button class="action-hub-btn" id="openThemeSoundsBtn">' + SVG_BELL + '<span>Themes &amp; UI Sounds</span></button>' +
         '<button class="action-hub-btn" id="openWatermarksStudioBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-7 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zm6 13H6v-1.2c0-2 4-3.1 6-3.1s6 1.1 6 3.1V19z"/></svg><span>Watermarks</span></button>' +
-        '<button class="action-hub-btn" id="openPaletteNightBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/></svg><span>Palette &amp; Night (' + esc(state.prefs.theme || 'DARK') + ')</span></button>' +
+        '<button class="action-hub-btn" id="openPaletteNightBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/></svg><span>Palette &amp; Night (' + esc(state.prefs.theme || 'DARK') + (nightOn ? ' · Night' : '') + ')</span></button>' +
         '<button class="action-hub-btn" id="openBgTransBtn">' + SVG_COVER + '<span>Background &amp; Transparency (' + opPct + '% · ' + blurLbl + ')</span></button>' +
-        '<button class="action-hub-btn" id="openLangTimeBtn">' + SVG_GLOBE + '<span>Language &amp; Time (' + esc(langLabel) + ')</span></button>' +
         '<button class="action-hub-btn" id="openDisplayMediaBtn">' + SVG_FILE + '<span>Display, Scroll &amp; Media</span></button>' +
+        '<button class="action-hub-btn" id="openLangTimeBtn">' + SVG_GLOBE + '<span>Language &amp; Time (' + esc(langLabel) + ')</span></button>' +
       '</div>';
 
     showDialog({
       dialogId: 'theme-settings',
       reopen: openThemeSettings,
       icon: '&#9681;', eyebrow: 'APPEARANCE, THEME STUDIO & SOUNDS', title: 'Theme Studio', wide: true, body: body,
-      actions: [{ label: 'Close', onClick: closeDialog }]
+      actions: [
+        { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('theme'); openThemeSettings(); } },
+        { label: 'Close', onClick: closeDialog }
+      ]
     });
     if ($('#openThemeSoundsBtn')) $('#openThemeSoundsBtn').onclick = openThemeSoundsDialog;
-    if ($('#openThemeStudioBtn')) $('#openThemeStudioBtn').onclick = openThemeStudioDialog;
-    if ($('#openCombinedStudioBtn')) $('#openCombinedStudioBtn').onclick = openCombinedStudioDialog;
     if ($('#openWatermarksStudioBtn')) $('#openWatermarksStudioBtn').onclick = openWatermarksDialog;
     if ($('#openPaletteNightBtn')) $('#openPaletteNightBtn').onclick = openPaletteNightDialog;
     if ($('#openBgTransBtn')) $('#openBgTransBtn').onclick = openBgTransparencyDialog;
-    if ($('#openLangTimeBtn')) $('#openLangTimeBtn').onclick = openLangTimeDialog;
     if ($('#openDisplayMediaBtn')) $('#openDisplayMediaBtn').onclick = openDisplayMediaDialog;
+    if ($('#openLangTimeBtn')) $('#openLangTimeBtn').onclick = openLangTimeDialog;
   }
 
   // ---- Stealth Mode: KitKat Calculator Disguise, Staged Confirmation Apply, Storage Icon + Safe Reset ----
@@ -14403,6 +14754,7 @@
       icon: '&#9737;', eyebrow: 'ONE-GLANCE STEALTH & DISGUISE', title: 'Icon & Disguise', wide: true, body: body,
       actions: [
         { label: 'Cancel', onClick: function () { pendingStealthDraft = null; closeDialog(); } },
+        { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('stealth'); openStealthSettings(); } },
         { label: 'Apply & Save', primary: true, onClick: function () {
           snapshotStealthUi();
           if (d.mode === 'calculator' && d.authMode === 'none') {
@@ -14633,6 +14985,7 @@
             '<p class="dialog-copy">Steps: Title -> Content -> Type -> Subsection -> Folder -> Category -> Tags. Type &amp; send "reset" on Reset to clear; Done saves immediately at any step (Drafts sync automatically even when app is closed).</p>',
       actions: [
         { label: 'Back', isBack: true, onClick: closeDialog },
+        { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('notif'); openNotificationSettings(); } },
         { label: 'Apply', primary: true, onClick: function () {
           var on = $('#notifQuickChk').checked;
           if (on && hasNative() && window.NativeNotes.requestNotificationPermission) window.NativeNotes.requestNotificationPermission();
@@ -14657,13 +15010,39 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined & UI Sounds Studios + Live Background (v3.0.31)', 'Switch cleanly between UI Sounds Studio, Theme Studio, and Combined Studio with 101+ distinct UI sounds & real imported audio playback, live animated backgrounds, interactive click effects, schedules, and clean full reset on theme deletion.'],
-      ['8. Native Mini Theatre, Image Watermarks, Cropper & Auth Combinations (v3.0.31)', 'Play any video or audio via the in-app TextureView/MediaCodec Mini Theatre Player with real device MediaCodec decoders, true 0/90/180/270 video rotation, edge-hugging aspect fit, and zero-scroll translucent blue-ice interior panels, apply manual/auto image watermarks & crop/rotate images in Notepad & Gallery, and lock Notes, Articles, Folders, and sections with Biometric/PIN/Password combinations.']
+      ['7. Visual Theme, Combined & UI Sounds Studios + Live Background (v3.0.32)', 'Open Theme Studio -> Themes & UI Sounds (opens directly on UI Sounds sub-option with Reset buttons across all studios), Watermarks, Palette & Night (live Night Mode toggle on top of any workspace theme), Background & Transparency (Blur / No Blur), Display & Media, and Language & Time (last).'],
+      ['8. Native Mini Theatre, Timers & Handle HUD (v3.0.32)', 'Timers default to Save Note, reset cleanly after completion, fire Notification Tile alerts on Start and Completion, and display running digital stopwatch with seconds (long-press for Analog clock), target date/time, and completion status cleanly inside the Mini Theatre handle without overlapping icons.'],
+      ['9. Trackball Gestures, Watermarks, Settings Reset & Archive Gallery (v3.0.32)', 'Full Settings Reset in Settings & Tools plus per-interface Reset buttons beside Back/Cancel across all 6 Settings cards, edge-aligned Notepad formatting toolbar with full Redo visibility, theme-tinted Search Send Kite, and MediaCodec Mini Theatre player with rotation and zero-scroll panels.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.31', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.32', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
+  }
+
+  function openHelpAboutDialog() {
+    var langLabel = (state.prefs.lang || 'en').toUpperCase();
+    var body =
+      '<div class="action-hub-grid" style="margin-bottom:0">' +
+        '<button class="action-hub-btn" id="helpOpenFaqBtn">' + SVG_ART + '<span>How to Use · FAQ</span></button>' +
+        '<button class="action-hub-btn" id="helpOpenAboutBtn">' + SVG_EDIT_SM + '<span>About &amp; Support</span></button>' +
+        '<button class="action-hub-btn" id="helpOpenLicBtn">' + SVG_FILE + '<span>License</span></button>' +
+        '<button class="action-hub-btn" id="helpOpenAmbBtn">' + SVG_BELL + '<span>Live Ambience &amp; Trackball</span></button>' +
+      '</div>';
+    showDialog({
+      dialogId: 'help-about',
+      reopen: openHelpAboutDialog,
+      icon: '?', eyebrow: 'FAQ, GUIDE & ABOUT · v' + APP_VERSION, title: 'FAQ, Guide & About (' + langLabel + ')', wide: true, body: body,
+      actions: [
+        { label: 'Back', isBack: true, onClick: closeDialog },
+        { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('help'); openHelpAboutDialog(); } },
+        { label: 'Close', primary: true, onClick: closeDialog }
+      ]
+    });
+    if ($('#helpOpenFaqBtn')) $('#helpOpenFaqBtn').onclick = openFaqDialog;
+    if ($('#helpOpenAboutBtn')) $('#helpOpenAboutBtn').onclick = openAboutSupport;
+    if ($('#helpOpenLicBtn')) $('#helpOpenLicBtn').onclick = openLicenseDialog;
+    if ($('#helpOpenAmbBtn')) $('#helpOpenAmbBtn').onclick = function () { openAmbienceDialog(); };
   }
 
   function openLicenseDialog() {
@@ -14679,7 +15058,7 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.31</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.32</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
       '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
@@ -15200,6 +15579,10 @@
       dialogId: 'watermarks-studio', icon: '&#9635;', eyebrow: 'THEMES · IMAGE WATERMARKS', title: 'Watermarks Studio', wide: true, body: body,
       actions: [
         { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
+        { label: 'Reset', danger: true, onClick: function () {
+          state.prefs.watermarks = { items: [], activeId: '', autoApply: false, opacity: 75, sizePct: 22, position: 'br' };
+          persist('Watermarks reset to default.'); openWatermarksDialog();
+        } },
         { label: 'Save', primary: true, onClick: function () {
           st.autoApply = !!($('#wmAutoChk') && $('#wmAutoChk').checked);
           st.opacity = curOp;
@@ -18567,12 +18950,42 @@
     if (capBtn) capBtn.onclick = captureActiveMtStage;
     if (propsBtn) propsBtn.onclick = openMtPropertiesDialog;
     if (trueFsBtn) trueFsBtn.onclick = toggleMtTrueFullscreen;
+    var mtRightSlot = $('#mtHandleRightSlot');
+    var mtHudSuppressClick = false;
+    if (mtRightSlot) {
+      var mtHoldTimer = null;
+      var cancelMtHold = function () { clearTimeout(mtHoldTimer); mtHoldTimer = null; };
+      var startMtHold = function () {
+        if (!findClosestActiveTimerItem()) return;
+        cancelMtHold();
+        mtHoldTimer = setTimeout(function () {
+          mtHoldTimer = null;
+          mtHudSuppressClick = true;
+          state.prefs.mtHudClockMode = (state.prefs.mtHudClockMode === 'analog') ? 'digital' : 'analog';
+          syncMtTimerHud();
+          writeWorkspace();
+          if (typeof playUiSound === 'function') playUiSound('mt_hud_clock');
+          showToast(state.prefs.mtHudClockMode === 'analog' ? 'Analog clock active.' : 'Digital clock active.');
+          setTimeout(function () { mtHudSuppressClick = false; }, 380);
+        }, 420);
+      };
+      mtRightSlot.addEventListener('touchstart', startMtHold, { passive: true });
+      mtRightSlot.addEventListener('mousedown', startMtHold);
+      mtRightSlot.addEventListener('touchend', cancelMtHold);
+      mtRightSlot.addEventListener('touchcancel', cancelMtHold);
+      mtRightSlot.addEventListener('mouseup', cancelMtHold);
+      mtRightSlot.addEventListener('mouseleave', cancelMtHold);
+      mtRightSlot.addEventListener('click', function (ev) {
+        if (mtHudSuppressClick) { ev.preventDefault(); ev.stopPropagation(); }
+      });
+    }
     if (drw && hBtn) {
       wireDrawerGestures(drw, $('#miniTheatreStage'), hBtn,
         function () { toggleMiniTheatreFromHandle(true); },
         function () { },
         'down', true);
       hBtn.onclick = function (e) {
+        if (mtHudSuppressClick) { e.preventDefault(); return; }
         e.preventDefault();
         if (drw._usnSwiped) { drw._usnSwiped = false; return; }
         toggleMiniTheatreFromHandle();
@@ -18751,7 +19164,7 @@
       isDraft: false, locked: false, mtLock: { enabled: false, mode: 'none', requireBoth: false }, pinned: (view === 'pinned'), pinnedNotif: false, notifSticky: true, pinOrder: (view === 'pinned' ? nextPinOrder() : 999),
       assignedNumber: null, category: initCat, tags: initTag, featureImage: null, featureAuto: false, noAutoCover: true,
       archived: false, hidden: false, isPrivate: privDefault, trashedAt: null,
-      expiresAt: null, expireAction: 'archive', expireFolderId: null, ambience: null, assets: []
+      expiresAt: null, expireAction: 'save', expireFolderId: null, ambience: null, assets: []
     };
     editorNote.assets = editorNote.assets || [];
 
@@ -19088,14 +19501,38 @@
           var parsed = new Date($('#timerExactDt').value).getTime(); if (!isFinite(parsed) || parsed <= now()) { showToast('Choose a future time.'); return; }
           ts = parsed;
         }
-        item.expiresAt = ts; item.expireAction = $('#timerAction').value;
+        item.expiresAt = ts; item.expireAction = $('#timerAction').value || 'save';
         item.expireFolderId = ($('#timerFolderSel') && item.expireAction === 'folder') ? $('#timerFolderSel').value : null;
+        if (!ts) { item.expireAction = 'save'; item.expireFolderId = null; }
+        syncMtTimerRecordToState(item);
         closeDialog();
-        if (editorNote && editorNote.id === item.id) { updateEditorTimer(); showToast(ts ? 'Timer armed (Save note or keep open).' : 'Timer cleared.'); }
-        else { item.updatedAt = now(); persist(ts ? 'Timer set.' : 'Timer cleared.'); }
+        var itemTitle = item.title || item.name || (isFld ? 'Folder' : 'Note');
+        var actLbls = timerActionLabels(item.expireAction);
+        if (ts) {
+          mtHudToastLockUntil = 0;
+          clearTimeout(mtHudToastTimer);
+          if (hasNative() && window.NativeNotes.notifyTimerEvent) {
+            window.NativeNotes.notifyTimerEvent('start', itemTitle, actLbls.full, ts, String(item.id || ''), !!item.isPrivate);
+          }
+        } else {
+          showMtHandleToast('Timer', 'Cleared', 2600, true);
+          if (hasNative() && window.NativeNotes.notifyTimerEvent) {
+            window.NativeNotes.notifyTimerEvent('clear', itemTitle, '', 0, String(item.id || ''), !!item.isPrivate);
+          }
+        }
+        if (editorNote && editorNote.id === item.id) {
+          updateEditorTimer();
+          syncMtTimerHud();
+          writeWorkspace();
+          showToast(ts ? (actLbls.full + ' timer started.') : 'Timer cleared.');
+        } else {
+          item.updatedAt = now();
+          syncMtTimerHud();
+          persist(ts ? (actLbls.full + ' timer started.') : 'Timer cleared.');
+        }
       } }]
     });
-    var mappedAct = (item.expireAction === 'discard') ? 'delete_perm' : (item.expireAction || 'archive');
+    var mappedAct = (item.expireAction === 'discard') ? 'delete_perm' : (item.expireAction || 'save');
     $('#timerAction').value = mappedAct;
     if ($('#timerFolderSel') && item.expireFolderId) $('#timerFolderSel').value = item.expireFolderId;
     if (expiresAt) $('#timerMode').value = 'datetime';
@@ -19981,6 +20418,7 @@
     else if (action === 'stealth') openStealthSettings();
     else if (action === 'ambience') openAmbienceDialog();
     else if (action === 'notif') openNotificationSettings();
+    else if (action === 'help') openHelpAboutDialog();
     else if (action === 'faq') openFaqDialog();
     else if (action === 'about') openAboutSupport();
     else if (action === 'license') openLicenseDialog();
@@ -19988,7 +20426,7 @@
       showDialog({
         dialogId: 'backup-hub',
         reopen: function () { handleMore('backup'); },
-        icon: '&#8681;', eyebrow: 'BACKUP & EXPORT', title: t('backupExp'),
+        icon: '&#8681;', eyebrow: 'BACKUP & RESET', title: 'Backup & Reset',
         body: '<div class="backup-section-block">' +
                 '<div class="split-org-head"><span>SETTINGS BACKUP &amp; RESTORE</span><span>PREFERENCES + LOCKS</span></div>' +
                 '<p class="dialog-copy" style="margin-bottom:6px">Save or restore theme, preferences, typography &amp; lock toggles (<code>.json</code>).</p>' +
@@ -20008,7 +20446,10 @@
                 '<p class="dialog-copy" style="margin-bottom:6px">Export every item&#39;s assigned <code>#</code> number &amp; title across the workspace.</p>' +
                 '<div class="action-hub-grid" style="margin-bottom:0"><button class="action-hub-btn full-span" id="btnAllTxtExport">' + SVG_FILE + '<span>All Assigned Counts &amp; Titles (.txt)</span></button></div>' +
               '</div>',
-        actions: [{ label: 'Back', isBack: true, onClick: closeDialog }]
+        actions: [
+          { label: 'Back', isBack: true, onClick: closeDialog },
+          { label: 'Reset', danger: true, onClick: function () { performFullSettingsReset(); } }
+        ]
       });
       $('#btnSettingsBackup').onclick = openSettingsBackupDialog;
       $('#btnSettingsRestore').onclick = function () { closeDialog(); if (hasNative()) window.NativeNotes.chooseBackup(''); };
@@ -20766,6 +21207,19 @@
       if (id === 'radialPluginsBtn' || id === 'radialSettingsBtn') return 'radial_item';
       if (id === 'pluginViewerFullscreenBtn') return 'plugin_fullscreen';
       if (id === 'pluginViewerBack') return 'ed_back';
+      if (id === 'mtHandleRightSlot' || id === 'mtHudAnalog') return 'mt_hud_clock';
+      if (id === 'mtPropsBtn') return 'mt_bar_props';
+      if (id === 'mtFloatBtn') return 'mt_bar_float';
+      if (id === 'mtLockBtn') return 'mt_bar_lock';
+      if (id === 'mtCaptureBtn') return 'mt_bar_capture';
+      if (id === 'mtTrueFsBtn') return 'mt_bar_true_fs';
+      if (id === 'fmtUndoBtn') return 'ed_undo';
+      if (id === 'fmtRedoBtn') return 'ed_redo';
+      if (id === 'edFindGoBtn' || id === 'edRepGoBtn' || id === 'clipNpFindGo') return 'ed_find_go';
+      if (id === 'edFindInp' || id === 'edRepInp' || id === 'edRepOneBtn' || id === 'edRepAllBtn' || id === 'edFindPrevBtn' || id === 'edFindNextBtn' || id === 'edFindClrBtn') return 'ed_find_rep';
+      if (id === 'clipNpCopyBtn' || id === 'clipNpSaveBtn' || id === 'clipNpShareBtn' || id === 'clipNpBackBtn') return 'clip_np_btn';
+      if (id === 'btnSettingsFullReset') return 'settings_reset';
+      if (id === 'nightOverlayChk' || id === 'qNightOnChk') return 'night_toggle';
       if (id === 'miniTheatreHandleBtn') return 'top_drawer_toggle';
       if (id === 'mtFsBtn') return 'ed_fullscreen';
       if (id === 'mtSetBtn' || id === 'mtMinBtn' || id === 'mtCloseBtn') return 'tap';
@@ -20932,10 +21386,11 @@
 
     function openQuickThemesDialog() {
       var curMode = state.prefs.theme || 'DARK';
-      var np = state.prefs.nightPrefs || { warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' };
+      var np = state.prefs.nightPrefs || { enabled: false, warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' };
+      var nightOnQ = !!(np.enabled || curMode === 'NIGHT');
       var builtIn = [
         ['DARK', 'Dark Slate', '#38BDF8'],
-        ['NIGHT', 'Night Mode (Custom)', np.accentHex || '#F59E0B'],
+        ['NIGHT', 'Night Mode', np.accentHex || '#F59E0B'],
         ['FROST', 'Ice Blue Frost', '#7DD3FC'],
         ['GLASS', 'Liquid Glass', '#93C5FD'],
         ['BW', 'Black & White', '#FFFFFF'],
@@ -20963,7 +21418,8 @@
           '<button type="button" class="tax-act-btn' + (!blurOnQ ? ' active-opt' : '') + '" id="qNoBlurBtn">No Blur</button>' +
           '<button type="button" class="tax-act-btn' + (blurOnQ ? ' active-opt' : '') + '" id="qBlurBtn">Blur</button>' +
         '</div>' +
-        '<div class="split-org-head"><span>CUSTOMIZE NIGHT MODE</span><span class="night-theme-badge">NIGHT</span></div>' +
+        '<div class="split-org-head"><span>NIGHT MODE</span><span class="night-theme-badge">NIGHT</span></div>' +
+        '<label class="toggle-row" style="margin:0 0 6px;padding:5px 8px"><span>Enable Night Mode (All Themes)</span><input type="checkbox" id="qNightOnChk"' + (nightOnQ ? ' checked' : '') + '></label>' +
         '<div class="row-2"><div><label class="dialog-label">Surface</label><select class="dialog-select" id="qNightTone"><option value="midnight">Midnight OLED</option><option value="amoled">Pure AMOLED</option><option value="warm">Warm Night</option></select></div>' +
         '<div><label class="dialog-label">Accent HEX</label><input class="dialog-input" id="qNightHex" maxlength="7" value="' + esc(np.accentHex || '#F59E0B') + '"></div></div>' +
         '<div class="row-2" style="margin-bottom:0">' +
@@ -20977,6 +21433,7 @@
         actions: [
           { label: 'BG & Transparency', onClick: function () { closeDialog(); openBgTransparencyDialog(); } },
           { label: 'Theme Studio', onClick: function () { closeDialog(); openThemeSettings(); } },
+          { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('visual', false); openQuickThemesDialog(); showToast('Theme & Night Mode reset.'); } },
           { label: 'Done', primary: true, onClick: closeDialog }
         ]
       });
@@ -20993,9 +21450,11 @@
         applyTheme(true); writeWorkspace();
       };
       if ($('#qNightTone')) $('#qNightTone').value = np.bgTone || 'midnight';
-      function applyNightLive() {
-        state.prefs.theme = 'NIGHT';
+      function applyNightLive(forceOn) {
+        var onFlag = $('#qNightOnChk') ? !!$('#qNightOnChk').checked : false;
+        if (forceOn) { onFlag = true; if ($('#qNightOnChk')) $('#qNightOnChk').checked = true; }
         state.prefs.nightPrefs = {
+          enabled: onFlag || (state.prefs.theme === 'NIGHT'),
           bgTone: ($('#qNightTone') && $('#qNightTone').value) || 'midnight',
           warmth: parseInt($('#qNWarmR') ? $('#qNWarmR').value : '18', 10) || 0,
           dim: parseInt($('#qNDimR') ? $('#qNDimR').value : '10', 10) || 0,
@@ -21003,16 +21462,20 @@
         };
         applyTheme(true); writeWorkspace();
       }
-      if ($('#qNightTone')) $('#qNightTone').onchange = applyNightLive;
+      if ($('#qNightOnChk')) $('#qNightOnChk').onchange = function () {
+        if (!this.checked && state.prefs.theme === 'NIGHT') state.prefs.theme = 'DARK';
+        applyNightLive(false);
+      };
+      if ($('#qNightTone')) $('#qNightTone').onchange = function () { applyNightLive(true); };
       if ($('#qThemeOpR')) $('#qThemeOpR').oninput = function () {
         var v = parseInt(this.value, 10) || 82;
         state.prefs.themeOpacity = v;
         if ($('#qThemeOpV')) $('#qThemeOpV').textContent = v + '%';
         applyTheme(true); writeWorkspace();
       };
-      if ($('#qNWarmR')) $('#qNWarmR').oninput = function () { if ($('#qNWarmV')) $('#qNWarmV').textContent = this.value + '%'; applyNightLive(); };
-      if ($('#qNDimR')) $('#qNDimR').oninput = function () { if ($('#qNDimV')) $('#qNDimV').textContent = this.value + '%'; applyNightLive(); };
-      if ($('#qNightHex')) $('#qNightHex').oninput = function () { if (validHex(this.value)) applyNightLive(); };
+      if ($('#qNWarmR')) $('#qNWarmR').oninput = function () { if ($('#qNWarmV')) $('#qNWarmV').textContent = this.value + '%'; applyNightLive(true); };
+      if ($('#qNDimR')) $('#qNDimR').oninput = function () { if ($('#qNDimV')) $('#qNDimV').textContent = this.value + '%'; applyNightLive(true); };
+      if ($('#qNightHex')) $('#qNightHex').oninput = function () { if (validHex(this.value)) applyNightLive(true); };
       var qbs = $$('[data-qtheme]');
       for (var qi = 0; qi < qbs.length; qi++) qbs[qi].onclick = function () {
         state.prefs.activeThemeId = ''; state.prefs.activeCombinedId = '';

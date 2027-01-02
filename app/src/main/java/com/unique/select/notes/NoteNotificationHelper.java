@@ -1334,6 +1334,69 @@ final class NoteNotificationHelper {
         return 92000 + Math.abs(itemId.hashCode() % 40000);
     }
 
+    @SuppressWarnings("deprecation")
+    static void showTimerNotification(Context context, String phase, String itemTitle,
+                                      String actionText, long triggerAtMs,
+                                      String itemId, boolean isPrivate) {
+        ensureChannels(context);
+        if (NotesStealthManager.isWidgetsSuppressed(context)) return;
+        try {
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            String safeId = (itemId == null || itemId.isEmpty()) ? String.valueOf(itemTitle) : itemId;
+            int notifId = 96000 + Math.abs(safeId.hashCode() % 2000);
+            if ("clear".equals(phase)) {
+                nm.cancel(notifId);
+                return;
+            }
+            String safeTitle = (itemTitle == null || itemTitle.trim().isEmpty()) ? "Note" : itemTitle.trim();
+            String safeAct = (actionText == null || actionText.trim().isEmpty()) ? "Save Note" : actionText.trim();
+            boolean isDone = "done".equals(phase);
+            String targetFmt = "";
+            if (!isDone && triggerAtMs > 0) {
+                java.util.Calendar nowCal = java.util.Calendar.getInstance();
+                java.util.Calendar trgCal = java.util.Calendar.getInstance();
+                trgCal.setTimeInMillis(triggerAtMs);
+                boolean sameDay = nowCal.get(java.util.Calendar.YEAR) == trgCal.get(java.util.Calendar.YEAR)
+                        && nowCal.get(java.util.Calendar.DAY_OF_YEAR) == trgCal.get(java.util.Calendar.DAY_OF_YEAR);
+                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat(
+                        sameDay ? "HH:mm:ss" : "MMM dd, HH:mm:ss", java.util.Locale.getDefault());
+                targetFmt = sdf.format(new java.util.Date(triggerAtMs));
+            }
+            String nTitle = isDone
+                    ? ("Timer Done: " + safeAct)
+                    : ((isPrivate ? "Private · " : "") + "Timer Started: " + safeAct);
+            String nBody = isDone
+                    ? ((isPrivate ? "Private item · " : (safeTitle + " · ")) + "Completed successfully.")
+                    : ((isPrivate ? "Private item" : safeTitle) + (targetFmt.isEmpty() ? " · Timer running" : (" · Ends at " + targetFmt)));
+
+            Intent openIntent = new Intent(context, MainActivity.class)
+                    .putExtra("open_reminder_id", safeId)
+                    .putExtra("open_reminder_kind", "note")
+                    .putExtra("open_reminder_priv", isPrivate)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent openPi = PendingIntent.getActivity(context, notifId, openIntent, immutableFlags());
+            Intent disIn = fgBroadcastIntent(context, ACTION_DISMISS_NOTIF).putExtra(EXTRA_NOTIF_ID, notifId);
+            PendingIntent disPi = PendingIntent.getBroadcast(context, notifId + 1, disIn, immutableFlags());
+
+            Notification.Builder b = builderFor(context, CHANNEL_REMINDERS)
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                    .setContentTitle(nTitle)
+                    .setContentText(nBody)
+                    .setStyle(new Notification.BigTextStyle().bigText(nBody))
+                    .setContentIntent(openPi)
+                    .setAutoCancel(true)
+                    .setOngoing(!isDone);
+            if (isDone) b.setDefaults(Notification.DEFAULT_ALL);
+            if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
+            if (Build.VERSION.SDK_INT >= 21) b.setVisibility(isPrivate ? Notification.VISIBILITY_SECRET : Notification.VISIBILITY_PRIVATE);
+            if (Build.VERSION.SDK_INT >= 20) {
+                b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", disPi).build());
+            }
+            nm.notify(notifId, b.build());
+        } catch (Exception ignored) { }
+    }
+
     static synchronized String drainPendingQuickNotes(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String raw = prefs.getString(KEY_PENDING_NOTES, "[]");
