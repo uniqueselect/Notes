@@ -2854,6 +2854,20 @@ body[data-theme="bw"] .folder-back {
   color: #cfe6fc;
   font-size: 10px;
   font-weight: 700;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  gap: 6px;
+}
+.action-list button svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
 }
 .action-list button.danger { color: #f6a4ab; }
 .action-list button.primary { color: #e8f1ff; border-color: #4F8EF7; background: rgba(79, 142, 247, 0.22); }
@@ -5592,6 +5606,29 @@ body.mt-fullscreen-active .mini-theatre-drawer {
   flex: 0 0 auto;
   margin: 0 2px;
 }
+.mini-theatre-panel.fullscreen .mt-fs-top-drawer {
+  -webkit-order: 1;
+  order: 1;
+}
+.mini-theatre-panel.fullscreen .mini-theatre-stage {
+  -webkit-order: 2;
+  order: 2;
+}
+.mini-theatre-panel.fullscreen .mini-theatre-resize {
+  -webkit-order: 3;
+  order: 3;
+}
+.mini-theatre-panel.fullscreen .mini-theatre-bar {
+  -webkit-order: 4;
+  order: 4;
+  border-bottom: 0;
+  border-top: 1px solid rgba(125, 211, 252, 0.20);
+  margin-top: 2px;
+}
+.mini-theatre-panel.fullscreen .mini-theatre-fs-bottom {
+  -webkit-order: 5;
+  order: 5;
+}
 .mini-theatre-panel.fullscreen .mt-title {
   display: none !important;
 }
@@ -6680,6 +6717,42 @@ body[data-theme="light"] .mt-log-ico { fill: #0284c7; }
   background: rgba(148, 163, 184, 0.16);
   color: #cbd5e1;
 }
+.mt-log-footer {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: flex-end;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(12, 20, 34, 0.96);
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+.mt-log-footer .mt-log-reset-btn {
+  margin-right: auto;
+}
+.mt-log-back-btn {
+  height: 28px;
+  padding: 0 12px !important;
+  border-radius: 8px !important;
+  border: 1px solid rgba(148, 163, 184, 0.34) !important;
+  background: rgba(30, 41, 59, 0.72) !important;
+  color: #e2e8f0 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+}
+body[data-theme="light"] .mt-log-footer {
+  background: #f1f5f9;
+  border-top-color: #cbd5e1;
+}
+body[data-theme="light"] .mt-log-back-btn {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
 .mt-log-corner {
   display: -webkit-flex;
   display: flex;
@@ -6854,6 +6927,7 @@ body[data-theme="bw"] .mt-handle-ico {
   -webkit-flex: 1 1 0;
   flex: 1 1 0;
   min-width: 0;
+  gap: 8px;
 }
 .settings-full-reset-btn {
   -webkit-flex: 0 0 auto;
