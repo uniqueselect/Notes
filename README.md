@@ -9,15 +9,15 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 > [!TIP]
 > **Branch & Release Model**
 > * **`main`**: Overview README & License only.
-> * **`3.0.31`** *(Latest)*: `v3.0.31` (`versionCode 87`) source · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.31)
-> * **Prior Versions**: `3.0.30` · `3.0.29` · `3.0.28` · `3.0.27` · `3.0.26` · `3.0.25` · `3.0.24` · `3.0.21` · `3.0.20` · `3.0.19` · `3.0.18` · `3.0.16` · `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
+> * **`3.0.32`** *(Latest)*: `v3.0.32` (`versionCode 88`) source · [Download APK](https://github.com/uniqueselect/Notes/releases/tag/v3.0.32)
+> * **Prior Versions**: `3.0.31` · `3.0.30` · `3.0.29` · `3.0.28` · `3.0.27` · `3.0.26` · `3.0.25` · `3.0.24` · `3.0.21` · `3.0.20` · `3.0.19` · `3.0.18` · `3.0.16` · `3.0.15` · `3.0.14` · `3.0.13` · `3.0.12` · `3.10` · `3.0.9` · `3.0.8` · `3.0.7` · `3.0.6` · `3.0.5` · `3.0.4` · `3.0.3` · `3.0.2` · `3.0.1` · `2.9.8` · `2.9.7` · `2.9.6` · `2.9.5` · `2.9.4` · `2.9.3` · `2.9.2` · `2.9.1` · `2.9.0` · `2.8.9` · `2.8.8` · `2.8.7` · `2.8.6` · `2.8.5` · `2.8.4` · `2.8.3` · `2.8.2` · `2.8.1` · `2.8.0` · `2.7.9` · `2.7.7` · `2.7.6` · `2.6.3` · `2.6.2` (isolated branches).
 
 ---
 
 ## Core Capabilities
 
-* **Native Mini Theatre**: Independent per-Note / per-Article / Home Mini Theatre workspaces, `MediaCodec` (`HW`, `HW+`, `SW`), drag-safe player options, balanced bar & player icons (Mute, Share, Capture, Fit/Crop/Stretch, Rotate, Loop, Lock), vertical edge Brightness/Volume bars, floating PIP, `.lrc`/`.srt` sync, Stream URL & `MediaSession`.
-* **Notepad, Rich Clipboard & Themes**: Ascending `#1` Assign Counts with zero duplicates, translucent blue-ice Search (long-press split Replace with Kite send & keyword highlights), independent rich Clipboard (text, images, videos, files, folders, Clipboard Notepad view & `.txt` share), floating selection MT/Clipboard triggers, `Copy Text`, `Timer` (`Save`), customizable **Night Mode**, Whole-App Transparency & Blur/No-Blur, 8-button **Theme Studio**, Cropper, Watermarks, Trackball & Plugins.
+* **Native Mini Theatre & Timer HUD**: Per-Note / per-Article / Home Mini Theatre workspaces, `MediaCodec` (`HW`, `HW+`, `SW`), drag-safe player controls, floating PIP, `.lrc`/`.srt` sync, Stream URL & `MediaSession`; non-colliding Mini Theatre handle HUD showing live Digital countdown/stopwatch (long-press for Analog SVG clock), scheduled date/time, completion alerts & Android Notification Tile timer notifications.
+* **Notepad, Rich Clipboard & Global Night Mode**: Ascending `#1` Assign Counts, translucent blue-ice Search (long-press split Replace with theme-tinted Kite send), shifted toolbar with full Redo visibility, independent rich Clipboard (Notepad view & `.txt` share), `Timer` (`Save Note` default + auto-reset), live **Night Mode** overlay across all workspace themes, 6-option **Theme Studio** (`Themes & UI Sounds` -> `UI Sounds` default, `Language & Time` last), 6-card **Settings** with centered **Full Reset** & per-interface **Reset**, Cropper, Watermarks, Trackball & Plugins.
 * **Archive Explorer, Files + & Locks**: Ordered Archive & Gallery panels, encrypted ZIP/`7z` inspection, `Files +` storage manager, & Multi-Factor Biometric/PIN/Password locks.
 
 ---
@@ -27,18 +27,18 @@ Offline-first Android **Notes & Files +** workspace by **[Unique Select](https:/
 | Property | Value |
 | :--- | :--- |
 | **Package ID** | `com.unique.select.notes` |
-| **Current Release** | `v3.0.31` (`versionCode 87`) |
+| **Current Release** | `v3.0.32` (`versionCode 88`) |
 | **Android Support** | Android 4.4 KitKat (`minSdk 19`) – Android 17 (`targetSdk 37`) |
 | **Storage & Security** | Local IndexedDB, Scoped Storage & Biometric/PIN/Password Locks |
-| **Download APK** | [`Unique-Select-Notes-v3.0.31.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.31) |
+| **Download APK** | [`Unique-Select-Notes-v3.0.32.apk`](https://github.com/uniqueselect/Notes/releases/tag/v3.0.32) |
 | **License** | [Proprietary Software License (All Rights Reserved)](#license) |
 
 ---
 
-## Build From Source (`3.0.31`)
+## Build From Source (`3.0.32`)
 
 ```bash
-git clone -b 3.0.31 https://github.com/uniqueselect/Notes.git
+git clone -b 3.0.32 https://github.com/uniqueselect/Notes.git
 cd Notes
 bash tools/build-standalone-apk.sh
 ```
