@@ -396,23 +396,26 @@
       <div class="right-float-ops hidden" id="editorRightFloatOps" aria-label="Notepad clipboard queue and paste"></div>
       <div class="editor-tools-slot" id="editorToolsHost">
         <div class="editor-tools-drawer" id="editorToolsDrawer">
-        <div class="edge-body editor-tools-body hidden" id="editorToolsBody">
+        <div class="ed-tools-popup hidden" id="editorToolsPopup">
           <div class="ed-find-replace-box" id="edFindReplaceBox">
             <div class="ed-fr-row ed-fr-find-row" id="edFindRow">
               <svg class="ed-fr-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input class="ed-fr-inp" id="edFindInp" type="search" placeholder="Search in note (Long-press to Replace)" autocomplete="off">
+              <input class="ed-fr-inp" id="edFindInp" type="search" placeholder="Search in note (Long-press for Replace)" autocomplete="off">
               <span class="ed-fr-cnt" id="edFindCount">0/0</span>
               <button type="button" class="ed-fr-btn" id="edFindPrevBtn" title="Previous match">&lsaquo;</button>
               <button type="button" class="ed-fr-btn" id="edFindNextBtn" title="Next match">&rsaquo;</button>
               <button type="button" class="ed-fr-btn" id="edFindClrBtn" title="Clear search">&times;</button>
+              <button type="button" class="ed-fr-btn ed-fr-kite" id="edFindGoBtn" title="Search &amp; Highlight" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
             </div>
             <div class="ed-fr-row ed-fr-rep-row hidden" id="edRepRow">
               <input class="ed-fr-inp" id="edRepInp" type="text" placeholder="Replace with..." autocomplete="off">
               <button type="button" class="ed-fr-btn act" id="edRepOneBtn" title="Replace current match">One</button>
               <button type="button" class="ed-fr-btn act" id="edRepAllBtn" title="Replace all matches">All</button>
+              <button type="button" class="ed-fr-btn ed-fr-kite" id="edRepGoBtn" title="Send Replace" aria-label="Replace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
             </div>
           </div>
-          <div class="editor-tools-grid" id="editorBottomActions">
+          <div class="edge-body editor-tools-body" id="editorToolsBody">
+            <div class="editor-tools-grid" id="editorBottomActions">
             <div class="five-action-dock">
               <button class="act5-btn" id="editorPrivate" type="button" title="Standard / Private Space" aria-label="Private Space">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
@@ -457,6 +460,7 @@
                 <span>Done</span>
               </button>
             </div>
+          </div>
           </div>
         </div>
         <button class="ed-ice-handle" id="editorToolsHandleBtn" type="button" aria-expanded="false" aria-label="Toggle Notepad tools slide panel">

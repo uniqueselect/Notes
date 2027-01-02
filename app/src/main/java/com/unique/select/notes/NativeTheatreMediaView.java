@@ -733,7 +733,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         aLp.bottomMargin = dp(12);
         addView(audioStageBadge, aLp);
 
-        // Top overlay control strip: 10 world-class ordered crisp buttons without dark band
+        // Top overlay control strip: Core playback/media buttons without duplicating Mini Theatre header icons
         topStrip = new LinearLayout(activity);
         topStrip.setOrientation(LinearLayout.HORIZONTAL);
         topStrip.setGravity(Gravity.CENTER_VERTICAL);
@@ -746,6 +746,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 toggleInteriorPanel("info");
             }
         });
+        btnInfo.setVisibility(GONE);
         btnDecoder = makeBtn("", "HW", new OnClickListener() {
             @Override public void onClick(View v) {
                 userToggledDecoder = true;
@@ -809,12 +810,14 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 captureVideoSnapshot();
             }
         });
+        btnSnap.setVisibility(GONE);
         btnFloat = makeBtn("float", "", new OnClickListener() {
             @Override public void onClick(View v) {
                 scheduleAutoHide();
                 emitAction("float", null);
             }
         });
+        btnFloat.setVisibility(GONE);
         btnPin = makeBtn("pin", "", new OnClickListener() {
             @Override public void onClick(View v) {
                 pinned = !pinned;
@@ -823,8 +826,8 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 emitAction("pin", null);
             }
         });
-        // Top 10 icons: Info, Decoder, Audio, Mute, CC, Speed, Zoom-, Zoom+, Stream, Capture
-        topStrip.addView(btnInfo);
+        btnPin.setVisibility(GONE);
+        // Unique player controls (no duplicates of Mini Theatre header bar icons)
         topStrip.addView(btnDecoder);
         topStrip.addView(btnAudioTrack);
         topStrip.addView(btnMute);
@@ -833,6 +836,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         topStrip.addView(btnZoomOut);
         topStrip.addView(btnZoomIn);
         topStrip.addView(btnStream);
+        topStrip.addView(btnInfo);
         topStrip.addView(btnSnap);
         addView(topStrip, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
@@ -1017,14 +1021,13 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                 scheduleAutoHide();
             }
         });
-        // Bottom 10 icons (Global Standard UX Order): Rew, Play/Pause, Fwd, Aspect, Rotate, Loop, Pin/(Orient), Share, Lock, Fullscreen
+        // Bottom unique player controls (Fullscreen Exit & Orient appear when totalAppFullscreen hides header bar)
         actRow.addView(btnRew);
         actRow.addView(btnPlayPause);
         actRow.addView(btnFwd);
         actRow.addView(btnAspect);
         actRow.addView(btnRotate);
         actRow.addView(btnLoop);
-        actRow.addView(btnPin);
         actRow.addView(btnShare);
         actRow.addView(btnLock);
         actRow.addView(btnOrient);
@@ -1088,9 +1091,9 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         syncBtnHighlight(btnRotate, (userRotationDeg % 360) != 0);
         syncBtnHighlight(btnLoop, looping);
         syncBtnHighlight(btnLock, locked);
-        if (btnPin != null) {
-            btnPin.setVisibility(totalAppFullscreen ? GONE : VISIBLE);
-        }
+        if (btnPin != null) btnPin.setVisibility(GONE);
+        if (btnInfo != null) btnInfo.setVisibility(totalAppFullscreen ? VISIBLE : GONE);
+        if (btnSnap != null) btnSnap.setVisibility(totalAppFullscreen ? VISIBLE : GONE);
         if (btnOrient != null) {
             btnOrient.setVisibility(totalAppFullscreen ? VISIBLE : GONE);
             String ok = totalOrientMode == 1 ? "orient_land" : (totalOrientMode == 2 ? "orient_port" : "orient_auto");
@@ -1099,6 +1102,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         }
         if (btnFullscreen != null) {
             boolean fsActive = totalAppFullscreen;
+            btnFullscreen.setVisibility(fsActive ? VISIBLE : GONE);
             btnFullscreen.setIconKind(fsActive ? "fullscreen_exit" : "fullscreen");
             syncBtnHighlight(btnFullscreen, fsActive);
         }
@@ -1535,7 +1539,7 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         btnAspect.setText("Fit");
         btnZoomOut.setVisibility(VISIBLE);
         btnZoomIn.setVisibility(VISIBLE);
-        btnSnap.setVisibility(VISIBLE);
+        btnSnap.setVisibility(totalAppFullscreen ? VISIBLE : GONE);
         btnAspect.setVisibility(VISIBLE);
         btnRotate.setVisibility(VISIBLE);
         if (audioStageBadge != null) {
@@ -2198,6 +2202,10 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
         }
         syncBtnHighlight(btnZoomOut, userZoom < 0.98f);
         syncBtnHighlight(btnZoomIn, userZoom > 1.02f);
+    }
+
+    public void captureSnapshotFromHeader() {
+        captureVideoSnapshot();
     }
 
     private void captureVideoSnapshot() {
@@ -3242,11 +3250,17 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
             float fitW = (effRatio > sRatio) ? vw : (vh * effRatio);
             float fitH = (effRatio > sRatio) ? (vw / effRatio) : vh;
             float dispW = fitW, dispH = fitH;
-            if (aspectMode == 1) { // True MX-style Crop: fill all 4 sides cleanly with zero black borders, true aspect
-                float cropScale = Math.max((float) vw / Math.max(1f, effW), (float) vh / Math.max(1f, effH));
-                dispW = effW * cropScale;
-                dispH = effH * cropScale;
-            } else if (aspectMode == 2) { // True Stretch: 100% vw x vh edge-to-edge on all 4 sides regardless of rotation or drag height
+            if (aspectMode == 0) { // Fit: preserve full frame horizontally while stretching height seamlessly when dragged down
+                if (!swapAxes && vh > fitH) {
+                    dispW = fitW;
+                    dispH = vh;
+                }
+            } else if (aspectMode == 1) { // Crop: eliminate side black bars smoothly WITHOUT zooming 2.5x horizontally on tall drag or rotation
+                float maxScaleW = Math.min(vw * 1.14f, Math.max(vw, fitW * 1.14f));
+                float maxScaleH = Math.min(vh * 1.14f, Math.max(vh, fitH * 1.14f));
+                dispW = (swapAxes && effRatio < 1f) ? fitW : maxScaleW;
+                dispH = (swapAxes && effRatio >= 1f) ? fitH : maxScaleH;
+            } else if (aspectMode == 2) { // True Stretch: fill 100% vw x vh edge-to-edge regardless of drag height or rotation
                 dispW = vw;
                 dispH = vh;
             }

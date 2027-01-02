@@ -196,7 +196,7 @@ public final class NotesBridge {
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("release", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE)
                     .put("model", Build.MODEL == null ? "Android" : Build.MODEL)
-                    .put("versionName", "3.0.28")
+                    .put("versionName", "3.0.29")
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -1001,12 +1001,39 @@ public final class NotesBridge {
     @JavascriptInterface
     public String shareAttachment(String path, String mimeType, String name) {
         try {
-            File clear = WebAttachmentStorage.exposePlainCopy(activity, safeAttachmentPath(path), blank(name, "attachment"));
+            if (path == null || path.trim().isEmpty()) throw new IllegalArgumentException("Empty file path.");
+            String cleanMime = blank(mimeType, guessMimeFromName(blank(name, path)));
+            if (path.startsWith("content://")) {
+                Uri uri = Uri.parse(path);
+                String lbl = blank(name, "file");
+                final Intent send = new Intent(Intent.ACTION_SEND)
+                        .setType(cleanMime)
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .putExtra(Intent.EXTRA_SUBJECT, lbl)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (Build.VERSION.SDK_INT >= 16) {
+                    send.setClipData(ClipData.newUri(activity.getContentResolver(), lbl, uri));
+                }
+                activity.runOnUiThread(new Runnable() {
+                    @Override public void run() { activity.startActivity(Intent.createChooser(send, "Share file")); }
+                });
+                return okJson();
+            }
+            String normPath = path.startsWith("file://") ? Uri.parse(path).getPath() : path;
+            File devFile = resolveReadableDeviceFile(normPath);
+            if (devFile != null && devFile.isFile()) {
+                return shareDeviceFile(devFile.getAbsolutePath(), cleanMime);
+            }
+            File clear = WebAttachmentStorage.exposePlainCopy(activity, safeAttachmentPath(normPath), blank(name, "attachment"));
             Uri uri = NativeFileProvider.expose(activity, clear);
             final Intent send = new Intent(Intent.ACTION_SEND)
-                    .setType(blank(mimeType, "application/octet-stream"))
+                    .setType(cleanMime)
                     .putExtra(Intent.EXTRA_STREAM, uri)
+                    .putExtra(Intent.EXTRA_SUBJECT, clear.getName())
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (Build.VERSION.SDK_INT >= 16) {
+                send.setClipData(ClipData.newUri(activity.getContentResolver(), clear.getName(), uri));
+            }
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() { activity.startActivity(Intent.createChooser(send, "Share file")); }
             });
@@ -3803,6 +3830,7 @@ public final class NotesBridge {
                     else if ("total-fullscreen-exit".equals(cmd)) v.exitTotalFullscreen();
                     else if ("suppressed".equals(cmd)) v.setSuppressedByOverlay(obj.optBoolean("suppressed", false));
                     else if ("accent".equals(cmd)) v.setAccentHex(obj.optString("themeHex", "#38BDF8"));
+                    else if ("snapshot".equals(cmd)) v.captureSnapshotFromHeader();
                     else if ("sub-load".equals(cmd)) {
                         String rawTxt = obj.optString("text", "");
                         final String subPath = obj.optString("path", "");
