@@ -3255,11 +3255,9 @@ public class NativeTheatreMediaView extends FrameLayout implements TextureView.S
                     dispW = fitW;
                     dispH = vh;
                 }
-            } else if (aspectMode == 1) { // Crop: eliminate side black bars smoothly WITHOUT zooming 2.5x horizontally on tall drag or rotation
-                float maxScaleW = Math.min(vw * 1.14f, Math.max(vw, fitW * 1.14f));
-                float maxScaleH = Math.min(vh * 1.14f, Math.max(vh, fitH * 1.14f));
-                dispW = (swapAxes && effRatio < 1f) ? fitW : maxScaleW;
-                dispH = (swapAxes && effRatio >= 1f) ? fitH : maxScaleH;
+            } else if (aspectMode == 1) { // Crop: fill container edges smoothly with ZERO excess horizontal zoom past 1.0x
+                dispW = (swapAxes && effRatio < 1f) ? fitW : Math.max(fitW, vw);
+                dispH = (swapAxes && effRatio >= 1f) ? fitH : Math.max(fitH, vh);
             } else if (aspectMode == 2) { // True Stretch: fill 100% vw x vh edge-to-edge regardless of drag height or rotation
                 dispW = vw;
                 dispH = vh;
