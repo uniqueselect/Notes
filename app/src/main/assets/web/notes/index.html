@@ -311,6 +311,12 @@
             <span class="mt-hud-analog hidden" id="mtHudAnalog"></span>
           </span>
         </button>
+        <button class="edge-handle mt-log-handle hidden" id="mtLogTerminalHandleBtn" type="button" aria-label="Open Log Terminal">
+          <span class="ed-ice-line"></span>
+          <svg class="mt-log-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm2 4v2h12V9H6zm0 4v2h8v-2H6z"/></svg>
+          <span class="mt-log-lbl">Log Terminal</span>
+          <span class="ed-ice-line"></span>
+        </button>
         <div class="mini-theatre-panel hidden" id="miniTheatrePanel">
           <div class="top-drawer mt-fs-top-drawer hidden" id="mtTopDrawer">
             <button class="edge-handle top-edge-handle" id="mtTopHandleBtn" type="button" aria-expanded="false" aria-label="Toggle Mini Theatre top slide panel">
@@ -706,6 +712,27 @@
         <button type="button" class="calc-key eq" data-ck="=">=</button>
       </div>
     </div>
+  </div>
+
+  <div class="scrim hidden" id="mtLogScrim">
+    <section class="mt-log-panel" id="mtLogPanel" role="dialog" aria-modal="true" aria-labelledby="mtLogHeading">
+      <header class="mt-log-header">
+        <button class="text-button" id="mtLogBackBtn" type="button">&lsaquo; Back</button>
+        <div class="mt-log-title-wrap">
+          <h2 id="mtLogHeading">Log Terminal</h2>
+          <span class="mt-log-scope" id="mtLogScopeBadge">Home</span>
+        </div>
+        <div class="mt-log-corner">
+          <button class="mt-log-reset-btn" id="mtLogResetBtn" type="button" title="Reset logs for this workspace">Reset</button>
+          <button class="mt-log-lock-btn" id="mtLogLockBtn" type="button" title="Lock Log Terminal" aria-label="Lock Log Terminal">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 1 1 4 0v2h-4V7z"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="mt-log-scroll" id="mtLogScroll">
+        <div class="mt-log-list selectable-text" id="mtLogList"></div>
+      </div>
+    </section>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

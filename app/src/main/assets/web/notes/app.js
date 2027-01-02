@@ -4,7 +4,7 @@
   var DB_NAME = 'unique-select-notes-263';
   var DB_VERSION = 1;
   var DEFAULT_HEX = '#38BDF8';
-  var APP_VERSION = '3.0.33';
+  var APP_VERSION = '3.0.34';
   if (typeof document !== 'undefined') {
     var _bv = document.getElementById('appVersionBadge');
     if (_bv) _bv.textContent = APP_VERSION;
@@ -247,6 +247,9 @@
       themeBlur: false,
       nightPrefs: { enabled: false, warmth: 18, dim: 10, bgTone: 'midnight', accentHex: '#F59E0B' },
       mtHudClockMode: 'digital',
+      homeMtLock: { enabled: false, mode: 'none', requireBoth: false },
+      mtLogs: {},
+      mtLogLocks: {},
       timeFormat: '12h', timezone: 'auto', lang: 'en',
       defaultMediaWidth: 50, defaultMediaHeight: 0,
       scrollWidth: 5, scrollOpacity: 55,
@@ -1054,7 +1057,7 @@
       '.ice-scrollbar{width:' + scrW + 'px !important;opacity:' + scrAlpha + ' !important;}' +
       '.ice-thumb{background:linear-gradient(180deg,rgba(224,242,254,0.92),' + hex + ') !important;}' +
       '.ed-fr-kite:not(.active):not(.tap-flash){color:' + hex + ' !important;fill:' + hex + ' !important;border-color:rgba(' + r + ',' + g + ',' + b + ',0.38) !important;background:rgba(' + r + ',' + g + ',' + b + ',0.08) !important;}' +
-      '.mt-hud-text,.mt-hud-analog{color:' + (isLight ? hex : (isBw ? '#ffffff' : (isNight ? (validHex(np.accentHex) || '#fbbf24') : (lum < 0.45 ? '#e0f2fe' : hex)))) + ' !important;}' +
+      '.mt-hud-analog{color:' + (isLight ? hex : (isBw ? '#ffffff' : (isNight ? (validHex(np.accentHex) || '#fbbf24') : (lum < 0.45 ? '#e0f2fe' : hex)))) + ' !important;}' +
       '.dialog-input:focus,.dialog-select:focus,.tax-select:focus,.search-box:focus-within,.meta-input:focus,.meta-input-num:focus,.desc-input:focus{border-color:' + hex + ' !important;}';
     applyThemeRuntimeEffects();
     if (saveHex && hasNative()) {
@@ -1651,12 +1654,12 @@
       reopen: function () { openAmbienceDialog(targetNote); },
       icon: '&#9835;', eyebrow: isNoteScope ? 'NOTE LIVE BACKGROUND' : 'THEME STUDIO · LIVE & TRACKBALL', title: isNoteScope ? 'Note Live Background' : 'Live & Trackball Studio', wide: !isNoteScope, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); if (!isNoteScope) openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () {
           var fresh = defaultAmbienceObj();
           if (isNoteScope) { targetNote.ambience = fresh; syncAmbienceDom(); applyTheme(false); showToast('Note live background reset.'); openAmbienceDialog(targetNote); }
           else { state.prefs.ambience = fresh; state.prefs.notepadSeeThrough = false; syncAmbienceDom(); applyTheme(true); persist('Live & Trackball reset.'); openAmbienceDialog(); }
         } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); if (!isNoteScope) openThemeSettings(); } },
         { label: 'Apply', primary: true, onClick: function () {
           if (isNoteScope) {
             amb.mode = $('#ambNoteModeSel').value;
@@ -1710,24 +1713,25 @@
   }
 
   var mtHudToastTimer = null;
+  var mtHudTurnTimers = [];
   var mtHudToastLockUntil = 0;
 
   function timerActionLabels(act) {
     var map = {
-      save: { short: 'Save Note', full: 'Save Note', done: 'Save Note · Done' },
-      draft: { short: 'Draft', full: 'Move to Drafts', done: 'Draft · Done' },
-      lock: { short: 'Lock', full: 'Lock Note', done: 'Locked · Done' },
-      archive: { short: 'Archive', full: 'Move to Archive', done: 'Archive · Done' },
-      hide: { short: 'Hide', full: 'Move to Hidden', done: 'Hidden · Done' },
-      pin: { short: 'Pin', full: 'Pin Item', done: 'Pinned · Done' },
-      private: { short: 'Private', full: 'Move to Private', done: 'Private · Done' },
-      standard: { short: 'Standard', full: 'Move to Standard', done: 'Standard · Done' },
-      article: { short: 'Article', full: 'Convert to Article', done: 'Article · Done' },
-      note: { short: 'Note', full: 'Convert to Note', done: 'Note · Done' },
-      folder: { short: 'Move', full: 'Move to Folder', done: 'Moved · Done' },
-      delete: { short: 'Trash', full: 'Move to Trash', done: 'Trash · Done' },
-      delete_perm: { short: 'Delete', full: 'Delete Permanently', done: 'Deleted · Done' },
-      discard: { short: 'Delete', full: 'Delete Permanently', done: 'Deleted · Done' }
+      save: { word: 'Save', short: 'Save', full: 'Save Note', done: 'Save Note · Done', turns: [['Save', 'Note'], ['Done', 'Success']] },
+      draft: { word: 'Draft', short: 'Draft', full: 'Move to Drafts', done: 'Draft · Done', turns: [['Draft', 'Saved'], ['Done', 'Success']] },
+      lock: { word: 'Lock', short: 'Lock', full: 'Lock Note', done: 'Locked · Done', turns: [['Note', 'Locked'], ['Done', 'Success']] },
+      archive: { word: 'Archive', short: 'Archive', full: 'Move to Archive', done: 'Archive · Done', turns: [['Archived', 'Done'], ['Task', 'Success']] },
+      hide: { word: 'Hide', short: 'Hide', full: 'Move to Hidden', done: 'Hidden · Done', turns: [['Hidden', 'Done'], ['Task', 'Success']] },
+      pin: { word: 'Pin', short: 'Pin', full: 'Pin Item', done: 'Pinned · Done', turns: [['Pinned', 'Done'], ['Task', 'Success']] },
+      private: { word: 'Private', short: 'Private', full: 'Move to Private', done: 'Private · Done', turns: [['Moved', 'Private'], ['Done', 'Success']] },
+      standard: { word: 'Standard', short: 'Standard', full: 'Move to Standard', done: 'Standard · Done', turns: [['Moved', 'Standard'], ['Done', 'Success']] },
+      article: { word: 'Article', short: 'Article', full: 'Convert to Article', done: 'Article · Done', turns: [['Article', 'Ready'], ['Done', 'Success']] },
+      note: { word: 'Note', short: 'Note', full: 'Convert to Note', done: 'Note · Done', turns: [['Note', 'Ready'], ['Done', 'Success']] },
+      folder: { word: 'Move', short: 'Move', full: 'Move to Folder', done: 'Moved · Done', turns: [['Moved', 'Folder'], ['Done', 'Success']] },
+      delete: { word: 'Trash', short: 'Trash', full: 'Move to Trash', done: 'Trash · Done', turns: [['Trashed', 'Done'], ['Task', 'Success']] },
+      delete_perm: { word: 'Delete', short: 'Delete', full: 'Delete Permanently', done: 'Deleted · Done', turns: [['Deleted', 'Done'], ['Task', 'Success']] },
+      discard: { word: 'Delete', short: 'Delete', full: 'Delete Permanently', done: 'Deleted · Done', turns: [['Deleted', 'Done'], ['Task', 'Success']] }
     };
     return map[act || 'save'] || map.save;
   }
@@ -1739,12 +1743,34 @@
     return (h > 0 ? (p2(h) + ':') : '') + p2(m) + ':' + p2(s);
   }
 
-  function formatMtHudTargetDate(ts, shortLabel) {
+  function formatMtHudSchedulePair(ts) {
     var d = new Date(ts), cur = new Date();
     function p2(n) { return n < 10 ? ('0' + n) : String(n); }
     var sameDay = d.getFullYear() === cur.getFullYear() && d.getMonth() === cur.getMonth() && d.getDate() === cur.getDate();
     var hhmm = p2(d.getHours()) + ':' + p2(d.getMinutes());
-    return sameDay ? (shortLabel + ' ' + hhmm) : (p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + hhmm);
+    return sameDay ? ['At', hhmm] : [p2(d.getMonth() + 1) + '/' + p2(d.getDate()), hhmm];
+  }
+
+  function oneCleanWord(str) {
+    var s = String(str || '').replace(/[^\w:+./-]+/g, ' ').trim().split(/\s+/)[0] || '';
+    return s.slice(0, 11);
+  }
+
+  function buildMtHudTurns(msg) {
+    var clean = String(msg || '').replace(/[.!]+$/g, '').trim();
+    if (!clean) return [];
+    var rawWords = clean.replace(/[·—:|/]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    var words = [];
+    for (var i = 0; i < rawWords.length; i++) {
+      var w = oneCleanWord(rawWords[i]);
+      if (w) words.push(w);
+    }
+    if (!words.length) return [];
+    if (words.length === 1) return [[words[0], 'OK']];
+    if (words.length === 2) return [[words[0], words[1]]];
+    if (words.length === 3) return [[words[0], words[1]], [words[2], 'Done']];
+    if (words.length === 4) return [[words[0], words[1]], [words[2], words[3]]];
+    return [[words[0], words[1]], [words[words.length - 2], words[words.length - 1]]];
   }
 
   function buildMtAnalogClockSvg(remMs, targetTs) {
@@ -1763,21 +1789,241 @@
     '</svg>';
   }
 
-  function showMtHandleToast(leftTxt, rightTxt, ms, priorityPin) {
-    var lEl = $('#mtHudLeft'), rEl = $('#mtHudRight'), aEl = $('#mtHudAnalog');
-    if (!lEl || !rEl) return;
-    if (!priorityPin && mtHudToastLockUntil > now()) return;
+  function clearMtHudTurnTimers() {
     clearTimeout(mtHudToastTimer);
-    var dur = ms || (priorityPin ? 7000 : 4800);
+    for (var i = 0; i < mtHudTurnTimers.length; i++) clearTimeout(mtHudTurnTimers[i]);
+    mtHudTurnTimers = [];
+  }
+
+  function showMtHandleTransitional(pairs, totalMs, priorityPin) {
+    var lEl = $('#mtHudLeft'), rEl = $('#mtHudRight'), aEl = $('#mtHudAnalog');
+    if (!lEl || !rEl || !pairs || !pairs.length) return;
+    if (!priorityPin && mtHudToastLockUntil > now()) return;
+    clearMtHudTurnTimers();
+    var dur = totalMs || (priorityPin ? 21000 : 14400);
     if (priorityPin) mtHudToastLockUntil = now() + dur;
-    var lt = String(leftTxt || '').trim().slice(0, 14), rt = String(rightTxt || '').trim().slice(0, 14);
-    lEl.textContent = lt; lEl.classList.toggle('hidden', !lt);
-    rEl.textContent = rt; rEl.classList.toggle('hidden', !rt);
-    if (aEl) aEl.classList.add('hidden');
+    var stepDur = Math.max(2500, Math.round(dur / pairs.length));
+    function renderPair(idx) {
+      var pr = pairs[idx] || pairs[0];
+      var lt = oneCleanWord(pr[0]), rt = oneCleanWord(pr[1]);
+      lEl.textContent = lt; lEl.classList.toggle('hidden', !lt);
+      rEl.textContent = rt; rEl.classList.toggle('hidden', !rt);
+      if (aEl) aEl.classList.add('hidden');
+    }
+    renderPair(0);
+    for (var t = 1; t < pairs.length; t++) {
+      (function (stepIdx) {
+        mtHudTurnTimers.push(setTimeout(function () { renderPair(stepIdx); }, stepIdx * stepDur));
+      })(t);
+    }
     mtHudToastTimer = setTimeout(function () {
       mtHudToastLockUntil = 0;
       syncMtTimerHud();
     }, dur);
+  }
+
+  function showMtHandleToast(leftTxt, rightTxt, ms, priorityPin) {
+    showMtHandleTransitional([[leftTxt, rightTxt]], ms || (priorityPin ? 21000 : 14400), priorityPin);
+  }
+
+  function currentLogScopeKey() {
+    var edOpen = !!($('#editorScrim') && !$('#editorScrim').classList.contains('hidden'));
+    if (edOpen && editorNote && editorNote.id && !editorFileTarget) return 'note:' + editorNote.id;
+    if (typeof folderId === 'string' && folderId) return 'folder:' + folderId;
+    return 'home';
+  }
+
+  function currentLogScopeLabel() {
+    var sk = currentLogScopeKey();
+    if (sk.indexOf('note:') === 0 && editorNote) return (editorNote.title || 'Notepad').slice(0, 18);
+    if (sk.indexOf('folder:') === 0 && typeof currentFolder === 'function') {
+      var fl = currentFolder(folderId);
+      if (fl) return (fl.name || 'Folder').slice(0, 18);
+    }
+    return 'Home';
+  }
+
+  function formatLogTimestampMs(tsMs) {
+    var d = new Date(tsMs || Date.now());
+    function p2(n) { return n < 10 ? ('0' + n) : String(n); }
+    function p3(n) { return n < 10 ? ('00' + n) : (n < 100 ? ('0' + n) : String(n)); }
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' +
+      p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + '.' + p3(d.getMilliseconds());
+  }
+
+  function recordMtLog(tag, msg, explicitScope) {
+    if (!state || !state.prefs) return;
+    var sMsg = String(msg == null ? '' : msg).trim();
+    if (!sMsg) return;
+    state.prefs.mtLogs = state.prefs.mtLogs || {};
+    var sk = explicitScope || currentLogScopeKey();
+    var arr = state.prefs.mtLogs[sk] = state.prefs.mtLogs[sk] || [];
+    arr.push({ ts: Date.now(), tag: String(tag || 'INFO').toUpperCase(), msg: sMsg });
+    if (typeof writeWorkspace === 'function' && workspaceLoaded) {
+      try { writeWorkspace(); } catch (e) { }
+    }
+    if ($('#mtLogScrim') && !$('#mtLogScrim').classList.contains('hidden')) renderMtLogList();
+  }
+
+  function renderMtLogList() {
+    var listEl = $('#mtLogList'), badgeEl = $('#mtLogScopeBadge'), lockBtn = $('#mtLogLockBtn');
+    if (!listEl) return;
+    var sk = currentLogScopeKey();
+    if (badgeEl) badgeEl.textContent = currentLogScopeLabel();
+    var lks = (state.prefs && state.prefs.mtLogLocks) || {};
+    var isLk = !!(lks[sk] && lks[sk].enabled);
+    if (lockBtn) lockBtn.classList.toggle('active', isLk);
+    var arr = (state.prefs && state.prefs.mtLogs && state.prefs.mtLogs[sk]) || [];
+    if (!arr.length) {
+      listEl.innerHTML = '<div class="mt-log-entry"><span class="mt-log-ts">' + esc(formatLogTimestampMs(Date.now())) + '</span><span class="mt-log-tag">[READY]</span><span class="mt-log-msg">No notifications logged in ' + esc(currentLogScopeLabel()) + ' yet.</span></div>';
+      return;
+    }
+    var h = '';
+    for (var i = arr.length - 1; i >= 0; i--) {
+      var e = arr[i];
+      h += '<div class="mt-log-entry"><span class="mt-log-ts">' + esc(formatLogTimestampMs(e.ts)) + '</span><span class="mt-log-tag">[' + esc(e.tag || 'LOG') + ']</span><span class="mt-log-msg">' + esc(e.msg || '') + '</span></div>';
+    }
+    listEl.innerHTML = h;
+  }
+
+  function openMtLogSecurityDialog(draftOverride, explicitScope) {
+    refreshLockConfig();
+    var sk = explicitScope || currentLogScopeKey();
+    var scope = 'mtlog_' + sk;
+    state.prefs.mtLogLocks = state.prefs.mtLogLocks || {};
+    var sc = (lockConfig.sectionSecrets && lockConfig.sectionSecrets[scope]) || {};
+    var cur = state.prefs.mtLogLocks[sk] || { enabled: false, mode: 'none', requireBoth: false };
+    var d = draftOverride || {
+      enabled: !!cur.enabled,
+      mode: cur.mode || 'none',
+      requireBoth: !!cur.requireBoth,
+      pinVal: '', passVal: ''
+    };
+    var bioAvail = !!lockConfig.biometricAvailable;
+    var needPinBox = authModeNeedsPin(d.mode);
+    var needPassBox = authModeNeedsPass(d.mode);
+    var showBothBox = d.mode.indexOf('_') >= 0;
+    var body =
+      '<div class="compact-form">' +
+        '<div class="stealth-block">' +
+          '<div class="split-org-head"><span>LOG TERMINAL LOCK (' + esc(currentLogScopeLabel().toUpperCase()) + ')</span><span>' + (d.enabled ? 'ON' : 'OFF') + '</span></div>' +
+          '<label class="split-org-head" style="justify-content:flex-start;gap:8px;cursor:pointer;margin-bottom:6px">' +
+            '<input type="checkbox" id="mtLogLockEnChk"' + (d.enabled ? ' checked' : '') + '>' +
+            '<span>Enable Lock for this Log Terminal</span>' +
+          '</label>' +
+          '<select class="tax-select" id="mtLogAuthSel" style="width:100%;margin-bottom:6px">' +
+            '<option value="none">None (Unlocked)</option>' +
+            '<option value="biometric">Biometric Only</option>' +
+            '<option value="pin">Exclusive PIN Only</option>' +
+            '<option value="password">Exclusive Password Only</option>' +
+            '<option value="bio_pin">Biometric + Exclusive PIN</option>' +
+            '<option value="bio_pass">Biometric + Exclusive Password</option>' +
+            '<option value="pin_pass">Exclusive PIN + Exclusive Password</option>' +
+            '<option value="bio_pin_pass">Biometric + PIN + Password</option>' +
+          '</select>' +
+          '<div class="compact-form' + ((needPinBox || needPassBox) ? '' : ' hidden') + '">' +
+            '<input class="dialog-input' + (needPinBox ? '' : ' hidden') + '" id="mtLogPinInp" type="password" inputmode="numeric" value="' + esc(d.pinVal || '') + '" placeholder="' + (sc.hasPin ? 'Exclusive PIN set (change)' : 'Set Exclusive PIN (4+)') + '">' +
+            '<input class="dialog-input' + (needPassBox ? '' : ' hidden') + '" id="mtLogPassInp" type="password" value="' + esc(d.passVal || '') + '" placeholder="' + (sc.hasPass ? 'Exclusive Pass set (change)' : 'Set Exclusive Password (4+)') + '">' +
+          '</div>' +
+          '<label id="mtLogBothWrap" class="' + (showBothBox ? '' : 'hidden') + '" style="font-size:11px;display:inline-flex;align-items:center;gap:5px;margin:2px 0 6px"><input type="checkbox" id="mtLogBothChk"' + (d.requireBoth ? ' checked' : '') + '><span>Require Both Selected Factors</span></label>' +
+        '</div>' +
+      '</div>';
+
+    function snapLogDraft() {
+      if ($('#mtLogLockEnChk')) d.enabled = !!$('#mtLogLockEnChk').checked;
+      if ($('#mtLogAuthSel')) d.mode = $('#mtLogAuthSel').value || 'none';
+      if ($('#mtLogBothChk')) d.requireBoth = !!$('#mtLogBothChk').checked;
+      if ($('#mtLogPinInp')) d.pinVal = ($('#mtLogPinInp').value || '').trim();
+      if ($('#mtLogPassInp')) d.passVal = ($('#mtLogPassInp').value || '').trim();
+    }
+
+    showDialog({
+      dialogId: 'mtlog-security:' + sk,
+      reopen: function () { openMtLogSecurityDialog(d, sk); },
+      icon: '&#128274;', eyebrow: 'LOG TERMINAL SECURITY', title: 'Log Terminal Lock', body: body,
+      actions: [
+        { label: 'Reset', danger: true, onClick: function () {
+          if (hasNative() && window.NativeNotes.clearSectionSecret) { window.NativeNotes.clearSectionSecret(scope, 'both'); refreshLockConfig(); }
+          state.prefs.mtLogLocks[sk] = { enabled: false, mode: 'none', requireBoth: false };
+          delete sessionUnlocked[scope];
+          writeWorkspace(); closeDialog(); renderMtLogList(); showToast('Log lock reset.');
+        } },
+        { label: 'Cancel', onClick: closeDialog },
+        { label: 'Save Lock', primary: true, onClick: function () {
+          snapLogDraft();
+          if (d.mode !== 'none') d.enabled = true;
+          if (!d.enabled || d.mode === 'none') {
+            state.prefs.mtLogLocks[sk] = { enabled: false, mode: 'none', requireBoth: false };
+            sessionUnlocked[scope] = true;
+            closeDialog(); writeWorkspace(); renderMtLogList(); showToast('Log Terminal lock off.');
+            return;
+          }
+          var reqPin = authModeNeedsPin(d.mode), reqPass = authModeNeedsPass(d.mode);
+          if (reqPin && !sc.hasPin && d.pinVal.length < 4) { showToast('Enter a 4+ digit PIN.'); return; }
+          if (reqPass && !sc.hasPass && d.passVal.length < 4) { showToast('Enter a 4+ char Password.'); return; }
+          if (authModeNeedsBio(d.mode) && !bioAvail) { showToast('Device biometric unavailable.'); return; }
+          if (hasNative() && window.NativeNotes.setSectionSecret) {
+            if (d.pinVal.length >= 4) {
+              var pr = JSON.parse(window.NativeNotes.setSectionSecret(scope, 'pin', d.pinVal) || '{}');
+              if (!pr.ok) { showToast(pr.error || 'PIN save failed.'); return; }
+            }
+            if (d.passVal.length >= 4) {
+              var psr = JSON.parse(window.NativeNotes.setSectionSecret(scope, 'password', d.passVal) || '{}');
+              if (!psr.ok) { showToast(psr.error || 'Password save failed.'); return; }
+            }
+            refreshLockConfig();
+          }
+          state.prefs.mtLogLocks[sk] = { enabled: true, mode: d.mode, requireBoth: !!d.requireBoth };
+          sessionUnlocked[scope] = true;
+          closeDialog(); writeWorkspace(); renderMtLogList(); showToast('Log lock saved.');
+        } }
+      ]
+    });
+    if ($('#mtLogLockEnChk')) $('#mtLogLockEnChk').onchange = function () {
+      snapLogDraft(); d.enabled = !!this.checked;
+      if (!d.enabled) d.mode = 'none';
+      else if (d.mode === 'none') d.mode = bioAvail ? 'biometric' : 'pin';
+      openMtLogSecurityDialog(d, sk);
+    };
+    if ($('#mtLogAuthSel')) {
+      $('#mtLogAuthSel').value = d.mode || 'none';
+      $('#mtLogAuthSel').onchange = function () {
+        snapLogDraft(); d.mode = this.value || 'none'; d.enabled = (d.mode !== 'none');
+        openMtLogSecurityDialog(d, sk);
+      };
+    }
+  }
+
+  function openMtLogTerminal() {
+    var sk = currentLogScopeKey(), scope = 'mtlog_' + sk;
+    var cfg = (state.prefs && state.prefs.mtLogLocks && state.prefs.mtLogLocks[sk]) || null;
+    function showTerminal() {
+      renderMtLogList();
+      if ($('#mtLogScrim')) $('#mtLogScrim').classList.remove('hidden');
+      if ($('#mtLogBackBtn')) $('#mtLogBackBtn').onclick = function () {
+        delete sessionUnlocked[scope];
+        if ($('#mtLogScrim')) $('#mtLogScrim').classList.add('hidden');
+      };
+      if ($('#mtLogResetBtn')) $('#mtLogResetBtn').onclick = function () {
+        if (!state.prefs) state.prefs = {};
+        state.prefs.mtLogs = state.prefs.mtLogs || {};
+        state.prefs.mtLogs[sk] = [];
+        writeWorkspace();
+        renderMtLogList();
+        showToast('Logs reset.', true);
+      };
+      if ($('#mtLogLockBtn')) $('#mtLogLockBtn').onclick = function () {
+        openMtLogSecurityDialog(null, sk);
+      };
+    }
+    if (cfg && cfg.enabled && cfg.mode && cfg.mode !== 'none' && !sessionUnlocked[scope]) {
+      promptUnlock(scope, 'Log Terminal Locked', 'Verify lock to open Log Terminal.', true, function () {
+        sessionUnlocked[scope] = true;
+        showTerminal();
+      });
+      return;
+    }
+    showTerminal();
   }
 
   function findClosestActiveTimerItem() {
@@ -1806,9 +2052,19 @@
     }
     var rem = Math.max(0, actItem.expiresAt - now());
     var lbls = timerActionLabels(actItem.expireAction || 'save');
-    lEl.textContent = formatMtHudTargetDate(actItem.expiresAt, lbls.short);
-    lEl.classList.remove('hidden');
     var mode = (state.prefs && state.prefs.mtHudClockMode === 'analog') ? 'analog' : 'digital';
+    var showSched = (Math.floor(Date.now() / 4000) % 4 === 3) && mode !== 'analog';
+    if (showSched) {
+      var sp = formatMtHudSchedulePair(actItem.expiresAt);
+      lEl.textContent = sp[0];
+      lEl.classList.remove('hidden');
+      if (aEl) { aEl.innerHTML = ''; aEl.classList.add('hidden'); }
+      rEl.textContent = sp[1];
+      rEl.classList.remove('hidden');
+      return;
+    }
+    lEl.textContent = lbls.word;
+    lEl.classList.remove('hidden');
     if (mode === 'analog' && aEl) {
       rEl.textContent = ''; rEl.classList.add('hidden');
       aEl.innerHTML = buildMtAnalogClockSvg(rem, actItem.expiresAt);
@@ -1918,8 +2174,9 @@
     if (changed) {
       var lastDone = doneLabelsList[doneLabelsList.length - 1] || timerActionLabels('save');
       var toastTxt = lastDone.done + ' · Success';
-      showMtHandleToast(lastDone.short, 'Done · Success', 7000, true);
-      showToast(toastTxt);
+      recordMtLog('TIMER', toastTxt);
+      showMtHandleTransitional(lastDone.turns || [['Done', 'Success']], 21000, true);
+      showToast(toastTxt, true);
       persist(toastTxt);
       if (typeof playUiSound === 'function') playUiSound('notify');
       return;
@@ -1985,7 +2242,7 @@
     return (d.innerText || d.textContent || '').replace(/\s+/g, ' ').trim();
   }
 
-  function showToast(msg) {
+  function showToast(msg, skipLog) {
     var el = $('#toast');
     if (!el) return;
     var sMsg = String(msg == null ? '' : msg).trim();
@@ -1997,20 +2254,13 @@
     el.style.visibility = '';
     void el.offsetWidth;
     el.classList.add('show');
+    if (sMsg && skipLog !== true) {
+      var logTag = /reset/i.test(sMsg) ? 'RESET' : (/timer/i.test(sMsg) ? 'TIMER' : (/save|created/i.test(sMsg) ? 'SAVE' : 'TOAST'));
+      recordMtLog(logTag, sMsg);
+    }
     if (sMsg && !findClosestActiveTimerItem()) {
-      var clean = sMsg.replace(/\.$/, '').trim();
-      var pts = clean.split(/\s*[·—:]\s*/);
-      var lHud = '', rHud = '';
-      if (pts.length >= 2) {
-        lHud = (pts[0] || '').trim().slice(0, 12);
-        rHud = (pts.slice(1).join(' ') || '').trim().slice(0, 12);
-      } else {
-        var words = clean.split(/\s+/).filter(Boolean);
-        if (words.length <= 1) { lHud = clean.slice(0, 12); rHud = 'OK'; }
-        else if (words.length === 2) { lHud = words[0].slice(0, 12); rHud = words[1].slice(0, 12); }
-        else { lHud = words[0].slice(0, 12); rHud = words.slice(-1)[0].slice(0, 12); }
-      }
-      if (lHud) showMtHandleToast(lHud, rHud, 4800, false);
+      var turns = buildMtHudTurns(sMsg);
+      if (turns.length) showMtHandleTransitional(turns, 14400, false);
     }
     toastTimer = setTimeout(function () {
       el.classList.remove('show');
@@ -2021,7 +2271,7 @@
           el.style.visibility = 'hidden';
         }
       }, 220);
-    }, 2200);
+    }, 3400);
   }
 
   // ---- Notifications (Notes, Articles, Folders, Files, Categories & Tags) ----
@@ -8498,12 +8748,12 @@
       icon: '&#8635;', eyebrow: 'FULL SETTINGS RESET', title: 'Reset All Settings to Stock?',
       body: '<p class="dialog-copy">Resets all 6 Settings sections (<b>Security &amp; Locks</b>, <b>Theme Studio</b>, <b>Icon &amp; Disguise</b>, <b>Notification Bar</b>, <b>Backup &amp; Reset</b> prefs, and <b>FAQ / Guide / Gesture</b> settings) back to factory defaults.<br>Your Notes, Articles, Folders, and Files remain safe.</p>',
       actions: [
-        { label: 'Cancel', onClick: closeDialog },
         { label: 'Full Reset', danger: true, onClick: function () {
           closeDialog();
           if (lockConfig.appLock) promptUnlock('app', 'Verify to Reset Settings', 'Verify App Lock before full settings reset.', true, execAll);
           else execAll();
-        } }
+        } },
+        { label: 'Cancel', onClick: closeDialog }
       ]
     });
   }
@@ -8526,8 +8776,8 @@
       ['help', '?', 'FAQ, Guide & About', 'How to Use · UI Maps · License (' + langLabel + ')', 'Notes ' + APP_VERSION]
     ];
     area.innerHTML = '<div class="content-heading settings-heading">' +
-      '<div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div>' +
       '<button type="button" class="settings-full-reset-btn" id="btnSettingsFullReset" title="Reset All Settings to Stock">&#8635; Full Reset</button>' +
+      '<div class="content-heading-left"><h2>' + esc(t('settingsTools')) + '</h2></div>' +
       '<span class="result-total">Notes ' + esc(APP_VERSION) + '</span>' +
     '</div>';
     var grid = document.createElement('div'); grid.className = 'more-grid';
@@ -8626,12 +8876,15 @@
     activeLockScope = scopeKey || 'app';
     refreshLockConfig();
     var map = lockConfig.sectionSecrets || {}, sc = map[activeLockScope] || {};
-    var isMtScope = activeLockScope.indexOf('mt_') === 0;
+    var isMtScope = activeLockScope.indexOf('mt_') === 0 || activeLockScope.indexOf('mtlog_') === 0;
     var bioAvail = !!lockConfig.biometricAvailable;
 
     if (isMtScope) {
-      var mtNote = (editorNote && ('mt_' + editorNote.id) === activeLockScope) ? editorNote : null;
-      var mtCfg = (mtNote && mtNote.mtLock) || { mode: 'pin', requireBoth: false };
+      var isLogLock = activeLockScope.indexOf('mtlog_') === 0;
+      var mtNote = (!isLogLock && editorNote && ('mt_' + editorNote.id) === activeLockScope) ? editorNote : null;
+      var mtCfg = isLogLock
+        ? ((state.prefs && state.prefs.mtLogLocks && state.prefs.mtLogLocks[activeLockScope.slice(6)]) || { mode: 'pin', requireBoth: false })
+        : (activeLockScope === 'mt_home' ? ((state.prefs && state.prefs.homeMtLock) || { mode: 'pin', requireBoth: false }) : ((mtNote && mtNote.mtLock) || { mode: 'pin', requireBoth: false }));
       var m = mtCfg.mode || 'pin', reqBoth = !!mtCfg.requireBoth || m.indexOf('_') >= 0;
       var hasMtPin = !!sc.hasPin && authModeNeedsPin(m);
       var hasMtPass = !!sc.hasPass && authModeNeedsPass(m);
@@ -8645,7 +8898,7 @@
       };
       lockCallback = function () { sessionUnlocked[activeLockScope] = true; activeUnlockFlow = null; closeLockScreen(); onGranted(); };
       lockCancelable = cancelable;
-      $('#lockEyebrow').textContent = 'MINI THEATRE LOCK';
+      $('#lockEyebrow').textContent = isLogLock ? 'LOG TERMINAL LOCK' : 'MINI THEATRE LOCK';
       $('#lockTitle').textContent = title || 'Unlock Mini Theatre';
       $('#lockSecretInput').value = '';
       var showPassFirst = !hasMtPin && hasMtPass;
@@ -12625,8 +12878,8 @@
       icon: '&#128274;', eyebrow: 'SPACED ZERO-SCROLL SECURITY', title: 'App, Section & Notepad Locks',
       wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { secDraft = null; closeDialog(); } },
         { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('locks'); } },
+        { label: 'Back', isBack: true, onClick: function () { secDraft = null; closeDialog(); } },
         { label: 'Save Locks', primary: true, onClick: function () {
           snapshotDraft();
           var anySec = false; for (var k in secDraft.sectionLocks) if (secDraft.sectionLocks[k]) anySec = true;
@@ -12947,10 +13200,10 @@
     return {
       format: 'unique-select-notes-theme',
       schemaVersion: 6,
-      appVersion: '3.0.33',
+      appVersion: '3.0.34',
       studioKind: 'visual-theme',
       _documentation: {
-        guide: 'Complete Unique Select Notes v3.0.33 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer) aligned cleanly with formatting toolbar edges, unified Home dock across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel & non-colliding Left/Right Timer/Clock HUD (7s completion persistence & symmetrical 34px dividers), Native TextureView/MediaCodec Mini Theatre Player, Pin & Floating, Image Watermarks & Cropper, Interactive Widgets, Custom Live Effects & Tap/Multi-Touch Interactive Live Wallpapers (no built-in presets), Uniform Whole-Screen Night Mode Overlay Across All Themes, Theme Studio (UI Sounds -> Themes -> Combined -> Live & Trackball), Ordered Archive Explorer & Gallery Slide Panel, Trackball, Cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
+        guide: 'Complete Unique Select Notes v3.0.34 Visual & Element Design Map. Covers EVERY button, icon, tiny badge/indicator, top & bottom slide panels, ice-frost 10-button Notepad slide panel (#editorToolsDrawer) aligned cleanly with formatting toolbar edges, unified Home dock across Notepad & Mini Theatre Fullscreen, Home Screen Mini Theatre panel & single-word Left/Right transitional Timer/Clock HUD (14.4s toast / 21s done persistence & symmetrical 34px dividers), hold-handle Log Terminal with independent scope & lock + YYYY-MM-DD HH:MM:SS.mmm logs, Native TextureView/MediaCodec Mini Theatre Player, Pin & Floating, Image Watermarks & Cropper, Interactive Widgets, Custom Live Effects & Tap/Multi-Touch Interactive Live Wallpapers (no built-in presets), Uniform Whole-Screen Night Mode Overlay Across All Themes, Theme Studio (UI Sounds -> Themes -> Combined -> Live), Ordered Archive Explorer & Gallery Slide Panel, Trackball, Cursor, radial menu, Files + mode, per-Note/Article/Folder Auth Combination Locks, independent Home/Note Mini Theatre Locks, HTML5 plugin viewer, and CSS animation hook. Supply .usntheme ZIP (manifest.json + theme.css + media/*) OR .usntheme.json.',
         usnthemeZipLayout: {
           'manifest.json': 'Visual theme specification with tokens, cssRules, iconOverrides, behaviors, animation & background media',
           'theme.css': 'Custom CSS & @keyframes applied across every surface, badge, indicator, card, drawer, dock, trackball & dialog',
@@ -13005,7 +13258,7 @@
       id: base.id || ('theme_' + uid()),
       name: sampleName || base.name || 'Custom Visual Theme',
       author: base.author || 'Unique Select Community',
-      description: base.description || 'Created for Unique Select Notes 3.0.33 Visual Studio',
+      description: base.description || 'Created for Unique Select Notes 3.0.34 Visual Studio',
       category: base.category || 'Custom',
       tags: base.tags || 'cinema, animated, palette',
       subSection: base.subSection || '',
@@ -13046,8 +13299,8 @@
     var snd = clone((base.sounds || (state.prefs && state.prefs.sounds)) || { enabled: true, preset: 'crystal', volume: 70, map: {} });
     vis.format = 'unique-select-notes-combined';
     vis.studioKind = 'combined-theme-audio';
-    vis.appVersion = '3.0.33';
-    vis._documentation.guide = 'Unique Select Notes v3.0.33 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
+    vis.appVersion = '3.0.34';
+    vis._documentation.guide = 'Unique Select Notes v3.0.34 Combined Theme + UI Audio + Background Media + Interactive Behaviors Map. Combines complete Visual Design tokens/animations/media + interactive behaviors + ALL ' + UI_SOUND_EVENTS.length + ' tiny element sound mappings & ambient audio.';
     vis._documentation.usnthemeZipLayout['sounds/'] = 'UI element audio files auto-mapped to ALL ' + UI_SOUND_EVENTS.length + ' UI_SOUND_EVENTS + bgAudio';
     vis._documentation.soundPresets = ['crystal', 'mechanical', 'soft', 'sci-fi', 'retro', 'none'];
     vis._documentation.soundEvents = UI_SOUND_EVENTS.map(function (ev) { return { key: ev[0], element: ev[1] }; });
@@ -13193,7 +13446,7 @@
             tokens: obj.tokens || {}, iconOverrides: obj.iconOverrides || {}, behaviors: Array.isArray(obj.behaviors || obj.interactive) ? (obj.behaviors || obj.interactive) : [], cssRules: obj.cssRules || '',
             sounds: extractedSnd || { enabled: true, preset: 'crystal', volume: 70, map: {} },
             soundPackId: syncedSnd ? syncedSnd.id : '',
-            appVersion: obj.appVersion || '3.0.33', assignedNumber: null, createdAt: now(), updatedAt: now()
+            appVersion: obj.appVersion || '3.0.34', assignedNumber: null, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || [];
           ensureCombinedNumbers();
@@ -13317,6 +13570,9 @@
     ['ed_find_go', 'Notepad Search Send Kite Button'], ['ed_find_rep', 'Notepad Search & Replace Bar'],
     ['clip_np_btn', 'Clipboard Notepad Toolbar Action'],
     ['settings_reset', 'Settings / Studio Reset Button'], ['night_toggle', 'Night Mode Overlay Toggle'],
+    ['mt_log_handle', 'Mini Theatre Log Terminal Bar'],
+    ['mt_log_reset', 'Log Terminal Reset Button'],
+    ['mt_log_lock', 'Log Terminal Lock Icon'],
     ['bg_live_import', 'Live Effects & Interactive Wallpaper Import']
   ];
 
@@ -13353,7 +13609,7 @@
       '<button type="button" class="subtab-btn' + (which === 'sounds' ? ' active' : '') + '" data-st-tab="sounds">UI Sounds</button>' +
       '<button type="button" class="subtab-btn' + (which === 'visual' ? ' active' : '') + '" data-st-tab="visual">Themes</button>' +
       '<button type="button" class="subtab-btn' + (which === 'combined' ? ' active' : '') + '" data-st-tab="combined">Combined</button>' +
-      '<button type="button" class="subtab-btn' + (which === 'live' ? ' active' : '') + '" data-st-tab="live">Live &amp; Trackball</button>' +
+      '<button type="button" class="subtab-btn' + (which === 'live' ? ' active' : '') + '" data-st-tab="live">Live</button>' +
     '</div>';
   }
 
@@ -13403,10 +13659,10 @@
     return {
       format: 'unique-select-notes-soundpack',
       schemaVersion: 4,
-      appVersion: '3.0.33',
+      appVersion: '3.0.34',
       studioKind: 'ui-sounds',
       _documentation: {
-        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.33. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
+        guide: 'Complete UI Sounds Library & Package Map for Unique Select Notes v3.0.34. Assign synthesized presets or custom audio files (.mp3/.wav/.ogg/.m4a or base64 dataUri) to ANY of all ' + UI_SOUND_EVENTS.length + ' UI element/badge/indicator sound events or bgAudio.',
         usnthemeZipLayout: {
           'manifest.json': 'Sound pack manifest with sounds.preset, sounds.volume, sounds.map, sounds.defaultAudio & sounds.bgAudio',
           'sounds/': 'Audio files named <eventKey>_<file>.mp3/.wav/.ogg for auto-mapping on import'
@@ -13726,10 +13982,10 @@
     showDialog({
       dialogId: 'theme-sounds',
       reopen: openThemeSoundsDialog,
-      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.33', title: 'UI Sounds Library & Studio', wide: true, body: body,
+      icon: '&#9835;', eyebrow: 'UI SOUNDS STUDIO · v3.0.34', title: 'UI Sounds Library & Studio', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('sounds', false); persist('UI Sounds reset to defaults.'); openThemeSoundsDialog(); } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Save Engine', primary: true, onClick: function () {
           snd.enabled = !!$('#sndOnChk').checked;
           snd.preset = $('#sndPresetSel').value;
@@ -13857,9 +14113,9 @@
       openReorderSoundPacksDialog();
     };
     if ($('#spMapBtn')) $('#spMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.33-UI-Sounds-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialSoundSpecObj('Unique-Select-Notes-v3.0.34-UI-Sounds-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.33-map.usnsound.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-ui-sounds-v3.0.34-map.usnsound.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#spImportBtn')) $('#spImportBtn').onclick = function () {
@@ -14013,10 +14269,10 @@
     showDialog({
       dialogId: 'combined-studio',
       reopen: openCombinedStudioDialog,
-      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.33', title: 'Combined Theme & Audio Studio', wide: true, body: body,
+      icon: '&#10022;', eyebrow: 'COMBINED STUDIO · v3.0.34', title: 'Combined Theme & Audio Studio', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('all', true); persist('Combined Theme & Audio reset to defaults.'); openCombinedStudioDialog(); } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Done', primary: true, onClick: closeDialog }
       ]
     });
@@ -14110,9 +14366,9 @@
       openReorderCombinedDialog();
     };
     if ($('#cbMapBtn')) $('#cbMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.33-Combined-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialCombinedSpecObj('Unique-Select-Notes-v3.0.34-Combined-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.33-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-combined-v3.0.34-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#cbImportBtn')) $('#cbImportBtn').onclick = function () {
@@ -14154,7 +14410,7 @@
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: clone(state.prefs.themeAnim || { preset: 'none', speedSec: 4, customCss: '' }),
             media: packMed, sounds: clone(state.prefs.sounds || { enabled: true, preset: 'crystal', volume: 70, map: {} }),
-            appVersion: '3.0.33', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
+            appVersion: '3.0.34', assignedNumber: (state.combinedThemes || []).length + 1, createdAt: now(), updatedAt: now()
           };
           state.combinedThemes = state.combinedThemes || []; state.combinedThemes.unshift(cbPack); state.prefs.activeCombinedId = cbPack.id;
           closeDialog(); persist('Saved combined pack "' + nm + '".'); openCombinedStudioDialog();
@@ -14352,10 +14608,10 @@
     showDialog({
       dialogId: 'theme-studio',
       reopen: openThemeStudioDialog,
-      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.33', title: 'Theme Library & Studio', wide: true, body: body,
+      icon: '&#9681;', eyebrow: 'VISUAL THEME STUDIO · v3.0.34', title: 'Theme Library & Studio', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('visual', true); persist('Visual theme reset to defaults.'); openThemeStudioDialog(); } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Done', primary: true, onClick: closeDialog }
       ]
     });
@@ -14460,9 +14716,9 @@
       openReorderThemesDialog();
     };
     if ($('#thMapBtn')) $('#thMapBtn').onclick = function () {
-      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.33-Visual-Theme-Map'), null, 2);
+      var spec = JSON.stringify(buildOfficialThemeSpecObj('Unique-Select-Notes-v3.0.34-Visual-Theme-Map'), null, 2);
       if (hasNative() && window.NativeNotes.exportRawFile) {
-        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.33-map.usntheme.json', 'application/json', 'save');
+        window.NativeNotes.exportRawFile(spec, 'usn-visual-theme-v3.0.34-map.usntheme.json', 'application/json', 'save');
       } else showToast('Native file save unavailable.');
     };
     if ($('#thImportBtn')) $('#thImportBtn').onclick = function () {
@@ -14508,7 +14764,7 @@
             baseMode: state.prefs.theme, accentHex: state.prefs.themeHex, themeOpacity: state.prefs.themeOpacity,
             scrollWidth: state.prefs.scrollWidth, scrollOpacity: state.prefs.scrollOpacity,
             animation: { preset: ($('#thNewAnimSel') && $('#thNewAnimSel').value) || (state.prefs.themeAnim && state.prefs.themeAnim.preset) || 'none', speedSec: 4, customCss: (state.prefs.themeAnim && state.prefs.themeAnim.customCss) || '' },
-            media: packMed, appVersion: '3.0.33', assignedNumber: (state.themes || []).length + 1,
+            media: packMed, appVersion: '3.0.34', assignedNumber: (state.themes || []).length + 1,
             createdAt: now(), updatedAt: now()
           };
           state.themes = state.themes || []; state.themes.unshift(pack); state.prefs.activeThemeId = pack.id;
@@ -14570,8 +14826,8 @@
       reopen: openPaletteNightDialog,
       icon: '&#9681;', eyebrow: 'THEME STUDIO · PALETTE', title: 'Palette & Night Mode', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('visual', false); persist('Palette & Night Mode reset.'); openPaletteNightDialog(); } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Apply', primary: true, onClick: function () {
           var hex = validHex($('#hexInput').value); if (!hex) { showToast('Enter valid HEX like #38BDF8'); return; }
           pushPaletteNightLive(false);
@@ -14628,13 +14884,13 @@
       reopen: openBgTransparencyDialog,
       icon: '&#9681;', eyebrow: 'APPEARANCE · TRANSPARENCY', title: 'Background & Transparency', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () {
           state.prefs.themeOpacity = 82; state.prefs.themeBlur = false;
           state.prefs.notepadSeeThrough = false; state.prefs.notepadBox = false;
           if (state.prefs.ambience) { state.prefs.ambience.enabled = false; state.prefs.ambience.image = null; state.prefs.ambience.gif = null; state.prefs.ambience.video = null; state.prefs.ambience.livePreset = 'none'; }
           applyTheme(true); syncAmbienceDom(); persist('Background & transparency reset.'); openBgTransparencyDialog();
         } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Apply', primary: true, onClick: function () {
           state.prefs.themeOpacity = parseInt($('#themeOpRange').value, 10) || 82;
           state.prefs.themeBlur = !!blurOn;
@@ -14677,11 +14933,11 @@
       reopen: openLangTimeDialog,
       icon: '&#127760;', eyebrow: 'REGION & TIME', title: 'Language & Time', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () {
           state.prefs.lang = 'en'; state.prefs.timeFormat = '12h'; state.prefs.timezone = 'auto';
           applyTheme(true); applyStaticTranslations(); persist('Language & time reset.'); openLangTimeDialog();
         } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Apply', primary: true, onClick: function () {
           state.prefs.lang = $('#langSel').value;
           state.prefs.timeFormat = $('#timeFmtSel').value;
@@ -14712,13 +14968,13 @@
       reopen: openDisplayMediaDialog,
       icon: '&#9881;', eyebrow: 'LAYOUT & MEDIA', title: 'Display, Scroll & Media', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () {
           state.prefs.appFullscreen = false; state.prefs.scrollWidth = 5; state.prefs.scrollOpacity = 55;
           state.prefs.defaultMediaWidth = 50; state.prefs.defaultMediaHeight = 0;
           state.prefs.snapCapturePref = { mode: 'ask', folderPath: '' };
           applyTheme(true); syncFullscreenMode(); persist('Display & media reset.'); openDisplayMediaDialog();
         } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Apply', primary: true, onClick: function () {
           state.prefs.appFullscreen = !!($('#appFsChk') && $('#appFsChk').checked);
           state.prefs.scrollWidth = parseInt($('#scrWRange').value, 10) || 5;
@@ -14874,8 +15130,8 @@
       reopen: function () { openStealthSettings(d); },
       icon: '&#9737;', eyebrow: 'ONE-GLANCE STEALTH & DISGUISE', title: 'Icon & Disguise', wide: true, body: body,
       actions: [
-        { label: 'Cancel', onClick: function () { pendingStealthDraft = null; closeDialog(); } },
         { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('stealth'); openStealthSettings(); } },
+        { label: 'Cancel', onClick: function () { pendingStealthDraft = null; closeDialog(); } },
         { label: 'Apply & Save', primary: true, onClick: function () {
           snapshotStealthUi();
           if (d.mode === 'calculator' && d.authMode === 'none') {
@@ -15105,8 +15361,8 @@
             '</div>' +
             '<p class="dialog-copy">Steps: Title -> Content -> Type -> Subsection -> Folder -> Category -> Tags. Type &amp; send "reset" on Reset to clear; Done saves immediately at any step (Drafts sync automatically even when app is closed).</p>',
       actions: [
-        { label: 'Back', isBack: true, onClick: closeDialog },
         { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('notif'); openNotificationSettings(); } },
+        { label: 'Back', isBack: true, onClick: closeDialog },
         { label: 'Apply', primary: true, onClick: function () {
           var on = $('#notifQuickChk').checked;
           if (on && hasNative() && window.NativeNotes.requestNotificationPermission) window.NativeNotes.requestNotificationPermission();
@@ -15131,31 +15387,31 @@
       ['4. Nested Subfolders & External Share Import', 'Create nested subfolders and move folders inside subfolders cleanly. Sharing any file(s) from an external app directly into Notes imports them automatically into Files with origin tracking.'],
       ['5. Cross-Section Multi-Select, Merge & Scoped Export', 'Long-press cards across multiple sections without losing your selection ("Done (N)"), then Merge 2+ Notes/Articles or Folders in Ascending/Descending order or Export any Specific Section or selection as ZIP / 7z.'],
       ['6. Settings Backup & Restore + Exact Timer', 'In Settings -> Backup & Export, use the top Settings Backup & Restore controls to back up or restore themes, HEX color, opacity, lock toggles, ambience, sounds, and time/language separately from Workspace backups. Exact Timer also supports "Delete Permanently" when a countdown expires.'],
-      ['7. Visual Theme, Combined, UI Sounds & Live/Trackball Studios (v3.0.33)', 'Open Theme Studio -> Themes & UI Sounds (tabs: UI Sounds, Themes, Combined, Live & Trackball), Watermarks, Palette & Night (uniform whole-screen Night Mode across all workspace themes), BG & Opacity (Blur / No Blur), Display & Media, and Language & Time (last).'],
-      ['8. Custom Live Effects, Interactive Wallpapers & Timers (v3.0.33)', 'Import custom live wallpaper effects (.css/.json/.html/.zip) and interactive tap/multi-touch wallpapers directly inside Live & Trackball without pre-bundled animations. Timers default to Save Note, clear duration inputs after reset/completion, notify Notification Tile, and show non-colliding left/right handle HUD alerts + Digital/Analog clock.'],
-      ['9. Trackball Gestures, Settings Reset & Archive Gallery (v3.0.33)', 'Full Settings Reset plus per-interface Reset buttons beside Back/Cancel across all 6 Settings cards, edge-aligned Notepad formatting toolbar matching the Arrow Slide Panel boundaries with full Redo visibility, theme-tinted Search Send Kite, and MediaCodec Mini Theatre player.']
+      ['7. Visual Theme, Combined, UI Sounds & Live Studios (v3.0.34)', 'Open Theme Studio -> Themes & UI Sounds (tabs: UI Sounds, Themes, Combined, Live), Watermarks, Palette & Night (uniform whole-screen Night Mode across all workspace themes), BG & Opacity (Blur / No Blur), Display & Media, and Language & Time (last).'],
+      ['8. Custom Live Effects, Interactive Wallpapers & Timers (v3.0.34)', 'Import custom live wallpaper effects (.css/.json/.html/.zip) and interactive tap/multi-touch wallpapers directly inside Live without pre-bundled animations. Timers show single-word transitional left/right handle HUD alerts (3x display duration) plus Digital/Analog clock.'],
+      ['9. Log Terminal, Independent MT Locks & Settings Reset (v3.0.34)', 'Long-press the Mini Theatre handle bar to reveal the scoped Log Terminal bar with millisecond YYYY-MM-DD HH:MM:SS.mmm history and independent Reset + Lock controls. Home Screen and every Note/Article Mini Theatre have independent single-column Lock settings, and Reset appears first across dialogs.']
     ];
     var html = '<div class="trash-folder-list" style="max-height:58vh">';
     for (var i = 0; i < faqs.length; i++) html += '<div class="faq-item"><div class="faq-q">' + esc(faqs[i][0]) + '</div><div class="faq-a">' + esc(faqs[i][1]) + '</div></div>';
     html += '</div>';
-    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.33', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
+    showDialog({ dialogId: 'faq-guide', icon: '?', eyebrow: 'USER GUIDE · v3.0.34', title: t('faqGuide'), wide: true, body: html, actions: [{ label: 'Back', isBack: true, onClick: goDialogBack }, { label: 'Close', primary: true, onClick: closeDialog }] });
   }
 
   function openHelpAboutDialog() {
     var langLabel = (state.prefs.lang || 'en').toUpperCase();
     var body =
-      '<div class="action-hub-grid" style="margin-bottom:0">' +
-        '<button class="action-hub-btn" id="helpOpenFaqBtn">' + SVG_ART + '<span>How to Use · FAQ</span></button>' +
-        '<button class="action-hub-btn" id="helpOpenAboutBtn">' + SVG_EDIT_SM + '<span>About &amp; Support</span></button>' +
-        '<button class="action-hub-btn full-span" id="helpOpenLicBtn">' + SVG_FILE + '<span>License</span></button>' +
+      '<div class="action-list" style="margin-bottom:0">' +
+        '<button type="button" id="helpOpenFaqBtn">' + SVG_ART + '<span>How to Use · FAQ</span></button>' +
+        '<button type="button" id="helpOpenAboutBtn">' + SVG_EDIT_SM + '<span>About &amp; Support</span></button>' +
+        '<button type="button" id="helpOpenLicBtn">' + SVG_FILE + '<span>License</span></button>' +
       '</div>';
     showDialog({
       dialogId: 'help-about',
       reopen: openHelpAboutDialog,
       icon: '?', eyebrow: 'FAQ, GUIDE & ABOUT · v' + APP_VERSION, title: 'FAQ, Guide & About (' + langLabel + ')', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: closeDialog },
         { label: 'Reset', danger: true, onClick: function () { resetSingleSectionToDefaults('help'); openHelpAboutDialog(); } },
+        { label: 'Back', isBack: true, onClick: closeDialog },
         { label: 'Close', primary: true, onClick: closeDialog }
       ]
     });
@@ -15177,9 +15433,9 @@
     if (hasNative() && window.NativeNotes.getDeviceInfo) { try { devInfo = JSON.parse(window.NativeNotes.getDeviceInfo()); } catch (e) { } }
     var devLine = (devInfo.model || 'Android') + ' · Android ' + (devInfo.release || '') + ' (API ' + (devInfo.sdk || '') + ')';
     var body =
-      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.33</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
+      '<div class="about-hero-box"><div class="about-hero-title">Notes <span class="about-ver">v3.0.34</span></div><p class="dialog-copy">By <strong>Unique Select</strong></p><div class="about-device-pill">' + esc(devLine) + '</div>' +
       '<p class="dialog-copy">Proprietary Software License · Copyright (c) 2026 Unique Select. All rights reserved.</p></div>' +
-      '<div class="action-hub-grid" style="margin-bottom:6px"><button class="action-hub-btn" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button class="action-hub-btn" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
+      '<div class="action-list" style="margin-bottom:8px"><button type="button" id="aboutFaqBtn">' + SVG_ART + '<span>FAQ &amp; Guide</span></button><button type="button" id="aboutLicBtn">' + SVG_FILE + '<span>License</span></button></div>' +
       '<label class="dialog-label">Support via Cryptocurrency</label>' +
       '<select class="dialog-select" id="selectCryptoCoin"><option value="btc">Bitcoin (BTC)</option><option value="bnb">Binance (BNB / BEP20)</option><option value="usdc">USDC (ERC20 / Polygon)</option><option value="usdt">USDT (TRC20 / BEP20)</option><option value="sol">Solana (SOL)</option><option value="matic">Polygon (POL / MATIC)</option><option value="trx">Tron (TRX)</option><option value="ltc">Litecoin (LTC)</option></select>' +
       '<div class="crypto-address-card"><div class="crypto-coin-badge" id="cryptoBadge">' + CRYPTO_DATA.btc.network + '</div><div class="crypto-address-text" id="cryptoAddr">' + CRYPTO_DATA.btc.address + '</div><button class="hex-btn" id="btnCopyCrypto" type="button" style="margin-left:0">Copy Address</button></div>';
@@ -15363,12 +15619,12 @@
     var passTxt = sc.hasPass ? 'Custom Pass Set' : 'Set Exclusive Password';
     var body =
       '<p class="dialog-copy">Status: <b>' + (item.locked ? 'Locked' : 'Unlocked') + '</b> · Auth: <b>' + esc(formatAuthModeShort(curMode)) + '</b> · PIN: <b>' + (sc.hasPin ? 'Exclusive' : 'Inherited') + '</b> · Pass: <b>' + (sc.hasPass ? 'Exclusive' : 'Inherited') + '</b></p>' +
-      '<div class="action-hub-grid">' +
-        '<button type="button" class="action-hub-btn ' + (item.locked ? 'active-opt ' : '') + 'full-span" id="itemLockToggle">' + SVG_LOCK + '<span>' + (item.locked ? ('Unlock / Remove ' + kindLabel + ' Lock') : ('Lock This ' + kindLabel + ' Only')) + '</span></button>' +
-        '<button type="button" class="action-hub-btn' + (curMode !== 'inherit' ? ' active-opt' : '') + ' full-span" id="itemSetCombo">' + SVG_SPACE + '<span>Auth Method / Combo: ' + esc(formatAuthModeShort(curMode)) + '</span></button>' +
-        '<button type="button" class="action-hub-btn' + (sc.hasPin ? ' active-opt' : '') + '" id="itemSetPin">' + SVG_EDIT_SM + '<span>' + pinTxt + '</span></button>' +
-        '<button type="button" class="action-hub-btn' + (sc.hasPass ? ' active-opt' : '') + '" id="itemSetPass">' + SVG_EDIT_SM + '<span>' + passTxt + '</span></button>' +
-        '<button type="button" class="action-hub-btn danger full-span" id="itemRstKey">' + SVG_RESET + '<span>Reset Exclusive Keys</span></button>' +
+      '<div class="action-list">' +
+        '<button type="button" class="' + (item.locked ? 'active-opt' : '') + '" id="itemLockToggle">' + SVG_LOCK + '<span>' + (item.locked ? ('Unlock / Remove ' + kindLabel + ' Lock') : ('Lock This ' + kindLabel + ' Only')) + '</span></button>' +
+        '<button type="button" class="' + (curMode !== 'inherit' ? 'active-opt' : '') + '" id="itemSetCombo">' + SVG_SPACE + '<span>Auth Method / Combo: ' + esc(formatAuthModeShort(curMode)) + '</span></button>' +
+        '<button type="button" class="' + (sc.hasPin ? 'active-opt' : '') + '" id="itemSetPin">' + SVG_EDIT_SM + '<span>' + pinTxt + '</span></button>' +
+        '<button type="button" class="' + (sc.hasPass ? 'active-opt' : '') + '" id="itemSetPass">' + SVG_EDIT_SM + '<span>' + passTxt + '</span></button>' +
+        '<button type="button" class="danger" id="itemRstKey">' + SVG_RESET + '<span>Reset Exclusive Keys</span></button>' +
       '</div>';
     showDialog({
       dialogId: 'item-lock:' + scope,
@@ -15452,11 +15708,11 @@
     var authStatus = hasNpAuth ? ('PIN / Pass / Bio ON' + ((npSec.hasPin || npSec.hasPass) ? ' (Custom Key)' : '')) : 'Tap to set PIN / Pass / Bio';
     var body =
       '<p class="dialog-copy">Choose Focus Lock mode. You cannot leave Notepad until unlocked.</p>' +
-      '<div class="action-hub-grid">' +
-        '<button class="action-hub-btn" id="lockModeWriteBtn">' + SVG_EDIT_SM + '<span>Write &amp; Read Mode</span></button>' +
-        '<button class="action-hub-btn" id="lockModeReadBtn">' + SVG_LOCK + '<span>Read-Only Mode</span></button>' +
-        '<button class="action-hub-btn" id="lockModeMtBtn">&#128274;<span>Mini Theatre Lock</span></button>' +
-        '<button class="action-hub-btn" id="lockModeAuthBtn">' + SVG_SPACE + '<span>Notepad Security (' + esc(authStatus) + ')</span></button>' +
+      '<div class="action-list">' +
+        '<button type="button" id="lockModeWriteBtn">' + SVG_EDIT_SM + '<span>Write &amp; Read Mode</span></button>' +
+        '<button type="button" id="lockModeReadBtn">' + SVG_LOCK + '<span>Read-Only Mode</span></button>' +
+        '<button type="button" id="lockModeMtBtn">&#128274;<span>Mini Theatre Lock</span></button>' +
+        '<button type="button" id="lockModeAuthBtn">' + SVG_SPACE + '<span>Notepad Security (' + esc(authStatus) + ')</span></button>' +
       '</div>';
     showDialog({
       dialogId: 'pad-lock',
@@ -15697,11 +15953,11 @@
     showDialog({
       dialogId: 'watermarks-studio', icon: '&#9635;', eyebrow: 'THEMES · IMAGE WATERMARKS', title: 'Watermarks Studio', wide: true, body: body,
       actions: [
-        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Reset', danger: true, onClick: function () {
           state.prefs.watermarks = { items: [], activeId: '', autoApply: false, opacity: 75, sizePct: 22, position: 'br' };
           persist('Watermarks reset to default.'); openWatermarksDialog();
         } },
+        { label: 'Back', isBack: true, onClick: function () { closeDialog(); openThemeSettings(); } },
         { label: 'Save', primary: true, onClick: function () {
           st.autoApply = !!($('#wmAutoChk') && $('#wmAutoChk').checked);
           st.opacity = curOp;
@@ -16715,13 +16971,16 @@
   }
 
   function unlockMiniTheatreGate(onGranted) {
-    if (!editorNote || !editorNote.mtLock || !editorNote.mtLock.enabled || editorNote.mtLock.mode === 'none') {
+    var tgtNote = editorNote || null;
+    var lockObj = tgtNote ? tgtNote.mtLock : (state.prefs && state.prefs.homeMtLock);
+    var unlockKey = tgtNote ? tgtNote.id : '__home__';
+    var scope = tgtNote ? ('mt_' + tgtNote.id) : 'mt_home';
+    if (!lockObj || !lockObj.enabled || lockObj.mode === 'none') {
       onGranted(); return;
     }
-    var scope = 'mt_' + editorNote.id;
-    if (miniTheatreUnlockedMap[editorNote.id]) { onGranted(); return; }
-    promptUnlock(scope, 'Mini Theatre Locked', 'Verify Mini Theatre Lock for this Notepad.', true, function () {
-      miniTheatreUnlockedMap[editorNote.id] = true;
+    if (miniTheatreUnlockedMap[unlockKey]) { onGranted(); return; }
+    promptUnlock(scope, 'Mini Theatre Locked', 'Verify Mini Theatre Lock for this ' + (tgtNote ? (tgtNote.kind === 'article' ? 'Article.' : 'Notepad.') : 'Home Screen.'), true, function () {
+      miniTheatreUnlockedMap[unlockKey] = true;
       onGranted();
     });
   }
@@ -16742,12 +17001,13 @@
   }
 
   function openMiniTheatreSecurityDialog(draftOverride, targetNoteOverride) {
-    var tgtNote = targetNoteOverride || editorNote;
-    if (!tgtNote) return;
+    var tgtNote = targetNoteOverride || editorNote || null;
+    var isHomeMt = !tgtNote;
     refreshLockConfig();
-    var scope = 'mt_' + tgtNote.id;
+    var scope = isHomeMt ? 'mt_home' : ('mt_' + tgtNote.id);
+    var unlockKey = isHomeMt ? '__home__' : tgtNote.id;
     var sc = (lockConfig.sectionSecrets && lockConfig.sectionSecrets[scope]) || {};
-    var cur = tgtNote.mtLock || { enabled: false, mode: 'none', requireBoth: false };
+    var cur = isHomeMt ? ((state.prefs && state.prefs.homeMtLock) || { enabled: false, mode: 'none', requireBoth: false }) : (tgtNote.mtLock || { enabled: false, mode: 'none', requireBoth: false });
     var d = draftOverride || {
       enabled: !!cur.enabled,
       mode: cur.mode || 'none',
@@ -16758,35 +17018,36 @@
     var needPinBox = authModeNeedsPin(d.mode);
     var needPassBox = authModeNeedsPass(d.mode);
     var showBothBox = d.mode.indexOf('_') >= 0;
+    var scopeLabel = isHomeMt ? 'HOME SCREEN' : ((tgtNote.title || (tgtNote.kind === 'article' ? 'THIS ARTICLE' : 'THIS NOTEPAD')).slice(0, 18));
 
     var body =
       '<div class="compact-form">' +
         '<div class="stealth-block">' +
-          '<div class="split-org-head"><span>MINI THEATRE DEDICATED LOCK (' + esc((tgtNote.title || 'THIS NOTEPAD').slice(0, 18)) + ')</span><span>' + (d.enabled ? 'ON' : 'OFF') + '</span></div>' +
+          '<div class="split-org-head"><span>MINI THEATRE LOCK (' + esc(scopeLabel) + ')</span><span>' + (d.enabled ? 'ON' : 'OFF') + '</span></div>' +
           '<p class="dialog-copy" style="margin:0 0 6px">Uses its own PIN &amp; Password separate from App Lock, plus App Biometric (' + (bioAvail ? 'Ready' : 'Unavailable') + ').</p>' +
           '<label class="split-org-head" style="justify-content:flex-start;gap:8px;cursor:pointer;margin-bottom:6px">' +
             '<input type="checkbox" id="mtLockEnabledChk"' + (d.enabled ? ' checked' : '') + '>' +
-            '<span>Enable Dedicated Lock for this Notepad&#39;s Mini Theatre</span>' +
+            '<span>Enable Lock for this Mini Theatre</span>' +
           '</label>' +
           '<select class="tax-select" id="mtAuthModeSel" style="width:100%;margin-bottom:6px">' +
             '<option value="none">None (Unlocked)</option>' +
             '<option value="biometric">Biometric Only</option>' +
-            '<option value="pin">Dedicated PIN Only</option>' +
-            '<option value="password">Dedicated Password Only</option>' +
-            '<option value="bio_pin">Biometric + Dedicated PIN</option>' +
-            '<option value="bio_pass">Biometric + Dedicated Password</option>' +
-            '<option value="pin_pass">Dedicated PIN + Dedicated Password</option>' +
-            '<option value="bio_pin_pass">Biometric + Dedicated PIN + Dedicated Password</option>' +
+            '<option value="pin">Exclusive PIN Only</option>' +
+            '<option value="password">Exclusive Password Only</option>' +
+            '<option value="bio_pin">Biometric + Exclusive PIN</option>' +
+            '<option value="bio_pass">Biometric + Exclusive Password</option>' +
+            '<option value="pin_pass">Exclusive PIN + Exclusive Password</option>' +
+            '<option value="bio_pin_pass">Biometric + Exclusive PIN + Exclusive Password</option>' +
           '</select>' +
-          '<div class="row-2' + ((needPinBox || needPassBox) ? '' : ' hidden') + '">' +
-            '<input class="dialog-input' + (needPinBox ? '' : ' hidden') + '" id="mtPinInp" type="password" inputmode="numeric" value="' + esc(d.pinVal || '') + '" placeholder="' + (sc.hasPin ? 'Dedicated PIN set (change)' : 'Set Dedicated PIN (4+)') + '">' +
-            '<input class="dialog-input' + (needPassBox ? '' : ' hidden') + '" id="mtPassInp" type="password" value="' + esc(d.passVal || '') + '" placeholder="' + (sc.hasPass ? 'Dedicated Pass set (change)' : 'Set Dedicated Pass (4+)') + '">' +
+          '<div class="compact-form' + ((needPinBox || needPassBox) ? '' : ' hidden') + '">' +
+            '<input class="dialog-input' + (needPinBox ? '' : ' hidden') + '" id="mtPinInp" type="password" inputmode="numeric" value="' + esc(d.pinVal || '') + '" placeholder="' + (sc.hasPin ? 'Exclusive PIN set (change)' : 'Set Exclusive PIN (4+)') + '">' +
+            '<input class="dialog-input' + (needPassBox ? '' : ' hidden') + '" id="mtPassInp" type="password" value="' + esc(d.passVal || '') + '" placeholder="' + (sc.hasPass ? 'Exclusive Password set (change)' : 'Set Exclusive Password (4+)') + '">' +
           '</div>' +
           '<label id="mtBothWrap" class="' + (showBothBox ? '' : 'hidden') + '" style="font-size:11px;display:inline-flex;align-items:center;gap:5px;margin:2px 0 6px"><input type="checkbox" id="mtBothChk"' + (d.requireBoth ? ' checked' : '') + '><span>Require Both Selected Factors to Unlock</span></label>' +
-          '<div class="tax-tools-row">' +
-            (sc.hasPin ? '<button type="button" class="tax-act-btn danger" id="mtClrPinBtn">Reset Dedicated PIN</button>' : '') +
-            (sc.hasPass ? '<button type="button" class="tax-act-btn danger" id="mtClrPassBtn">Reset Dedicated Pass</button>' : '') +
-            (cur.enabled ? '<button type="button" class="tax-act-btn" id="mtLockNowBtn">&#128274; Lock Now</button>' : '') +
+          '<div class="action-list" style="margin-top:4px">' +
+            (sc.hasPin ? '<button type="button" class="danger" id="mtClrPinBtn">Reset Exclusive PIN</button>' : '') +
+            (sc.hasPass ? '<button type="button" class="danger" id="mtClrPassBtn">Reset Exclusive Password</button>' : '') +
+            (cur.enabled ? '<button type="button" id="mtLockNowBtn">&#128274; Lock Now</button>' : '') +
           '</div>' +
         '</div>' +
       '</div>';
@@ -16800,6 +17061,10 @@
     }
 
     function syncTargetNoteRecord(lockObj) {
+      if (isHomeMt) {
+        state.prefs.homeMtLock = lockObj;
+        return;
+      }
       tgtNote.mtLock = lockObj;
       tgtNote.updatedAt = now();
       if (editorNote && editorNote.id === tgtNote.id) editorNote.mtLock = lockObj;
@@ -16807,25 +17072,31 @@
     }
 
     showDialog({
-      dialogId: 'mt-security:' + tgtNote.id,
+      dialogId: 'mt-security:' + unlockKey,
       reopen: function () { openMiniTheatreSecurityDialog(d, tgtNote); },
-      icon: '&#128274;', eyebrow: 'PER-NOTEPAD SECURITY', title: 'Mini Theatre Lock',
+      icon: '&#128274;', eyebrow: isHomeMt ? 'HOME MINI THEATRE SECURITY' : 'PER-ITEM MINI THEATRE SECURITY', title: 'Mini Theatre Lock',
       body: body,
       actions: [
+        { label: 'Reset', danger: true, onClick: function () {
+          if (hasNative() && window.NativeNotes.clearSectionSecret) { window.NativeNotes.clearSectionSecret(scope, 'both'); refreshLockConfig(); }
+          syncTargetNoteRecord({ enabled: false, mode: 'none', requireBoth: false });
+          miniTheatreUnlockedMap[unlockKey] = true;
+          closeDialog(); syncMiniTheatreUi(); writeWorkspace(); showToast('Mini Theatre Lock reset.');
+        } },
         { label: 'Cancel', onClick: closeDialog },
         { label: 'Save Lock', primary: true, onClick: function () {
           snapMtDraft();
           if (d.mode !== 'none') d.enabled = true;
           if (!d.enabled || d.mode === 'none') {
             syncTargetNoteRecord({ enabled: false, mode: 'none', requireBoth: false });
-            miniTheatreUnlockedMap[tgtNote.id] = true;
-            closeDialog(); syncMiniTheatreUi(); writeWorkspace(); showToast('Mini Theatre Lock disabled for this Notepad.');
+            miniTheatreUnlockedMap[unlockKey] = true;
+            closeDialog(); syncMiniTheatreUi(); writeWorkspace(); showToast('Mini Theatre Lock disabled.');
             return;
           }
           var reqPin = authModeNeedsPin(d.mode);
           var reqPass = authModeNeedsPass(d.mode);
-          if (reqPin && !sc.hasPin && d.pinVal.length < 4) { showToast('Enter a Dedicated PIN (4+ digits).'); return; }
-          if (reqPass && !sc.hasPass && d.passVal.length < 4) { showToast('Enter a Dedicated Password (4+ chars).'); return; }
+          if (reqPin && !sc.hasPin && d.pinVal.length < 4) { showToast('Enter an Exclusive PIN (4+ digits).'); return; }
+          if (reqPass && !sc.hasPass && d.passVal.length < 4) { showToast('Enter an Exclusive Password (4+ chars).'); return; }
           if (authModeNeedsBio(d.mode) && !bioAvail) { showToast('Device biometric unavailable. Pick PIN or Password.'); return; }
           if (hasNative() && window.NativeNotes.setSectionSecret) {
             if (d.pinVal.length >= 4) {
@@ -16840,7 +17111,7 @@
           }
           syncTargetNoteRecord({ enabled: true, mode: d.mode, requireBoth: !!d.requireBoth });
           closeDialog(); syncMiniTheatreUi(); writeWorkspace();
-          showToast('Mini Theatre Lock saved (' + d.mode.toUpperCase() + ').');
+          showToast('Mini Theatre Lock saved.');
         } }
       ]
     });
@@ -16865,14 +17136,14 @@
     }
     if ($('#mtClrPinBtn')) $('#mtClrPinBtn').onclick = function () {
       if (hasNative() && window.NativeNotes.clearSectionSecret) { window.NativeNotes.clearSectionSecret(scope, 'pin'); refreshLockConfig(); }
-      showToast('Dedicated PIN cleared.'); openMiniTheatreSecurityDialog(d, tgtNote);
+      showToast('Exclusive PIN cleared.'); openMiniTheatreSecurityDialog(d, tgtNote);
     };
     if ($('#mtClrPassBtn')) $('#mtClrPassBtn').onclick = function () {
       if (hasNative() && window.NativeNotes.clearSectionSecret) { window.NativeNotes.clearSectionSecret(scope, 'password'); refreshLockConfig(); }
-      showToast('Dedicated Password cleared.'); openMiniTheatreSecurityDialog(d, tgtNote);
+      showToast('Exclusive Password cleared.'); openMiniTheatreSecurityDialog(d, tgtNote);
     };
     if ($('#mtLockNowBtn')) $('#mtLockNowBtn').onclick = function () {
-      miniTheatreUnlockedMap[tgtNote.id] = false;
+      miniTheatreUnlockedMap[unlockKey] = false;
       if (!editorNote || editorNote.id === tgtNote.id) {
         miniTheatreOpen = false;
         miniTheatreFullscreen = false;
@@ -19098,18 +19369,48 @@
         if (mtHudSuppressClick) { ev.preventDefault(); ev.stopPropagation(); }
       });
     }
+    var mtMainSuppressClick = false;
+    var mtLogBarBtn = $('#mtLogTerminalHandleBtn');
     if (drw && hBtn) {
+      var mtLogHoldTimer = null;
+      var cancelMtLogHold = function () { clearTimeout(mtLogHoldTimer); mtLogHoldTimer = null; };
+      var startMtLogHold = function (ev) {
+        if (ev && ev.target && ev.target.closest && ev.target.closest('#mtHandleRightSlot')) return;
+        cancelMtLogHold();
+        mtLogHoldTimer = setTimeout(function () {
+          mtLogHoldTimer = null;
+          mtMainSuppressClick = true;
+          if (mtLogBarBtn) {
+            var willShow = mtLogBarBtn.classList.contains('hidden');
+            mtLogBarBtn.classList.toggle('hidden', !willShow);
+            if (typeof playUiSound === 'function') playUiSound('mt_log_handle');
+          }
+          setTimeout(function () { mtMainSuppressClick = false; }, 380);
+        }, 420);
+      };
+      hBtn.addEventListener('touchstart', startMtLogHold, { passive: true });
+      hBtn.addEventListener('mousedown', startMtLogHold);
+      hBtn.addEventListener('touchmove', cancelMtLogHold, { passive: true });
+      hBtn.addEventListener('mousemove', cancelMtLogHold);
+      hBtn.addEventListener('touchend', cancelMtLogHold);
+      hBtn.addEventListener('touchcancel', cancelMtLogHold);
+      hBtn.addEventListener('mouseup', cancelMtLogHold);
+      hBtn.addEventListener('mouseleave', cancelMtLogHold);
       wireDrawerGestures(drw, $('#miniTheatreStage'), hBtn,
         function () { toggleMiniTheatreFromHandle(true); },
         function () { },
         'down', true);
       hBtn.onclick = function (e) {
-        if (mtHudSuppressClick) { e.preventDefault(); return; }
+        if (mtHudSuppressClick || mtMainSuppressClick) { e.preventDefault(); return; }
         e.preventDefault();
         if (drw._usnSwiped) { drw._usnSwiped = false; return; }
         toggleMiniTheatreFromHandle();
       };
     }
+    if (mtLogBarBtn) mtLogBarBtn.onclick = function (e) {
+      e.preventDefault();
+      openMtLogTerminal();
+    };
     var mtTopDrw = $('#mtTopDrawer'), mtTopHBtn = $('#mtTopHandleBtn');
     if (mtTopDrw && mtTopHBtn) {
       var openMtTop = function () { mtTopOpen = true; syncMiniTheatreUi(); };
@@ -19126,8 +19427,7 @@
     if ($('#mtPinBtn')) $('#mtPinBtn').onclick = toggleMtPinNote;
     if ($('#mtFloatBtn')) $('#mtFloatBtn').onclick = function () { toggleMtFloat(); };
     if (lkBtn) lkBtn.onclick = function () {
-      if (editorNote) openMiniTheatreSecurityDialog();
-      else openSecuritySettings(false);
+      openMiniTheatreSecurityDialog();
     };
     if (minBtn) minBtn.onclick = function () {
       miniTheatreFullscreen = false;
@@ -19629,12 +19929,14 @@
         var actLbls = timerActionLabels(item.expireAction);
         if (ts) {
           mtHudToastLockUntil = 0;
-          clearTimeout(mtHudToastTimer);
+          clearMtHudTurnTimers();
+          recordMtLog('TIMER', actLbls.full + ' started (' + itemTitle + ')');
           if (hasNative() && window.NativeNotes.notifyTimerEvent) {
             window.NativeNotes.notifyTimerEvent('start', itemTitle, actLbls.full, ts, String(item.id || ''), !!item.isPrivate);
           }
         } else {
-          showMtHandleToast('Timer', 'Cleared', 4800, true);
+          showMtHandleTransitional([['Timer', 'Cleared'], ['Done', 'Reset']], 14400, true);
+          recordMtLog('RESET', 'Timer cleared (' + itemTitle + ')');
           if (hasNative() && window.NativeNotes.notifyTimerEvent) {
             window.NativeNotes.notifyTimerEvent('clear', itemTitle, '', 0, String(item.id || ''), !!item.isPrivate);
           }
@@ -20566,8 +20868,8 @@
                 '<div class="action-hub-grid" style="margin-bottom:0"><button class="action-hub-btn full-span" id="btnAllTxtExport">' + SVG_FILE + '<span>All Assigned Counts &amp; Titles (.txt)</span></button></div>' +
               '</div>',
         actions: [
-          { label: 'Back', isBack: true, onClick: closeDialog },
-          { label: 'Reset', danger: true, onClick: function () { performFullSettingsReset(); } }
+          { label: 'Reset', danger: true, onClick: function () { performFullSettingsReset(); } },
+          { label: 'Back', isBack: true, onClick: closeDialog }
         ]
       });
       $('#btnSettingsBackup').onclick = openSettingsBackupDialog;
@@ -21395,6 +21697,9 @@
       if (id === 'floatClipboardBtn') return 'float_clipboard';
       if (id === 'floatExtractHereBtn' || id === 'floatExtractToBtn' || id === 'floatUnarchiveBtn') return 'float_unarchive';
       if (id === 'homeHandleBtn' || id === 'editorToolsHandleBtn') return 'drawer_toggle';
+      if (id === 'mtLogTerminalHandleBtn') return 'mt_log_handle';
+      if (id === 'mtLogResetBtn') return 'mt_log_reset';
+      if (id === 'mtLogLockBtn') return 'mt_log_lock';
       if (id === 'editorMtFsBtn') return 'ed_fullscreen';
       if (id === 'topHandleBtn') return 'top_drawer_toggle';
       if (id === 'audioPillBtn') return 'audio_toggle';
@@ -21587,9 +21892,9 @@
       showDialog({
         dialogId: 'quick-themes', icon: '&#9681;', eyebrow: 'THEMES & NIGHT MODE', title: 'Select App Theme', wide: true, body: thHtml,
         actions: [
+          { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('visual', false); openQuickThemesDialog(); showToast('Theme & Night Mode reset.'); } },
           { label: 'BG & Transparency', onClick: function () { closeDialog(); openBgTransparencyDialog(); } },
           { label: 'Theme Studio', onClick: function () { closeDialog(); openThemeSettings(); } },
-          { label: 'Reset', danger: true, onClick: function () { resetToDefaultAppearance('visual', false); openQuickThemesDialog(); showToast('Theme & Night Mode reset.'); } },
           { label: 'Done', primary: true, onClick: closeDialog }
         ]
       });

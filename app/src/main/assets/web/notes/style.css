@@ -6597,15 +6597,191 @@ body[data-theme="bw"] .prop-tile {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.015em;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  font-size: 9.8px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-  color: #e0f2fe;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-  opacity: 0.98;
+  line-height: 1.2;
+  color: rgba(226, 232, 240, 0.90);
+  text-shadow: none;
+  opacity: 0.95;
+  -webkit-transition: opacity 0.25s ease;
+  transition: opacity 0.25s ease;
+}
+.mt-log-handle {
+  width: 100%;
+  padding: 4px 10px 5px;
+  background: transparent;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  gap: 8px;
+  border-top: 1px solid rgba(125, 211, 252, 0.14);
+  cursor: pointer;
+}
+.mt-log-ico {
+  width: 14px;
+  height: 14px;
+  fill: rgba(186, 230, 253, 0.88);
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+.mt-log-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(224, 242, 254, 0.92);
+  white-space: nowrap;
+}
+body[data-theme="light"] .mt-log-lbl { color: #0369a1; }
+body[data-theme="light"] .mt-log-ico { fill: #0284c7; }
+.mt-log-panel {
+  width: 100%;
+  height: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  background: rgba(9, 14, 24, 0.98);
+  color: #e2e8f0;
+}
+.mt-log-header {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  gap: 8px;
+}
+.mt-log-title-wrap {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mt-log-title-wrap h2 {
+  font-size: 13px;
+  margin: 0;
+}
+.mt-log-scope {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+.mt-log-corner {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 6px;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+.mt-log-reset-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.48);
+  background: rgba(190, 40, 62, 0.22);
+  color: #fecaca;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.mt-log-lock-btn {
+  width: 30px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+.mt-log-lock-btn.active {
+  border-color: var(--usn-accent, #38bdf8);
+  color: var(--usn-accent, #38bdf8);
+}
+.mt-log-lock-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.mt-log-scroll {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+.mt-log-list {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 6px;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+.mt-log-entry {
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+.mt-log-ts {
+  color: #94a3b8;
+  margin-right: 6px;
+}
+.mt-log-tag {
+  color: #cbd5e1;
+  font-weight: 700;
+  margin-right: 6px;
+}
+.mt-log-msg {
+  color: #f1f5f9;
+}
+body[data-theme="light"] .mt-log-panel {
+  background: #f8fafc;
+  color: #0f172a;
+}
+body[data-theme="light"] .mt-log-entry {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+body[data-theme="light"] .mt-log-ts { color: #64748b; }
+body[data-theme="light"] .mt-log-tag { color: #334155; }
+body[data-theme="light"] .mt-log-msg { color: #0f172a; }
+body[data-theme="light"] .mt-hud-text {
+  color: rgba(15, 23, 42, 0.85) !important;
+}
+body[data-theme="night"] .mt-hud-text {
+  color: rgba(243, 234, 216, 0.90) !important;
+}
+body[data-theme="bw"] .mt-hud-text {
+  color: rgba(255, 255, 255, 0.92) !important;
 }
 .mt-hud-analog {
   -webkit-flex: 0 0 auto;
@@ -6654,17 +6830,17 @@ body[data-theme="light"] .mt-handle-ico {
 body[data-theme="light"] .mt-handle-lbl {
   color: #0369a1;
 }
-body[data-theme="light"] .mt-hud-text,
+body[data-theme="light"] .mt-hud-text {
+  color: rgba(15, 23, 42, 0.85);
+}
 body[data-theme="light"] .mt-hud-analog {
   color: var(--usn-accent, #0284c7);
 }
 body[data-theme="night"] .mt-handle-lbl,
-body[data-theme="night"] .mt-hud-text,
 body[data-theme="night"] .mt-hud-analog {
   color: var(--night-accent, #f59e0b);
 }
 body[data-theme="bw"] .mt-handle-lbl,
-body[data-theme="bw"] .mt-hud-text,
 body[data-theme="bw"] .mt-hud-analog {
   color: #ffffff;
 }
